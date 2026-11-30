@@ -587,6 +587,7 @@
             "co_authors_description": "Co-Autor:innen können diesen Assistenten mit dir bearbeiten. Veröffentlichen bleibt bei dir.",
             "co_authors_title": "Co-Autor:innen",
             "audience_empty": "Füge mindestens eine Person hinzu, um den Assistenten exklusiv zu teilen.",
+            "co_author_badge": "Co-Autor:in",
             "co_authors_hint": "Sie sehen und bearbeiten denselben Assistenten; Änderungen gelten für alle."
         }
     }

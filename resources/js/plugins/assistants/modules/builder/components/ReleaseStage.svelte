@@ -60,6 +60,8 @@
             title={__('assistants.share.audience_title')}
             hint={__('assistants.share.audience_hint')}
             emptyText={__('assistants.share.audience_empty')}
+            lockedList="co-authors"
+            lockedLabel={__('assistants.share.co_author_badge')}
         />
     {/if}
 </div>

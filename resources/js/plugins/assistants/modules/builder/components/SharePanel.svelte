@@ -30,9 +30,12 @@
         /** Puts the picker behind a switch with this label. */
         toggleLabel?: string;
         toggleDescription?: string;
+        /** Another list shown read-only with `lockedLabel`, its people kept out of the search. */
+        lockedList?: AssistantShareList;
+        lockedLabel?: string;
     }
 
-    const { list, title, hint, emptyText, toggleLabel, toggleDescription }: Props = $props();
+    const { list, title, hint, emptyText, toggleLabel, toggleDescription, lockedList, lockedLabel }: Props = $props();
 
     const { __ } = useTranslator();
     const toast = useToastContext();
@@ -42,6 +45,7 @@
     const excludeIds = $derived(builder.draft.creator?.id ? [Number(builder.draft.creator.id)] : []);
 
     let people = $state.raw<AssistantShareEntry[]>([]);
+    let locked = $state.raw<AssistantShareEntry[]>([]);
     let loaded = $state(false);
     let enabled = $state(false);
 
@@ -53,7 +57,10 @@
     async function load(id: string): Promise<void> {
         loaded = false;
         try {
-            people = await listAssistantShares(id, list);
+            [people, locked] = await Promise.all([
+                listAssistantShares(id, list),
+                lockedList ? listAssistantShares(id, lockedList) : Promise.resolve([])
+            ]);
             enabled = people.length > 0;
         } catch (err) {
             toast.error(`${__('assistants.share.load_failed')} ${ApiError.from(err).userMessage}`);
@@ -102,6 +109,8 @@
                 <PeoplePicker
                     {people}
                     {excludeIds}
+                    {locked}
+                    {lockedLabel}
                     {emptyText}
                     onadd={(person) => void save([person, ...people])}
                     onremove={(userId) => void save(people.filter((person) => person.userId !== userId))}

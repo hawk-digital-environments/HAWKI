@@ -9,6 +9,7 @@
     import Input from '$lib/components/ui/input/Input.svelte';
     import Avatar from '$lib/components/ui/avatar/Avatar.svelte';
     import Tooltip from '$lib/components/ui/tooltip/Tooltip.svelte';
+    import Badge from '$lib/components/ui/badge/Badge.svelte';
     import Search01Icon from '$lib/components/ui/icons/iconset/Search01Icon.svelte';
     import InformationCircleIcon from '$lib/components/ui/icons/iconset/InformationCircleIcon.svelte';
     import UserAdd01Icon from '$lib/components/ui/icons/iconset/UserAdd01Icon.svelte';
@@ -26,6 +27,9 @@
         people: ReadonlyArray<ShareUserCandidate>;
         /** Users never offered as matches (e.g. the creator). */
         excludeIds?: ReadonlyArray<number>;
+        /** Listed read-only with `lockedLabel` and never offered as matches (e.g. co-authors). */
+        locked?: ReadonlyArray<ShareUserCandidate>;
+        lockedLabel?: string;
         /** Shown in place of the list while nobody is picked. */
         emptyText: string;
         disabled?: boolean;
@@ -33,7 +37,16 @@
         onremove: (userId: number) => void;
     }
 
-    const { people, excludeIds = [], emptyText, disabled = false, onadd, onremove }: Props = $props();
+    const {
+        people,
+        excludeIds = [],
+        locked = [],
+        lockedLabel = '',
+        emptyText,
+        disabled = false,
+        onadd,
+        onremove
+    }: Props = $props();
 
     const { __ } = useTranslator();
     const app = useApp();
@@ -48,9 +61,13 @@
     );
     const queryLongEnough = $derived(query.trim().length >= SEARCH_MIN_LENGTH);
 
-    /** This query's matches, minus everyone already picked or excluded. */
+    /** This query's matches, minus everyone already picked, locked or excluded. */
     const matches = $derived.by(() => {
-        const taken = new Set([...people.map((person) => person.userId), ...excludeIds]);
+        const taken = new Set([
+            ...people.map((person) => person.userId),
+            ...locked.map((person) => person.userId),
+            ...excludeIds
+        ]);
         return results.filter((user) => !taken.has(user.userId));
     });
 
@@ -138,8 +155,14 @@
         </ul>
     {/if}
 
-    {#if people.length > 0}
+    {#if people.length > 0 || locked.length > 0}
         <ul class="list picked">
+            {#each locked as person (person.userId)}
+                <li class="person locked">
+                    {@render personInfo(person)}
+                    <Badge variant="secondary">{lockedLabel}</Badge>
+                </li>
+            {/each}
             {#each people as person (person.userId)}
                 <li class="person">
                     {@render personInfo(person)}

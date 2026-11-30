@@ -587,6 +587,7 @@
             "co_authors_description": "Co-authors can edit this assistant with you. Publishing stays with you.",
             "co_authors_title": "Co-authors",
             "audience_empty": "Add at least one person to share the assistant exclusively.",
+            "co_author_badge": "Co-author",
             "co_authors_hint": "They see and edit the same assistant; changes are saved for everyone."
         }
     }
