@@ -183,6 +183,8 @@
 <style>
     .assistant-card {
         position: relative;
+        /* Keeps the favourite button's z-index below the page's header fade. */
+        isolation: isolate;
         display: flex;
         flex-direction: column;
         /* No height:fit-content — the card fills its grid track so all cards
