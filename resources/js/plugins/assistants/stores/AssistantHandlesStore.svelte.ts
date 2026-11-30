@@ -83,7 +83,8 @@ class AssistantHandlesStore implements DataStore {
         try {
             for (let page = 1; page <= MAX_PAGES; page++) {
                 const result = await listAssistants({
-                    include: [...ASSISTANT_LIST_INCLUDES],
+                    // The chat welcome hero renders the addressed assistant's starter prompts.
+                    include: [...ASSISTANT_LIST_INCLUDES, 'assistant_user_prompts'],
                     filter: {
                         // Note: Drafts are excluded from the menu
                         release_stage: [
