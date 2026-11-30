@@ -184,10 +184,8 @@
     }
     .lead :global(.btn.back) {
         --btn-bg: color-mix(in oklch, var(--back-fg, currentColor) 14%, transparent);
+        --btn-bg-hover: color-mix(in oklch, var(--back-fg, currentColor) 24%, transparent);
         --btn-color: var(--back-fg, currentColor);
         pointer-events: auto;
-    }
-    .lead :global(.btn.back:not(:disabled):hover) {
-        --btn-bg: color-mix(in oklch, var(--back-fg, currentColor) 24%, transparent);
     }
 </style>

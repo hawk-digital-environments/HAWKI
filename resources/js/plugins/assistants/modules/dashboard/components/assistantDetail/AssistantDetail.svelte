@@ -461,7 +461,6 @@
                         <div class="controls">
                             <FavButton
                                 id="favBtn"
-                                variant="stroke"
                                 isActive={assistant.isFavorite}
                                 onchange={onFavoriteChange}
                             />
@@ -910,13 +909,9 @@
        white pills (same treatment as the store cards' favourite button). */
     .topbar :global(.btn.btn--stroke) {
         --btn-bg: color-mix(in oklch, currentColor 14%, transparent);
+        --btn-bg-hover: color-mix(in oklch, currentColor 24%, transparent);
         --btn-color: currentColor;
         border-color: transparent;
-    }
-    .topbar :global(.btn.btn--stroke:not(:disabled):hover),
-    .topbar :global(.btn.btn--stroke.btn--active) {
-        --btn-bg: color-mix(in oklch, currentColor 24%, transparent);
-        --btn-color: currentColor;
     }
     .description {
         margin: 0;
