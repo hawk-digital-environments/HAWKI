@@ -56,9 +56,20 @@ export const aiStreamPacketTypes = [
 
 export type AiStreamPacketType = typeof aiStreamPacketTypes[number];
 
+/**
+ * Error codes a stream `error` packet may carry: the values of the backend's
+ * `ClientErrorCode` enum. Only these translate client-side (see
+ * `ChatTransport.errorMessage`); any other `code` on a packet is not a server
+ * contract and keeps the server's text.
+ */
+export const serverErrorCodes: ReadonlySet<string> = new Set(['TOOL_UNAVAILABLE', 'MODEL_UNAVAILABLE']);
+
 export type AiStreamPacket = AiStreamPacketBase & {
     type: AiStreamPacketType;
     content?: unknown;
+    /** Error code of the failed run; only present on the `error` packet — a
+     *  backend `ClientErrorCode` value (see {@see serverErrorCodes}). */
+    code?: string;
     /** Token usage of the response; only present on the `completion` packet. */
     usage?: AiStreamUsage | null;
 };

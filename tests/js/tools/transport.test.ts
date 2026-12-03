@@ -151,6 +151,14 @@ test('a stream error carrying a tool code shows the translated tool message', as
     assert.deepEqual(f.errors, ['chat.tools.unavailable']);
 });
 
+test('a stream error carrying a model code shows the translated model message', async () => {
+    const f = fixture();
+    f.setPacket({ type: 'error', isDone: true, code: 'MODEL_UNAVAILABLE', content: 'The selected model is no longer available.' });
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+    assert.deepEqual(f.errors, ['chat.page.modelNotAvailable']);
+});
+
 test('a stream error without a code keeps the server text', async () => {
     const f = fixture();
     f.setPacket({ type: 'error', isDone: true, content: 'Server said no.' });

@@ -378,7 +378,7 @@ While the regen mode is active, `ModelPicker` swaps its regular sections (favour
 
 ### Tool and model validation
 
-The composer's live gating (`ModelUsageSlice` → send button + conflict picker) guards the configuration while the mode is active, and the transport re-validates at send time: the active tools pass `validatedToolSnapshot()` against the picked model, aborting with the translated `TOOL_*` messages when the model cannot reproduce the run's tool selection (tool calling off, tool not assigned, tool offline) instead of silently dropping it. A model that no longer resolves aborts with the translated `MODEL_UNAVAILABLE` message. On the stream, backend tool-resolution failures surface as coded error packets (`ClientErrorCode`, e.g. `TOOL_UNAVAILABLE`) the transport translates — never exception detail.
+The composer's live gating (`ModelUsageSlice` → send button + conflict picker) guards the configuration while the mode is active, and the transport re-validates at send time: the active tools pass `validatedToolSnapshot()` against the picked model, aborting with the translated `TOOL_*` messages when the model cannot reproduce the run's tool selection (tool calling off, tool not assigned, tool offline) instead of silently dropping it. A model that no longer resolves aborts with the translated `MODEL_UNAVAILABLE` message — client-side at send time, or as a stream error packet when the backend can no longer resolve it. On the stream, backend tool- and model-resolution failures surface as coded error packets (`ClientErrorCode`, e.g. `TOOL_UNAVAILABLE`, `MODEL_UNAVAILABLE`; the set the transport translates is `serverErrorCodes` in `kernel/ai/types.ts`) the transport translates — never exception detail.
 
 ---
 

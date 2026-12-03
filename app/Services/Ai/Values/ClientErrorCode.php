@@ -12,11 +12,13 @@ namespace App\Services\Ai\Values;
 enum ClientErrorCode: string
 {
     case ToolUnavailable = 'TOOL_UNAVAILABLE';
+    case ModelUnavailable = 'MODEL_UNAVAILABLE';
 
     public function fallbackMessage(): string
     {
         return match ($this) {
             self::ToolUnavailable => 'The selected tool is currently unavailable.',
+            self::ModelUnavailable => 'The selected model is no longer available.',
         };
     }
 }

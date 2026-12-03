@@ -143,6 +143,38 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
         static::assertStringNotContainsString('test_tool', $last['content']);
     }
 
+    public function testAStreamedRunWithAModelThatNoLongerResolvesEndsWithACodedErrorPacket(): void
+    {
+        $this->actingAs(User::factory()->create());
+        // The model was deleted (or hidden from the user) after the client synced its model list.
+        $this->mockProviderInfrastructure(missingModelId: self::MODEL_ID);
+
+        $request = Request::create('/req/streamAI', 'POST', $this->regenPayload(
+            modelId: self::MODEL_ID,
+            tools: [],
+        ));
+        $response = $this->app->make(StreamController::class)->handleAiConnectionRequest($request);
+
+        // The stream has already started with a 200, so the code rides on the last packet.
+        $output = '';
+        ob_start(static function (string $chunk) use (&$output): string {
+            $output .= $chunk;
+            return '';
+        });
+        $response->sendContent();
+        ob_end_clean();
+        $lines = array_values(array_filter(explode("\n", $output)));
+        $last = json_decode(end($lines), true, flags: JSON_THROW_ON_ERROR);
+
+        static::assertSame(200, $response->getStatusCode());
+        static::assertSame('error', $last['type']);
+        static::assertSame('MODEL_UNAVAILABLE', $last['code']);
+        static::assertTrue($last['isDone']);
+        // Only the static fallback message travels; the model id stays in the log.
+        static::assertSame('The selected model is no longer available.', $last['content']);
+        static::assertStringNotContainsString(self::MODEL_ID, $last['content']);
+    }
+
     public function testAModelWithoutToolCallingRejectsAnyRequestedTool(): void
     {
         $user = User::factory()->create();
@@ -372,8 +404,10 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
      * or the network.
      *
      * @param list<AiTool&MockObject>|null $attachedTools
+     * @param string|null                  $missingModelId Unqualified model id that resolves to nothing,
+     *                                                    as if the model was deleted or hidden after the client synced.
      */
-    private function mockProviderInfrastructure(?array $attachedTools = null): void
+    private function mockProviderInfrastructure(?array $attachedTools = null, ?string $missingModelId = null): void
     {
         if ($attachedTools !== null) {
             $this->nextModel['tools'] = $attachedTools;
@@ -407,7 +441,9 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
             ->with(self::PROVIDER_ID, null)
             ->andReturn($this->createMock(\App\Models\Ai\AiProvider::class)));
         $this->mock(AiModelRepository::class, fn ($mock) => $mock->shouldReceive('findOneByProvider')
-            ->andReturnUsing(fn ($provider, string $modelId): AiModel => $this->makeModel($modelId)));
+            ->andReturnUsing(
+                fn ($provider, string $modelId): ?AiModel => $modelId === $missingModelId ? null : $this->makeModel($modelId)
+            ));
 
         // LoggingMiddleware resolves logger/auth through its service locator, whose
         // container fallback is auto-disabled under PHPUnit — re-enable it so the

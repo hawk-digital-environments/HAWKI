@@ -7,6 +7,7 @@ import type {
 import type { ChatStore } from '$plugins/core/stores/ChatStore.svelte.js';
 import { aiPacketText } from '$lib/kernel/ai/AiApi.js';
 import type { AiMessage, AiStreamRequest } from '$lib/kernel/ai/types.js';
+import { serverErrorCodes } from '$lib/kernel/ai/types.js';
 import { SendMessageResponse } from '$plugins/core/modules/chat/components/composer/contexts/sending/SendMessageResponse.svelte.js';
 import { applyThinkingEvent, emptyThinkingTimeline } from '$plugins/core/modules/chat/utils/thinkingEvents.js';
 import type { UrlCitation } from '$lib/components/ui/citations/types.js';
@@ -419,7 +420,7 @@ export class ChatTransport implements MessageSenderTransportInterface {
                 responseWriter.triggerBodyChunk(JSON.stringify(packet));
                 if (packet.type === 'error') {
                     // Only codes the server can emit (the backend's `ClientErrorCode`) translate; other errors keep the server text.
-                    const code = packet.code === 'TOOL_UNAVAILABLE' ? packet.code : null;
+                    const code = typeof packet.code === 'string' && serverErrorCodes.has(packet.code) ? packet.code : null;
                     throw new Error(code ?? String(packet.content ?? this.app.translator.__('chat.page.requestFailed')));
                 }
                 if (
