@@ -49,6 +49,7 @@
             "noImprovementModel": "No model is available to improve the message.",
             "noConversationOpen": "No conversation is open.",
             "requestFailed": "The AI request failed.",
+            "modelNotAvailable": "The selected model is no longer available. Choose another model and try again.",
             "welcomeTitle": "Ask away, :name.",
             "welcomeTitleAnonymous": "Ask away.",
             "welcomeDescription": "Start a private, encrypted conversation with HAWKI.",

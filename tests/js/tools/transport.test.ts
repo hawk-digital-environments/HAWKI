@@ -159,6 +159,26 @@ test('a stream error without a code keeps the server text', async () => {
     assert.deepEqual(f.errors, ['Server said no.']);
 });
 
+test('a stream error carrying a code the server never emits keeps the server text', async () => {
+    const f = fixture();
+    // TOOL_ACCESS_DENIED is a client-side validation code only; the server never emits it.
+    f.setPacket({ type: 'error', isDone: true, code: 'TOOL_ACCESS_DENIED', content: 'Server said no.' });
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+    assert.deepEqual(f.errors, ['Server said no.']);
+});
+
+test('a send whose model is no longer known fails with the translated model message', async () => {
+    const f = fixture();
+    f.context.model = { current: { ...model, model_id: 'missing-model' } };
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+    assert.deepEqual(f.errors, ['chat.page.modelNotAvailable']);
+    assert.deepEqual(f.streams, []);
+    assert.deepEqual(f.writes, []);
+    assert.equal(f.generations(), 0);
+});
+
 /** Puts the fixture's composer into regen mode for `messageId`, as `ChatRegenMode.enter` leaves it. */
 function enterRegen(f: ReturnType<typeof fixture>, messageId: string, pickedParticipant: any = null) {
     f.context.mode = {

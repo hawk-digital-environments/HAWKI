@@ -102,11 +102,11 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
             ))->send();
             static::fail('Expected ToolNotFoundException');
         } catch (ToolNotFoundException $exception) {
-            // The client-facing contract: a TOOL_UNAVAILABLE code the frontend
-            // translates, never a raw 500.
+            // The client-facing contract: a code plus a fallback message free of internal detail, never a raw 500.
             $response = $exception->render();
             static::assertSame(422, $response->status());
             static::assertSame('TOOL_UNAVAILABLE', $response->getData(true)['code']);
+            static::assertSame('The selected tool is currently unavailable.', $response->getData(true)['message']);
             static::assertStringContainsString('No tool found with name "test_tool"', $exception->getMessage());
         }
     }
@@ -138,6 +138,9 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
         static::assertSame('error', $last['type']);
         static::assertSame('TOOL_UNAVAILABLE', $last['code']);
         static::assertTrue($last['isDone']);
+        // Only the static fallback message travels; the exception's detail stays in the log.
+        static::assertSame('The selected tool is currently unavailable.', $last['content']);
+        static::assertStringNotContainsString('test_tool', $last['content']);
     }
 
     public function testAModelWithoutToolCallingRejectsAnyRequestedTool(): void

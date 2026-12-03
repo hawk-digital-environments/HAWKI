@@ -214,7 +214,8 @@ export class ChatTransport implements MessageSenderTransportInterface {
         // tools/params to the addressed assistant and binding the conversation).
         const send = this.resolveSendDescriptor(context);
         const model = this.app.stores.get('ai-models').getOneById(send.model);
-        if (!model) throw new Error('TOOL_UNAVAILABLE');
+        // A vanished model is a model problem — the code names it, instead of a tool error.
+        if (!model) throw new Error('MODEL_UNAVAILABLE');
         return {
             modelId: model.model_id,
             tools: validatedToolSnapshot(send.tools, this.app.stores.get('ai-tools'), model),
@@ -417,10 +418,9 @@ export class ChatTransport implements MessageSenderTransportInterface {
             )) {
                 responseWriter.triggerBodyChunk(JSON.stringify(packet));
                 if (packet.type === 'error') {
-                    // A tool code is translated by `errorMessage`; any other error keeps the server text.
-                    const toolCode =
-                        packet.code === 'TOOL_UNAVAILABLE' || packet.code === 'TOOL_ACCESS_DENIED' ? packet.code : null;
-                    throw new Error(toolCode ?? String(packet.content ?? this.app.translator.__('chat.page.requestFailed')));
+                    // Only codes the server can emit (the backend's `ClientErrorCode`) translate; other errors keep the server text.
+                    const code = packet.code === 'TOOL_UNAVAILABLE' ? packet.code : null;
+                    throw new Error(code ?? String(packet.content ?? this.app.translator.__('chat.page.requestFailed')));
                 }
                 if (
                     packet.type === 'reasoning_start' ||
@@ -583,12 +583,12 @@ export class ChatTransport implements MessageSenderTransportInterface {
             :   compact || this.app.translator.__('chat.page.newChat');
     }
 
-    /** Translates the tool error codes the pre-dispatch validation (and the
-     *  stream) can produce; anything else keeps its raw message. */
+    /** Translates the known error codes (`TOOL_*`, `MODEL_UNAVAILABLE`); anything else keeps its raw message. */
     private errorMessage(error: unknown): string {
         const code = error instanceof Error ? error.message : null;
         if (code === 'TOOL_ACCESS_DENIED') return this.app.translator.__('chat.tools.accessDenied');
         if (code === 'TOOL_UNAVAILABLE') return this.app.translator.__('chat.tools.unavailable');
+        if (code === 'MODEL_UNAVAILABLE') return this.app.translator.__('chat.page.modelNotAvailable');
         return error instanceof Error ? error.message : this.app.translator.__('chat.page.sendError');
     }
 }

@@ -3,15 +3,17 @@ declare(strict_types=1);
 
 namespace App\Services\Ai\Tools\Exceptions;
 
-class ToolNotFoundException extends \RuntimeException implements ToolExceptionInterface
+use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
+use App\Services\Ai\Exceptions\RendersClientErrorCode;
+use App\Services\Ai\Values\ClientErrorCode;
+
+class ToolNotFoundException extends \RuntimeException implements ToolExceptionInterface, ErrorCodeExceptionInterface
 {
-    /**
-     * Client-facing response for the tool resolution failures below: the
-     * frontend translates the code and never shows the raw message.
-     */
-    public function render(): \Illuminate\Http\JsonResponse
+    use RendersClientErrorCode;
+
+    public function errorCode(): ClientErrorCode
     {
-        return response()->json(['message' => 'The selected tool is currently unavailable.', 'code' => 'TOOL_UNAVAILABLE'], 422);
+        return ClientErrorCode::ToolUnavailable;
     }
 
     public static function forCapability(string $capabilityKey): self
