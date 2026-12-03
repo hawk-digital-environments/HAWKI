@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
     import EyeTracker from '$lib/components/ui/eye-tracker/EyeTracker.svelte';
+    import StarterPrompts from '$lib/components/ui/starter-prompts/StarterPrompts.svelte';
     import {useApp} from '$lib/app/hooks/useApp.svelte.js';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useConnection} from '$lib/app/hooks/useConnection.svelte.js';
@@ -97,12 +98,13 @@
         });
     });
 
+    /** Suggestions stay off while the composer holds text beyond the addressed handle. */
+    const promptsDisabled = $derived(!composer || composer.messageWithoutHandles !== '');
+
     function selectPrompt(prompt: string) {
         if (!composer) return;
-        composer.message = prompt;
-        if (section?.handle) {
-            composer.addHandleToMessage(section.handle);
-        }
+        // One write keeps the handle in the message, so the addressed assistant never drops out.
+        composer.message = section?.handle ? `${section.handle} ${prompt}` : prompt;
         composer.focusInput();
     }
 </script>
@@ -135,18 +137,17 @@
                 in:textRise|global={{index: 1}}
                 out:textRise={leave}>{current.title}</svelte:element>
             <p class:empty={!current.description} in:textRise|global={{index: 2}} out:textRise={leave}>{current.description}</p>
-            <ul
+            <div
                 class="starter-prompts"
                 class:empty={current.starterPrompts.length === 0}
-                aria-label={__('chat.page.starterPrompts')}
                 in:textRise|global={{index: 3}}
                 out:textRise={leave}>
-                {#each current.starterPrompts as prompt}
-                    <li>
-                        <button type="button" class="starter-prompt" onclick={() => selectPrompt(prompt)}>{prompt}</button>
-                    </li>
-                {/each}
-            </ul>
+                <StarterPrompts
+                    prompts={current.starterPrompts}
+                    onselect={selectPrompt}
+                    disabled={promptsDisabled}
+                    aria-label={__('chat.page.starterPrompts')}/>
+            </div>
         </div>
     {/each}
 </div>
