@@ -7,6 +7,7 @@ use App\Jobs\SendMessage;
 use App\Models\Ai\AiModel;
 use App\Services\Ai\AiService;
 use App\Services\Ai\Exceptions\AmbiguousModelIdException;
+use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
 use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\UsageAnalyzerService;
 use App\Services\Chat\Events\RoomAiWritingEndedEvent;
@@ -225,10 +226,11 @@ class StreamController extends Controller
         $hawki = $this->userRepository->findHawki();
         $avatar_url = $this->avatarStorage->retrieveAvatar($hawki)?->getUrl();
 
-        $formatError = static fn(string $errorMessage) => json_encode([
+        $formatError = static fn(string $errorMessage, ?string $code = null) => json_encode([
                 'content' => $errorMessage,
                 'type' => 'error',
-                'isDone' => true
+                'isDone' => true,
+                ...($code === null ? [] : ['code' => $code]),
             ], JSON_THROW_ON_ERROR) . "\n";
 
         $formatData = function (
@@ -343,6 +345,12 @@ class StreamController extends Controller
                 'response' => $e->response->body()
             ]);
             yield $formatError('There was an error while sending your request to the AI agent. Please try again later.');
+            return;
+        } catch (ErrorCodeExceptionInterface $e) {
+            // The stream has already started, so the exception's 422 cannot be sent; its code travels in the error packet.
+            $this->logger->warning('Error-code exception aborted the streamed agent run', ['exception' => $e]);
+            $code = $e->errorCode();
+            yield $formatError($code->fallbackMessage(), $code->value);
             return;
         } catch (\Throwable $e) {
             $this->logger->error('Something went wrong in the stream', ['exception' => $e]);

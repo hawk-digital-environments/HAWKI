@@ -3,15 +3,17 @@ declare(strict_types=1);
 
 namespace App\Services\Ai\Agents\Exceptions;
 
-class InvalidToolTransferStringException extends \InvalidArgumentException implements AgentExceptionInterface
+use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
+use App\Services\Ai\Exceptions\RendersClientErrorCode;
+use App\Services\Ai\Values\ClientErrorCode;
+
+class InvalidToolTransferStringException extends \InvalidArgumentException implements AgentExceptionInterface, ErrorCodeExceptionInterface
 {
-    /**
-     * Client-facing response for every malformed or unresolvable tool request:
-     * the frontend translates the code and never shows the raw message.
-     */
-    public function render(): \Illuminate\Http\JsonResponse
+    use RendersClientErrorCode;
+
+    public function errorCode(): ClientErrorCode
     {
-        return response()->json(['message' => 'The selected tool is currently unavailable.', 'code' => 'TOOL_UNAVAILABLE'], 422);
+        return ClientErrorCode::ToolUnavailable;
     }
 
     public static function forNotAString(): self
