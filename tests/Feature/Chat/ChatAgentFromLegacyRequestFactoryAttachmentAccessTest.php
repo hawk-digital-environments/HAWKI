@@ -13,7 +13,7 @@ use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\Providers\Adapters\Contracts\ProviderAdapterInterface;
 use App\Services\Ai\Providers\AiProviderProxyResolver;
 use App\Services\Ai\Providers\Values\AiProviderProxy;
-use App\Services\Chat\Attachment\AttachmentAccessGuard;
+use App\Services\Chat\Attachment\ChatAttachmentAccessService;
 use App\Services\Chat\Room\Repositories\RoomRepository;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\StoredFileIdentifier;
@@ -199,7 +199,7 @@ class ChatAgentFromLegacyRequestFactoryAttachmentAccessTest extends TestCase
             modelFinder: $modelFinder,
             toolResolver: $toolResolver,
             logger: new NullLogger(),
-            attachmentAccessGuard: $this->app->make(AttachmentAccessGuard::class),
+            attachmentAccessGuard: $this->app->make(ChatAttachmentAccessService::class),
             roomRepository: $this->app->make(RoomRepository::class),
             auth: $this->app->make('auth'),
         );

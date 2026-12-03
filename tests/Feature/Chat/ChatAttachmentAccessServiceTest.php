@@ -7,7 +7,7 @@ namespace Tests\Feature\Chat;
 use App\Models\Message;
 use App\Models\Attachment;
 use App\Models\User;
-use App\Services\Chat\Attachment\AttachmentAccessGuard;
+use App\Services\Chat\Attachment\ChatAttachmentAccessService;
 use App\Services\Storage\Values\StoredFileCategory;
 use App\Services\Storage\Values\StoredFileIdentifier;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -15,8 +15,8 @@ use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 
-#[CoversClass(AttachmentAccessGuard::class)]
-class AttachmentAccessGuardTest extends TestCase
+#[CoversClass(ChatAttachmentAccessService::class)]
+class ChatAttachmentAccessServiceTest extends TestCase
 {
     use DatabaseTransactions;
     use ChatAttachmentFixtures;
@@ -162,8 +162,8 @@ class AttachmentAccessGuardTest extends TestCase
 
     // =========================================================================
 
-    private function guard(): AttachmentAccessGuard
+    private function guard(): ChatAttachmentAccessService
     {
-        return $this->app->make(AttachmentAccessGuard::class);
+        return $this->app->make(ChatAttachmentAccessService::class);
     }
 }

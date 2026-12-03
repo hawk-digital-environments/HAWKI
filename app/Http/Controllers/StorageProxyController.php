@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Services\Chat\Attachment\AttachmentAccessGuard;
+use App\Services\Chat\Attachment\ChatAttachmentAccessService;
 use App\Services\Routing\CacheBusting\CacheBusterGenerator;
 use App\Services\Storage\AvatarStorageService;
 use App\Services\Storage\Exception\InvalidStorageFileIdentifierStringGivenException;
@@ -19,12 +19,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class StorageProxyController extends Controller
 {
     public function __construct(
-        private readonly CacheBusterGenerator $cacheBusterGenerator,
-        private readonly AvatarStorageService $avatarStorage,
-        private readonly AttachmentAccessGuard $attachmentAccessGuard,
-        private readonly FileStorageService   $fileStorageService,
+        private readonly CacheBusterGenerator        $cacheBusterGenerator,
+        private readonly AvatarStorageService        $avatarStorage,
+        private readonly ChatAttachmentAccessService $attachmentAccessGuard,
+        private readonly FileStorageService          $fileStorageService,
         #[CurrentUser]
-        private readonly User                 $currentUser
+        private readonly User                        $currentUser
     )
     {
     }

@@ -17,7 +17,7 @@ use App\Services\Ai\Agents\Values\AgentRequestContext;
 use App\Services\Ai\Exceptions\ModelNotInPayloadException;
 use App\Services\Ai\Models\Parameters\Values\AiModelParameters;
 use App\Services\Ai\Models\Identifiers\ModelFinder;
-use App\Services\Chat\Attachment\AttachmentAccessGuard;
+use App\Services\Chat\Attachment\ChatAttachmentAccessService;
 use App\Services\Chat\Room\Repositories\RoomRepository;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\StoredFile;
@@ -55,7 +55,7 @@ use Psr\Log\LoggerInterface;
  * Consecutive messages with the same role are merged by {@see AlternatingMessageHistory} before
  * being passed to the agent. File attachments referenced by UUID are fetched from
  * {@see FileStorageService}; missing files, and files the current user may not access (see
- * {@see AttachmentAccessGuard}), are logged and reported to the model as a metadata error block
+ * {@see ChatAttachmentAccessService}), are logged and reported to the model as a metadata error block
  * rather than aborting the request. Group attachments must belong to the room named by the
  * top-level `slug` of the request.
  */
@@ -63,13 +63,13 @@ use Psr\Log\LoggerInterface;
 class ChatAgentFromLegacyRequestFactory extends AbstractAgentFactory
 {
     public function __construct(
-        private readonly FileStorageService $fileStorageService,
-        private readonly ModelFinder        $modelFinder,
-        private readonly ChatToolResolver   $toolResolver,
-        private readonly LoggerInterface    $logger,
-        private readonly AttachmentAccessGuard $attachmentAccessGuard,
-        private readonly RoomRepository     $roomRepository,
-        private readonly AuthFactory        $auth
+        private readonly FileStorageService          $fileStorageService,
+        private readonly ModelFinder                 $modelFinder,
+        private readonly ChatToolResolver            $toolResolver,
+        private readonly LoggerInterface             $logger,
+        private readonly ChatAttachmentAccessService $attachmentAccessGuard,
+        private readonly RoomRepository              $roomRepository,
+        private readonly AuthFactory                 $auth
     )
     {
     }

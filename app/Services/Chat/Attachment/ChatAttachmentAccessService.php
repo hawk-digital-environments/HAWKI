@@ -24,7 +24,7 @@ use App\Services\Storage\Values\StoredFileIdentifier;
  *   room is given, the message must also belong to exactly that room.
  * Every other category, and files without an Attachment row, are denied.
  */
-readonly class AttachmentAccessGuard
+readonly class ChatAttachmentAccessService
 {
     public function __construct(
         private AttachmentRepository $attachmentRepository,

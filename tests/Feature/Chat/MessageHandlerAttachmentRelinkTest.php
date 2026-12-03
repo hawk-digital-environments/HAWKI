@@ -9,7 +9,7 @@ use App\Models\Attachment;
 use App\Models\Member;
 use App\Models\Room;
 use App\Models\User;
-use App\Services\Chat\Attachment\AttachmentAccessGuard;
+use App\Services\Chat\Attachment\ChatAttachmentAccessService;
 use App\Services\Chat\Message\Handlers\GroupMessageHandler;
 use App\Services\Chat\Message\Handlers\PrivateMessageHandler;
 use App\Services\Storage\FileStorageService;
@@ -54,7 +54,7 @@ class MessageHandlerAttachmentRelinkTest extends TestCase
 
         self::assertSame(0, $message->attachments()->count());
         self::assertSame(1, Attachment::query()->where('uuid', $uuid)->count());
-        self::assertFalse($this->app->make(AttachmentAccessGuard::class)->canAccess($attacker, $this->privateId($uuid)));
+        self::assertFalse($this->app->make(ChatAttachmentAccessService::class)->canAccess($attacker, $this->privateId($uuid)));
     }
 
     public function testGroupUuidIsNotCopiedIntoAnotherRoom(): void
