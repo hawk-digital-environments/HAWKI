@@ -14,6 +14,10 @@
                 "export": "Exportieren",
                 "open": "Öffnen",
                 "close": "Schließen",
+                "download": "Herunterladen",
+                "fullscreen": "Vollbild",
+                "openInTab": "In neuem Tab öffnen",
+                "resize": "Vorschau skalieren",
                 "zoomIn": "Hineinzoomen",
                 "zoomOut": "Herauszoomen",
                 "resetZoom": "Zoom zurücksetzen"
