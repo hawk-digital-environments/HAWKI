@@ -20,6 +20,7 @@
     import AssistantAvailabilityStatus from '$plugins/assistants/components/status/AssistantAvailabilityStatus.svelte';
     import { assistantUnavailability } from '$plugins/assistants/utils/assistantAvailability';
     import { useStore } from '$lib/app/hooks/useStore.svelte.js';
+    import { cssDeclaration } from '$lib/utils/color.js';
 
     const { __ } = useTranslator();
 
@@ -64,6 +65,9 @@
     // The assistant's own color (its gradient's main stop) for the hover outline.
     const assistantColor = $derived(assistantRowAppearance(assistant).colors.to);
 
+    /** The cover's foreground shade; the favourite button sits outside the cover, so it can't inherit it. */
+    const coverForeground = $derived(cssDeclaration(assistant.avatar.iconCss, 'color'));
+
     // A deactivated or offline assistant stays listed (and opens its detail view, where its
     // creator can pick a new model), but is grayed out.
     const aiModelStore = useStore('ai-models');
@@ -104,12 +108,12 @@
             />
         </div>
     </div>
-    <div class="favourite-btn">
-        <!-- Tinted in the cover's own foreground shade instead of a white pill. -->
+    <div
+        class="favourite-btn"
+        style:color={coverForeground}
+    >
         <FavButton
             isActive={assistant.isFavorite}
-            color="currentColor"
-            background="color-mix(in oklch, currentColor 14%, transparent)"
             onchange={onFavoriteChange}
         />
     </div>
@@ -179,6 +183,8 @@
 <style>
     .assistant-card {
         position: relative;
+        /* Keeps the favourite button's z-index below the page's header fade. */
+        isolation: isolate;
         display: flex;
         flex-direction: column;
         /* No height:fit-content — the card fills its grid track so all cards
@@ -287,6 +293,17 @@
         top: var(--space-3);
         right: var(--space-3);
         z-index: 1;
+    }
+    /* Tinted in the cover's foreground shade, like the detail page's top-bar buttons. */
+    .favourite-btn :global(.btn.btn--stroke) {
+        --btn-bg: color-mix(in oklch, currentColor 14%, transparent);
+        --btn-bg-hover: color-mix(in oklch, currentColor 24%, transparent);
+        --btn-color: currentColor;
+        border-color: transparent;
+    }
+    /* Colourless like the cover below it, but at full strength. */
+    .assistant-card--unavailable .favourite-btn {
+        filter: grayscale(1);
     }
 
     .tags {
