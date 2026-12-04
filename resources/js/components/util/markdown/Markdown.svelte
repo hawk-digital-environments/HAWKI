@@ -4,7 +4,9 @@
   awareness (dark mode follows the `theme` store), and custom node renderers:
   `ExtendedLinkNode` (citation handling, favicons, hash-scrolling instead of
   plain `<a>` tags), `HeadingNode` (levels shifted below the page outline via
-  `headingBaseLevel`) and `TableNode` (`scope="col"` on header cells).
+  `headingBaseLevel`) and `TableNode` (`scope="col"` on header cells, plus a
+  copy-the-source button — which is why this component parses with
+  `includeSourceMap` and provides the raw source via `markdownSource`).
 
   Use this instead of `MarkdownRender` directly whenever you need to render
   chat/AI-generated markdown in HAWKI — it is the app's single markdown entry
@@ -41,6 +43,7 @@
     import MathNode from '$lib/components/util/markdown/extension/MathNode.svelte';
     import TableNode from '$lib/components/util/markdown/extension/TableNode.svelte';
     import {provideMarkdownHeadingBaseLevel} from '$lib/components/util/markdown/extension/headingBaseLevel.js';
+    import {provideMarkdownSource} from '$lib/components/util/markdown/extension/markdownSource.js';
     import 'katex/dist/katex.min.css';
     import 'monaco-editor/min/vs/editor/editor.main.css';
     import 'markstream-svelte/index.css';
@@ -49,6 +52,7 @@
     import {loadWorker} from "$lib/components/util/markdown/workers/workerLoader";
 
     const themeStore = useStore('theme');
+    const experimentsStore = useStore('experiments');
     const {getTranslationsFlat} = useTranslator();
 
     interface Props {
@@ -77,6 +81,8 @@
     }: Props = $props();
 
     provideMarkdownHeadingBaseLevel(() => headingBaseLevel);
+    // The raw source TableNode's copy button slices by node source maps.
+    provideMarkdownSource(() => message);
 
     setKaTeXWorker(loadWorker(katexWorkerUrl));
     setMermaidWorker(loadWorker(mermaidWorkerUrl));
@@ -87,8 +93,19 @@
         padding: 12
     };
 
+    // Attaches source line ranges to block nodes (copied by TableNode); the
+    // only parse path it disables is not enabled here anyway.
+    const parseOptions = {includeSourceMap: true};
+
     // Copy, expand and collapse are enough; the font-size stepper is noise.
-    const codeBlockProps: NodeRendererCodeBlockProps = {showFontSizeButtons: false};
+    // Whether the HTML preview runs scripts follows the "Scripts in HTML
+    // previews" experiment (on by default). Either way the preview iframe
+    // stays an opaque-origin sandbox — markstream only ever sets
+    // allow-scripts, never allow-same-origin.
+    const codeBlockProps: NodeRendererCodeBlockProps = $derived({
+        showFontSizeButtons: false,
+        htmlPreviewAllowScripts: experimentsStore.isEnabled('htmlPreviewScripts')
+    });
 </script>
 
 <MarkdownRender
@@ -97,6 +114,7 @@
     final={!isStreaming}
     showTooltips={false}
     customComponents={{link: ExtendedLinkNode, heading: HeadingNode, math_block: MathNode, table: TableNode}}
+    {parseOptions}
     codeBlockOptions={codeBlockOptions}
     codeBlockProps={codeBlockProps}
     typewriter={!!isStreaming}
@@ -249,10 +267,9 @@
 
         /* ── Tables: flat rows split by hairlines ─────────────────────── */
 
-        /* The scroller contains the table's margins, so it carries the gap
-           itself and can still collapse with its neighbours. */
+        /* The node-slot carries the gap; TableNode renders its own scroller
+           (.table-scroll) and reserves a copy-button strip above it. */
         :global([data-node-type="table"]) {
-            overflow-x: auto;
             margin-bottom: var(--space-4);
 
             :global(table) {
@@ -271,15 +288,9 @@
             box-shadow: none;
         }
 
-        /* Top-level tables scroll via their node-slot wrapper above. Nested
-           tables (e.g. inside a blockquote) render directly inside their
-           parent with no slot wrapper, so wide ones overflow the message
-           column and get clipped by the chat panel (overflow-x: hidden).
-           Make the blockquote their scroll container, mirroring the
-           top-level behavior. */
-        :global(blockquote) {
-            overflow-x: auto;
-
+        /* Nested tables (in a blockquote) have no slot wrapper; .table-scroll
+           gives them the same scroller and column min-width. */
+        :global(.table-scroll) {
             :global(table td) {
                 min-width: 200px;
             }

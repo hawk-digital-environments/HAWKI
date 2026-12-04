@@ -5,16 +5,18 @@
   button that copies the raw LaTeX source. Restores the copy affordance the
   legacy renderer had — the old `.math` / `dataset.rawmath` code never matched
   markstream's DOM and was removed; this is its markstream-native replacement.
+
+  The button reuses the package's code-block copy affordance
+  (`.code-action-btn` class, its SVGs and labels), so the math, table and
+  code-block copy buttons all look and behave the same.
 -->
 <script lang="ts">
     import type {SvelteRenderableNode, SvelteRenderContext} from 'markstream-svelte';
-    import {MathBlockNode} from 'markstream-svelte';
-    import Copy01Icon from '$lib/components/ui/icons/iconset/Copy01Icon.svelte';
-    import CopyCheckIcon from '$lib/components/ui/icons/iconset/CopyCheckIcon.svelte';
+    import {MathBlockNode, useSafeI18n} from 'markstream-svelte';
     import {onDestroy} from 'svelte';
-    import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
+    import {copyTextToClipboard} from '$lib/utils/clipboard.js';
 
-    const {__} = useTranslator();
+    const {t} = useSafeI18n();
 
     interface Props {
         /** The parsed math node; `raw` / `content` / `markup` hold the LaTeX source. */
@@ -34,18 +36,16 @@
     let copied = $state(false);
     let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
+    const label = $derived(copied ? t('common.copied') : t('common.copy'));
+
     onDestroy(() => clearTimeout(resetTimer));
 
     async function copyLatex() {
-        try {
-            await navigator.clipboard.writeText(rawLatex);
-            copied = true;
-            clearTimeout(resetTimer);
-            resetTimer = setTimeout(() => (copied = false), 1500);
-        } catch {
-            // Clipboard access can be denied (e.g. unfocused document); the
-            // rendered formula stays selectable as the fallback.
-        }
+        // Package semantics: the check swap happens after the attempt.
+        await copyTextToClipboard(rawLatex);
+        copied = true;
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => (copied = false), 1000);
     }
 </script>
 
@@ -53,16 +53,16 @@
     <MathBlockNode {node} />
     <button
         type="button"
-        class="math-copy-btn"
+        class="code-action-btn"
         class:copied
         onclick={copyLatex}
-        aria-label={copied ? __('markdown.markstream.common.copied') : __('markdown.markstream.common.copy')}
-        title={copied ? __('markdown.markstream.common.copied') : __('markdown.markstream.common.copy')}
+        aria-label={label}
+        title={label}
     >
         {#if copied}
-            <CopyCheckIcon size={14}/>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 6L9 17l-5-5"/></svg>
         {:else}
-            <Copy01Icon size={14}/>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g></svg>
         {/if}
     </button>
 </div>
@@ -72,37 +72,19 @@
         position: relative;
     }
 
-    .math-copy-btn {
+    /* Only placement and hover reveal are ours; the look comes from the shared code-action-btn rules. */
+    .math-node .code-action-btn {
         position: absolute;
         top: 0.25rem;
         right: 0.25rem;
         z-index: 1;
 
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0.3rem;
-
-        border: var(--border-stroke-thin);
-        border-radius: var(--border-radius-tight);
-        background-color: var(--color-surface-light);
-        color: var(--color-text-muted);
-
         opacity: 0;
-        transition: opacity var(--transition-fast), color var(--transition-fast);
     }
 
-    .math-node:hover .math-copy-btn,
-    .math-copy-btn:focus-visible,
-    .math-copy-btn.copied {
+    .math-node:hover .code-action-btn,
+    .math-node .code-action-btn:focus-visible,
+    .math-node .code-action-btn.copied {
         opacity: 1;
-    }
-
-    .math-copy-btn:hover {
-        color: var(--color-text);
-    }
-
-    .math-copy-btn.copied {
-        color: var(--color-success);
     }
 </style>
