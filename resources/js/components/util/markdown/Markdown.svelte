@@ -4,9 +4,12 @@
   awareness (dark mode follows the `theme` store), and custom node renderers:
   `ExtendedLinkNode` (citation handling, favicons, hash-scrolling instead of
   plain `<a>` tags), `HeadingNode` (levels shifted below the page outline via
-  `headingBaseLevel`) and `TableNode` (`scope="col"` on header cells, plus a
+  `headingBaseLevel`), `TableNode` (`scope="col"` on header cells, plus a
   copy-the-source button — which is why this component parses with
-  `includeSourceMap` and provides the raw source via `markdownSource`).
+  `includeSourceMap` and provides the raw source via `markdownSource`) and
+  `HtmlArtifactNode` (html/svg code blocks become an artifact card once the
+  message is final: auto-opened sandboxed preview, source collapsed by
+  default, download/new-tab/fullscreen/resize affordances).
 
   Use this instead of `MarkdownRender` directly whenever you need to render
   chat/AI-generated markdown in HAWKI — it is the app's single markdown entry
@@ -40,6 +43,7 @@
     import type {CodeBlockOptions, NodeRendererCodeBlockProps} from 'markstream-svelte';
     import ExtendedLinkNode from '$lib/components/util/markdown/extension/ExtendedLinkNode.svelte';
     import HeadingNode from '$lib/components/util/markdown/extension/HeadingNode.svelte';
+    import HtmlArtifactNode from '$lib/components/util/markdown/extension/HtmlArtifactNode.svelte';
     import MathNode from '$lib/components/util/markdown/extension/MathNode.svelte';
     import TableNode from '$lib/components/util/markdown/extension/TableNode.svelte';
     import {provideMarkdownHeadingBaseLevel} from '$lib/components/util/markdown/extension/headingBaseLevel.js';
@@ -113,7 +117,16 @@
     isDark={themeStore.theme === 'dark'}
     final={!isStreaming}
     showTooltips={false}
-    customComponents={{link: ExtendedLinkNode, heading: HeadingNode, math_block: MathNode, table: TableNode}}
+    customComponents={{
+        link: ExtendedLinkNode,
+        heading: HeadingNode,
+        math_block: MathNode,
+        table: TableNode,
+        // Language-keyed (not node-keyed): only html/svg code blocks route to
+        // the artifact card; every other code block uses the stock renderer.
+        html: HtmlArtifactNode,
+        svg: HtmlArtifactNode
+    }}
     {parseOptions}
     codeBlockOptions={codeBlockOptions}
     codeBlockProps={codeBlockProps}
@@ -383,34 +396,6 @@
         :global(:is(.code-block-header__label, .mermaid-title__text)) {
             font: var(--font-weight-medium) var(--font-size-xs) / var(--line-height-tight) var(--font-family-base);
             color: var(--color-text-muted);
-        }
-
-        /* The HTML/SVG preview frame ships viewport-sized (80vw × 70vh,
-           max-width 960px) but renders inline below the code block, so it
-           overflows the message column. Fit it to the container instead;
-           the iframe scrolls its own content. Drop this once the upstream
-           fix is released and the dependency bumped (see MARKSTREAM-SVELTE.md). */
-        :global(.html-preview-frame) {
-            width: 100%;
-            max-width: 100%;
-            height: auto;
-            aspect-ratio: 16 / 10;
-            min-height: 16rem;
-            max-height: 70vh;
-            margin-top: 0.5rem;
-        }
-
-        /* The component emits `is-dark` but the package CSS targets `--dark`,
-           so dark rules never apply: the frame stays white while its text
-           inherits the light chat color. Restyle until fixed upstream. */
-        :global(.html-preview-frame.is-dark) {
-            background-color: var(--color-surface);
-            color: var(--color-text);
-            box-shadow: none;
-        }
-
-        :global(.html-preview-frame.is-dark .html-preview-frame__header) {
-            border-bottom-color: var(--color-border);
         }
 
         :global(span.code-block-language-icon) { color: var(--color-text-muted); }
