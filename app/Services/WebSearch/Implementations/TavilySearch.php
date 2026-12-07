@@ -34,7 +34,6 @@ class TavilySearch implements WebSearchInterface
                 ->post($apiUrl, [
                     'query' => $query,
                     'max_results' => $maxResults,
-                    'include_answer' => true,
                     'search_depth' => 'advanced',
                 ])
                 ->throw()
@@ -56,13 +55,7 @@ class TavilySearch implements WebSearchInterface
             );
         }
 
-        $answer = $data['answer'] ?? null;
-
-        return new WebSearchResponse(
-            query: $query,
-            results: $results,
-            answer: is_string($answer) && $answer !== '' ? $answer : null,
-        );
+        return new WebSearchResponse($query, $results);
     }
 
     private function configValue(string $key): string

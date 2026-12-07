@@ -5,10 +5,10 @@ namespace Tests\Unit\Services\Ai\Tools\Implementations;
 
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Ai\Tools\Implementations\WebSearchTool;
-use App\Services\WebSearch\Contracts\WebSearchInterface;
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
+use App\Services\WebSearch\WebSearchService;
 use Laravel\Ai\Tools\Request;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
@@ -16,9 +16,9 @@ use Tests\TestCase;
 #[CoversClass(WebSearchTool::class)]
 class WebSearchToolTest extends TestCase
 {
-    private function bindSearch(WebSearchInterface $search): void
+    private function bindSearch(WebSearchService $search): void
     {
-        $this->app->instance(WebSearchInterface::class, $search);
+        $this->app->instance(WebSearchService::class, $search);
     }
 
     public function testItDeclaresTheWebSearchCapability(): void
@@ -29,18 +29,17 @@ class WebSearchToolTest extends TestCase
 
     public function testItPassesTheArgumentsToTheSearchAndReturnsItsResults(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->expects($this->once())
             ->method('search')
             ->with('hawki', 3)
-            ->willReturn(new WebSearchResponse('hawki', [new WebSearchResult('T', 'https://a.test', 'C')], 'Answer'));
+            ->willReturn(new WebSearchResponse('hawki', [new WebSearchResult('T', 'https://a.test', 'C')]));
         $this->bindSearch($search);
 
         $result = json_decode((string)(new WebSearchTool())->handle(new Request(['query' => 'hawki', 'max_results' => 3])), true);
 
         static::assertSame([
             'query' => 'hawki',
-            'answer' => 'Answer',
             'results' => [['title' => 'T', 'url' => 'https://a.test', 'content' => 'C']],
         ], $result['response']);
         static::assertStringContainsString('cite the sources', $result['instruction']);
@@ -48,7 +47,7 @@ class WebSearchToolTest extends TestCase
 
     public function testItDefaultsToFiveResults(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->expects($this->once())
             ->method('search')
             ->with('hawki', 5)
@@ -60,7 +59,7 @@ class WebSearchToolTest extends TestCase
 
     public function testItTellsTheModelWhenNothingWasFound(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->method('search')->willReturn(new WebSearchResponse('hawki', []));
         $this->bindSearch($search);
 
@@ -72,7 +71,7 @@ class WebSearchToolTest extends TestCase
 
     public function testItRejectsCallsWithoutAQuery(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->expects($this->never())->method('search');
         $this->bindSearch($search);
 
@@ -84,7 +83,7 @@ class WebSearchToolTest extends TestCase
 
     public function testItTurnsSearchFailuresIntoAnErrorForTheModel(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->method('search')->willThrowException(WebSearchFailedException::missingConfiguration('Tavily'));
         $this->bindSearch($search);
 
@@ -96,7 +95,7 @@ class WebSearchToolTest extends TestCase
 
     public function testItStopsAfterFiveRuns(): void
     {
-        $search = $this->createMock(WebSearchInterface::class);
+        $search = $this->createMock(WebSearchService::class);
         $search->expects($this->exactly(5))->method('search')->willReturn(new WebSearchResponse('hawki', []));
         $this->bindSearch($search);
 

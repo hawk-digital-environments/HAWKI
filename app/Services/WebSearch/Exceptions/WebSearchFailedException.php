@@ -30,4 +30,17 @@ class WebSearchFailedException extends \RuntimeException implements WebSearchExc
     {
         return new self("Invalid default web search provider '{$provider}'.");
     }
+
+    public static function invalidFallbackProvider(string $provider): self
+    {
+        return new self("Invalid fallback web search provider '{$provider}'.");
+    }
+
+    public static function primaryAndFallbackFailed(\Throwable $primary, \Throwable $fallback): self
+    {
+        return new self(
+            "default and fallback provider failed: {$primary->getMessage()} | {$fallback->getMessage()}",
+            $fallback
+        );
+    }
 }

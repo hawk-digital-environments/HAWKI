@@ -127,6 +127,28 @@ Both tools are pre-installed in the official HAWKI Docker image. For bare-metal 
 | FILE_CONVERTER_BINARY_RSVG_CONVERT | rsvg-convert  | Path or name of the `rsvg-convert` binary. Override if it is not on the system PATH (e.g. `/usr/bin/rsvg-convert`).                                                                           |
 | FILE_CONVERTER_BINARY_IMAGE_MAGICK | convert       | Path or name of the ImageMagick `convert` binary. Override if it is not on the system PATH (e.g. `/usr/bin/convert`). On newer ImageMagick 7 installs the binary may also be called `magick`. |
 
+## Web Search
+
+Backend of the built-in web search tool, which models without native web search use. Searches go to an external provider, so an outage, rate limit or expired key at that provider disables web search for every user. Configuring the other provider as a fallback is recommended: when the default provider fails, the same search is sent to the fallback provider. A search that succeeds without results is not retried. Each fallback is logged as a warning with the provider names and HTTP status, never with the search query.
+
+| Variable                      | Default Value                                   | Description                                                                                      |
+|-------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------------------|
+| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave" or "tavily". Empty = the tool returns an error when a model calls it    |
+| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave" or "tavily". Empty = no fallback                    |
+| BRAVE_SEARCH_API_KEY          |                                                 | Brave Search API subscription token                                                              |
+| BRAVE_SEARCH_API_URL          | https://api.search.brave.com/res/v1/web/search  | Brave Search API endpoint                                                                        |
+| TAVILY_SEARCH_API_KEY         |                                                 | Tavily API key                                                                                   |
+| TAVILY_SEARCH_API_URL         | https://api.tavily.com/search                   | Tavily Search API endpoint                                                                       |
+
+Example with Tavily as default and Brave as fallback:
+
+```dotenv
+WEB_SEARCH_PROVIDER=tavily
+WEB_SEARCH_FALLBACK_PROVIDER=brave
+TAVILY_SEARCH_API_KEY=your-tavily-key
+BRAVE_SEARCH_API_KEY=your-brave-key
+```
+
 ## Filesystem Storage
 
 Uploaded media files are stored on a configurable storage disk and are always served through the HAWKI storage proxy, which checks access rights before streaming the content. The storage disks for attachments and avatars are selected independently; local disk, Amazon S3, Nextcloud, or SFTP can be used.

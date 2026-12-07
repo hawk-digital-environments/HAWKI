@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\WebSearch\Values;
 
 /**
- * Normalized result set of a web search. `answer` is an optional provider-generated
- * summary (e.g. Tavily's `include_answer`); null when the provider offers none.
+ * Normalized result set of a web search. It holds the same fields for every provider, so the
+ * model's context does not depend on which provider is configured.
  */
 readonly class WebSearchResponse implements \JsonSerializable
 {
@@ -16,7 +16,6 @@ readonly class WebSearchResponse implements \JsonSerializable
     public function __construct(
         public string $query,
         public array $results,
-        public string|null $answer = null,
     ) {
     }
 
@@ -24,7 +23,6 @@ readonly class WebSearchResponse implements \JsonSerializable
     {
         return [
             'query' => $this->query,
-            'answer' => $this->answer,
             'results' => $this->results,
         ];
     }

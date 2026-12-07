@@ -28,7 +28,6 @@ class TavilySearchTest extends TestCase
     public function testItSendsTheQueryAndNormalizesTheResponse(): void
     {
         Http::fake([self::API_URL => Http::response([
-            'answer' => 'The answer.',
             'results' => [
                 ['title' => 'First', 'url' => 'https://a.test', 'content' => 'Snippet A', 'score' => 0.9],
                 ['title' => 'No url', 'content' => 'skipped'],
@@ -39,7 +38,6 @@ class TavilySearchTest extends TestCase
         $response = $this->makeSut()->search('hawki', 3);
 
         static::assertSame('hawki', $response->query);
-        static::assertSame('The answer.', $response->answer);
         static::assertEquals([
             new WebSearchResult('First', 'https://a.test', 'Snippet A'),
             new WebSearchResult('Second', 'https://b.test', 'Snippet B'),
@@ -50,17 +48,8 @@ class TavilySearchTest extends TestCase
             && $request->hasHeader('Authorization', 'Bearer secret')
             && $request['query'] === 'hawki'
             && $request['max_results'] === 3
+            && !isset($request['include_answer'])
         );
-    }
-
-    public function testItReturnsNullAnswerWhenTheProviderGivesNone(): void
-    {
-        Http::fake([self::API_URL => Http::response(['answer' => '', 'results' => []])]);
-
-        $response = $this->makeSut()->search('hawki');
-
-        static::assertNull($response->answer);
-        static::assertSame([], $response->results);
     }
 
     public function testItThrowsWhenTheApiKeyIsMissing(): void

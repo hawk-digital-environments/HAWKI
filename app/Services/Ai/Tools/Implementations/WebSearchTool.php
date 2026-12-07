@@ -5,7 +5,7 @@ namespace App\Services\Ai\Tools\Implementations;
 
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Ai\Tools\AbstractTool;
-use App\Services\WebSearch\Contracts\WebSearchInterface;
+use App\Services\WebSearch\WebSearchService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 /**
@@ -66,14 +66,14 @@ class WebSearchTool extends AbstractTool
      * provider configuration surfaces as a tool error instead of breaking tool loading.
      */
     public function __invoke(
-        WebSearchInterface $webSearch,
+        WebSearchService   $webSearch,
         string             $query,
         int                $max_results = 5,
     ): array
     {
         $response = $webSearch->search($query, $max_results);
 
-        if ($response->results === [] && $response->answer === null) {
+        if ($response->results === []) {
             return [
                 'response' => $response,
                 'instruction' => 'The search returned no results. Tell the user, or retry once with a different query.',

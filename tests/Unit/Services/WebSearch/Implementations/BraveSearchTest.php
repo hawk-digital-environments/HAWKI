@@ -37,7 +37,6 @@ class BraveSearchTest extends TestCase
         $response = $this->makeSut()->search('hawki', 4);
 
         static::assertSame('hawki', $response->query);
-        static::assertNull($response->answer);
         static::assertEquals([new WebSearchResult('HAWKI docs', 'https://a.test', 'About HAWKI')], $response->results);
 
         Http::assertSent(static fn(HttpRequest $request) => str_starts_with($request->url(), self::API_URL)
