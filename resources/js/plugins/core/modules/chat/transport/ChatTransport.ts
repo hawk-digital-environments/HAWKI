@@ -358,7 +358,13 @@ export class ChatTransport implements MessageSenderTransportInterface {
             {role: 'system', content: {text: systemPrompt}},
             ...selected
                 .filter(message => !message.isStreaming && message.content.text.trim())
-                .map(message => ({role: message.message_role, content: {text: message.content.text}}))
+                .map(message => ({
+                    role: message.message_role,
+                    content: {
+                        text: message.content.text,
+                        attachments: message.content.attachments.map(attachment => attachment.fileData.uuid)
+                    }
+                }))
         ];
     }
 
