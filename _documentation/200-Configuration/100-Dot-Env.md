@@ -133,12 +133,13 @@ Backend of the built-in web search tool, which models without native web search 
 
 | Variable                      | Default Value                                   | Description                                                                                      |
 |-------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------------------|
-| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave" or "tavily". Empty = the tool returns an error when a model calls it    |
-| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave" or "tavily". Empty = no fallback                    |
+| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave", "tavily" or "searxng". Empty = the tool returns an error when a model calls it |
+| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave", "tavily" or "searxng". Empty = no fallback         |
 | BRAVE_SEARCH_API_KEY          |                                                 | Brave Search API subscription token                                                              |
 | BRAVE_SEARCH_API_URL          | https://api.search.brave.com/res/v1/web/search  | Brave Search API endpoint                                                                        |
 | TAVILY_SEARCH_API_KEY         |                                                 | Tavily API key                                                                                   |
 | TAVILY_SEARCH_API_URL         | https://api.tavily.com/search                   | Tavily Search API endpoint                                                                       |
+| SEARXNG_SEARCH_API_URL        |                                                 | Search endpoint of a self-hosted SearXNG instance, e.g. https://searx.example.org/search          |
 
 Example with Tavily as default and Brave as fallback:
 
@@ -146,6 +147,32 @@ Example with Tavily as default and Brave as fallback:
 WEB_SEARCH_PROVIDER=tavily
 WEB_SEARCH_FALLBACK_PROVIDER=brave
 TAVILY_SEARCH_API_KEY=your-tavily-key
+BRAVE_SEARCH_API_KEY=your-brave-key
+```
+
+### Self-hosted search with SearXNG
+
+[SearXNG](https://github.com/searxng/searxng) is an open-source metasearch engine that you host yourself. It needs no API key or contract: your instance forwards each search to the upstream engines it has enabled (e.g. DuckDuckGo, Bing, Wikipedia), so those engines see the queries coming from your server, but no search API provider receives them with your account. The instance needs two adjustments:
+
+- **Enable the JSON format** in `settings.yml`. It is disabled by default, and HAWKI's requests are refused with HTTP 403 without it:
+  ```yaml
+  search:
+    formats:
+      - html
+      - json
+  ```
+- **Allow HAWKI past the bot limiter**, if `server.limiter` is enabled. The limiter treats requests from servers as bots and allows only a few API requests per IP and hour. Add the HAWKI server's IP to `pass_ip` in the instance's `limiter.toml`:
+  ```toml
+  [botdetection.ip_lists]
+  pass_ip = ["192.0.2.10"]  # the HAWKI server
+  ```
+
+Result quality depends on which upstream engines the instance has enabled and whether they block the instance; combining SearXNG with a commercial provider as fallback covers both cases:
+
+```dotenv
+WEB_SEARCH_PROVIDER=searxng
+WEB_SEARCH_FALLBACK_PROVIDER=brave
+SEARXNG_SEARCH_API_URL=https://searx.example.org/search
 BRAVE_SEARCH_API_KEY=your-brave-key
 ```
 

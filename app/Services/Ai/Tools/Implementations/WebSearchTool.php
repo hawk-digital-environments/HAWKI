@@ -72,7 +72,6 @@ class WebSearchTool extends AbstractTool
     ): array
     {
         $response = $webSearch->search($query, $max_results);
-
         if ($response->results === []) {
             return [
                 'response' => $response,

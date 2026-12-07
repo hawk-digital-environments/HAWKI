@@ -67,6 +67,20 @@ return [
             'api_key' => env('TAVILY_SEARCH_API_KEY', ''),
             'api_url' => env('TAVILY_SEARCH_API_URL', 'https://api.tavily.com/search'),
         ],
+
+        /*
+        |--------------------------------------------------------------------------
+        | SearXNG
+        |--------------------------------------------------------------------------
+        |
+        | Self-hosted SearXNG instance; the url of its /search endpoint.
+        |
+        */
+
+        'searxng' => [
+            'class' => \App\Services\WebSearch\Implementations\SearxngSearch::class,
+            'api_url' => env('SEARXNG_SEARCH_API_URL', ''),
+        ],
     ],
 
 ];

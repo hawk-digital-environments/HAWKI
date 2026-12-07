@@ -21,6 +21,14 @@ class WebSearchFailedException extends \RuntimeException implements WebSearchExc
         return new self("{$provider} connection error: " . $previous->getMessage(), $previous);
     }
 
+    public static function searxngJsonFormatDisabled(\Throwable $previous): self
+    {
+        return new self(
+            'SearXNG refused the request (403): enable "json" in search.formats of the instance\'s settings.yml.',
+            $previous
+        );
+    }
+
     public static function noDefaultProvider(): self
     {
         return new self('No web search provider is configured (set WEB_SEARCH_PROVIDER).');
