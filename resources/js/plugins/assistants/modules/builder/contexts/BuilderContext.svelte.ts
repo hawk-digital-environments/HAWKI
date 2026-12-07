@@ -69,10 +69,11 @@ import {
 } from "$plugins/assistants/api/resources/assistantAvatarClient";
 
 import { BuilderValidatorContext } from "./BuilderValidatorContext.svelte.js";
-import { clone, valuesEqual, IDENTITY_KEYS, getMaxOutputTokensLimit, handleCandidates, firstFreeHandle } from "./builderUtils.js";
+import { clone, valuesEqual, IDENTITY_KEYS, getMaxOutputTokensLimit, handleCandidates, firstFreeHandle, ensureAiCatalogsLoaded } from "./builderUtils.js";
 import { fetchExistingHandles } from "$plugins/assistants/api/resources/assistantsClient.js";
 import { rememberBuilderReturnPath } from "./builderReturn.js";
 import {KNOWLEDGE_BASE_CAPABILITY, isAiToolAvailableFor} from "$plugins/core/stores/aiToolStoreData.js";
+import {fulfillableTransfers} from "$plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js";
 import { ApiError } from "$plugins/assistants/api/errors";
 import type {ToastContext} from "$lib/components/ui/toast/ToastContext.svelte.js";
 import {useStore} from "$lib/app/hooks/useStore.svelte";
@@ -184,6 +185,10 @@ export class BuilderContext {
    *  `ai_tools` relationship needs (re)sending. See {@link effectiveAiTools}. */
   private lastSyncedAiToolIds: string[] = [];
 
+  /** The capability transfer strings the server currently holds (sorted) —
+   *  the same drift check for `capabilities`. See {@link effectiveCapabilities}. */
+  private lastSyncedCapabilities: string[] = [];
+
   /** Set once {@link discardDraft} runs: mutes every reaction of the dying
    *  session — a save still in flight (or its `saveAgain` re-run) failing
    *  against the deleted record must not surface as a save error. */
@@ -216,7 +221,9 @@ export class BuilderContext {
    *  {@link flushSave} to drain the pipeline. */
   private currentSave: Promise<void> = Promise.resolve();
 
+  private app = useApp();
   private aiModelStore = useStore('ai-models');
+  private aiToolStore = useStore('ai-tools');
   /** TODO: init what/for? */
   async init() {
     if (this.isNewDraft) {
@@ -313,6 +320,7 @@ export class BuilderContext {
     this.baseline = clone(assistant);
     this.sessionOrigin = clone(assistant);
     this.lastSyncedAiToolIds = (assistant.aiTools ?? []).map(t => t.id).sort();
+    this.lastSyncedCapabilities = [...(assistant.capabilities ?? [])].sort();
     this.handleEdited = false;
     this.handleChecking = false;
     this.handlePending = false;
@@ -394,6 +402,27 @@ export class BuilderContext {
       tool.capability_key === KNOWLEDGE_BASE_CAPABILITY
       || isAiToolAvailableFor(tool, model)
     );
+  }
+
+  /**
+   * The capability transfer strings the server is allowed to hold right now:
+   * the draft's strings filtered by what the currently selected model can
+   * fulfil — {@link effectiveAiTools}' counterpart. The draft keeps every
+   * selection (rows stay checked and `ModelToolConflictPanel` reports the
+   * conflict); strings the model can't serve, or that no longer resolve,
+   * merely never leave the builder.
+   *
+   * Returns null when there is nothing to judge against — no model selected,
+   * or a tool catalog that could not be loaded (the save cycle tries first,
+   * see `ensureAiCatalogsLoaded`). A loaded but empty catalog serves nothing.
+   */
+  private effectiveCapabilities(): string[] | null {
+    const transfers = this.draft.capabilities ?? [];
+    const model = this.aiModelStore.getOneById(this.draft.model);
+    if (!model || this.aiToolStore.authorizationState !== 'ready') {
+      return null;
+    }
+    return fulfillableTransfers(transfers, this.aiToolStore, model).sort();
   }
 
   readonly changedKeys = $derived.by(() => {
@@ -735,6 +764,9 @@ export class BuilderContext {
 
       if (changedKeys.size) {
         currentField = undefined;
+        // Both effective sets below judge against the AI catalogs: make sure
+        // they are loaded (a no-op unless a load failed or a refresh is in flight).
+        await ensureAiCatalogsLoaded(this.app, this.aiModelStore, this.aiToolStore);
         // Send only the tools the selected model can fulfil, and force the
         // relationship into the payload whenever that effective set drifted
         // from what the server holds (model switch, or an unsupported tool
@@ -744,8 +776,19 @@ export class BuilderContext {
         if (!valuesEqual(effectiveAiToolIds, this.lastSyncedAiToolIds)) {
           changedKeys.add('aiTools');
         }
-        await this.patchAssistant(draftId, changedKeys, effectiveAiTools);
+        // The capability selections follow the same rule.
+        const effectiveCapabilities = this.effectiveCapabilities();
+        if (effectiveCapabilities !== null && !valuesEqual(effectiveCapabilities, this.lastSyncedCapabilities)) {
+          changedKeys.add('capabilities');
+        }
+        await this.patchAssistant(
+          draftId,
+          changedKeys,
+          effectiveAiTools,
+          effectiveCapabilities ?? this.draft.capabilities ?? [],
+        );
         this.lastSyncedAiToolIds = effectiveAiToolIds;
+        this.lastSyncedCapabilities = effectiveCapabilities ?? this.lastSyncedCapabilities;
         this.commitKeys([...changedKeys]);
       }
 
@@ -788,6 +831,7 @@ export class BuilderContext {
     draftId: string,
     changedKeys: Set<keyof Assistant>,
     aiTools: Assistant['aiTools'],
+    capabilities: string[],
   ): Promise<void> {
     // Already rejected and not edited since: don't re-send it with every save.
     if (this.validator.errorFor('handle')) {
@@ -797,7 +841,7 @@ export class BuilderContext {
       return;
     }
 
-    const body = () => assistantToApi({...this.draft, aiTools}, changedKeys);
+    const body = () => assistantToApi({...this.draft, aiTools, capabilities}, changedKeys);
     try {
       await updateAssistant(draftId, body());
     } catch (err) {
@@ -808,7 +852,7 @@ export class BuilderContext {
         throw err;
       }
 
-      if (await this.patchWithSuffixedHandle(draftId, changedKeys, aiTools)) {
+      if (await this.patchWithSuffixedHandle(draftId, changedKeys, aiTools, capabilities)) {
         return;
       }
 
@@ -841,6 +885,7 @@ export class BuilderContext {
     draftId: string,
     changedKeys: Set<keyof Assistant>,
     aiTools: Assistant['aiTools'],
+    capabilities: string[],
   ): Promise<boolean> {
     const taken = this.draft.handle ?? '';
     const base = this.handleFromName(this.draft.name);
@@ -854,7 +899,7 @@ export class BuilderContext {
       if (this.draft.handle !== taken) {
         changedKeys.delete('handle');
         if (changedKeys.size) {
-          await updateAssistant(draftId, assistantToApi({...this.draft, aiTools}, changedKeys));
+          await updateAssistant(draftId, assistantToApi({...this.draft, aiTools, capabilities}, changedKeys));
         }
         return true;
       }
@@ -863,7 +908,7 @@ export class BuilderContext {
         continue;
       }
       try {
-        await updateAssistant(draftId, assistantToApi({...this.draft, aiTools, handle}, changedKeys));
+        await updateAssistant(draftId, assistantToApi({...this.draft, aiTools, capabilities, handle}, changedKeys));
       } catch (err) {
         const apiErr = ApiError.from(err);
         if (apiErr.isValidation && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle')) {

@@ -108,7 +108,7 @@ class AssistantRepository extends AbstractRepository
      * assistant's organization, or a user the assistant is shared with under
      * the edit grant. Used for sensitive relationships (assistant_tags,
      * assistant_feedback, assistant_review, assistant_setting_values,
-     * ai_tools).
+     * ai_tools) and the `capabilities` attribute.
      */
     public function isPrivileged(User $user, Assistant $assistant): bool
     {
@@ -343,6 +343,16 @@ class AssistantRepository extends AbstractRepository
     public function syncTools(Assistant $assistant, array $toolIds): array
     {
         return $assistant->ai_tools()->sync($toolIds);
+    }
+
+    /**
+     * Copies the capability transfer strings from one assistant to another —
+     * used by the remix flow, gated the same way as {@see syncTools()}.
+     */
+    public function copyCapabilities(Assistant $target, Assistant $source): void
+    {
+        $target->capabilities = $source->capabilities;
+        $target->save();
     }
 
     public function setReleaseStage(Assistant $assistant, AssistantReleaseStage $stage): bool

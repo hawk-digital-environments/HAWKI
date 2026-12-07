@@ -248,3 +248,21 @@ export function validatedToolSnapshot(
         return tool.toTransferString();
     });
 }
+
+/**
+ * The subset of `transferStrings` that `model` can serve — the counterpart of
+ * {@link validatedToolSnapshot} for selections that are *persisted* rather
+ * than sent: the owner keeps everything it was given (rows stay selected and
+ * conflicts stay visible) and saves only what this returns. Strings that no
+ * longer resolve are never served.
+ */
+export function fulfillableTransfers(
+    transferStrings: readonly string[],
+    toolStore: AiToolStore,
+    model: AiModel
+): string[] {
+    return transferStrings.filter(transferString => {
+        const tool = createToolOrCapabilityWithStateFromTransferString(transferString, toolStore);
+        return tool !== null && tool.isAvailableFor(model);
+    });
+}

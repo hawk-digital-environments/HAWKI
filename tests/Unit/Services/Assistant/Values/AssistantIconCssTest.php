@@ -2,16 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Rules;
+namespace Tests\Unit\Services\Assistant\Values;
 
+use App\Services\Assistant\Values\AssistantIconCss;
 use PHPUnit\Framework\Attributes\CoversClass;
-
-use App\Rules\IconCss;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
-#[CoversClass(IconCss::class)]
-class IconCssTest extends TestCase
+#[CoversClass(AssistantIconCss::class)]
+class AssistantIconCssTest extends TestCase
 {
     private const DOTS_PATTERN = 'background-color: #E5E5F7; opacity: 0.8; background: radial-gradient(#444CF7 15%, transparent 16%) 0 0, radial-gradient(#444CF7 15%, transparent 16%) 5px 5px, radial-gradient(#444CF733 15%, transparent 20%) 0 1px, radial-gradient(#444CF733 15%, transparent 20%) 5px 6px; background-size: 10px 10px;';
 
@@ -87,7 +86,7 @@ class IconCssTest extends TestCase
     {
         $failures = [];
 
-        (new IconCss)->validate('icon_css', $value, static function (string $message) use (&$failures): void {
+        (AssistantIconCss::rule())('icon_css', $value, static function (string $message) use (&$failures): void {
             $failures[] = $message;
         });
 

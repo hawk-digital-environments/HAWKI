@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api\Assistant;
 
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
+use App\Models\Ai\AiModel;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantTag;
@@ -17,6 +18,7 @@ use App\Services\System\Time\CarbonClock;
 use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Symfony\Component\Clock\MockClock;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
@@ -412,6 +414,245 @@ class AssistantUpdateTest extends TestCase
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/handle');
     }
 
+    public function testCanUpdateAssistantCapabilities(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel(['web_search']);
+        $this->createAiTool(capability: 'web_fetch', model: $model);
+        $assistant = $this->assistantOnModel($user, $model);
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ['capability:web_search:native', 'capability:web_fetch:auto'])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native', 'capability:web_fetch:auto']);
+
+        $assistant->refresh();
+        self::assertSame(['capability:web_search:native', 'capability:web_fetch:auto'], $assistant->capabilities);
+
+        // A real column lands in the version's changed keys automatically.
+        $versions = $assistant->assistantVersions;
+        self::assertCount(1, $versions);
+        self::assertEquals(['capabilities'], $versions->first()->changed_keys);
+    }
+
+    public function testUpdateRejectsNativeCapabilityTheModelDoesNotSupport(): void
+    {
+        $user = User::factory()->create();
+        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ['capability:web_search:native'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateRejectsAutoCapabilityNoPathFulfils(): void
+    {
+        $user = User::factory()->create();
+        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ['capability:web_fetch:auto'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateRejectsToolNotAssignedToTheModel(): void
+    {
+        $user = User::factory()->create();
+        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $tool = $this->createAiTool(capability: 'web_fetch');
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateRejectsToolMappedToAnotherCapability(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $assistant = $this->assistantOnModel($user, $model);
+        $tool = $this->createAiTool(capability: 'web_search', model: $model);
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateRejectsInactiveTool(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $assistant = $this->assistantOnModel($user, $model);
+        $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
+        $tool->update(['active' => false]);
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateAcceptsCapabilityThroughAssignedTool(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $assistant = $this->assistantOnModel($user, $model);
+        $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.capabilities', ["capability:web_fetch:{$tool->name}"]);
+    }
+
+    public function testUpdateValidatesCapabilitiesAgainstTheSubmittedModel(): void
+    {
+        $user = User::factory()->create();
+        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $supported = $this->createAiModel(['web_search']);
+
+        $this->actingAsUser($user);
+
+        // Rejected against the stored model, accepted against the submitted one.
+        $this->updateCapabilities($assistant, ['capability:web_search:native'], ['model' => $supported->getIdentifier()])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native']);
+    }
+
+    public function testUpdateLeavesStoredCapabilitiesUnjudgedWhileTheModelStays(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $assistant = $this->assistantOnModel($user, $model);
+        $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
+        $assistant->update(['capabilities' => ["capability:web_fetch:{$tool->name}"]]);
+
+        // The catalog moved on: the stored selection is no longer fulfilable.
+        $tool->update(['active' => false]);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'name' => 'Renamed',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.name', 'Renamed')
+            ->assertJsonPath('data.attributes.capabilities', ["capability:web_fetch:{$tool->name}"]);
+    }
+
+    public function testUpdateJudgesOnlyNewCapabilitiesBesideUnfulfillableStoredOnes(): void
+    {
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $assistant = $this->assistantOnModel($user, $model);
+        $fetchTool = $this->createAiTool(capability: 'web_fetch', model: $model);
+        $searchTool = $this->createAiTool(capability: 'web_search', model: $model);
+        $assistant->update(['capabilities' => ["capability:web_fetch:{$fetchTool->name}"]]);
+        $fetchTool->update(['active' => false]);
+
+        $this->actingAsUser($user);
+
+        // The stale stored entry rides along unjudged; a new valid one passes.
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$fetchTool->name}", "capability:web_search:{$searchTool->name}"])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.capabilities', ["capability:web_fetch:{$fetchTool->name}", "capability:web_search:{$searchTool->name}"]);
+
+        // A new unfulfillable one fails — alone, so the stored one was not judged.
+        $this->updateCapabilities($assistant, ["capability:web_fetch:{$fetchTool->name}", 'capability:web_search:native'])
+            ->assertUnprocessable()
+            ->assertJsonCount(1, 'errors')
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateJudgesStoredCapabilitiesAgainWhenTheModelChanges(): void
+    {
+        $user = User::factory()->create();
+        $assistant = $this->assistantOnModel($user, $this->createAiModel(['web_search']));
+        $assistant->update(['capabilities' => ['capability:web_search:native']]);
+        $unsupported = $this->createAiModel();
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'model' => $unsupported->getIdentifier(),
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonCount(1, 'errors')
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
+    public function testUpdateSkipsFulfilmentChecksWithoutModel(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'model' => '']);
+
+        $this->actingAsUser($user);
+
+        $this->updateCapabilities($assistant, ['capability:web_search:native', 'capability:web_fetch:auto'])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native', 'capability:web_fetch:auto']);
+    }
+
+    public function testUpdateRejectsPlainToolNameInCapabilities(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'capabilities' => ['hawki-rag-web-search-tool'],
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');
+    }
+
+    public function testUpdateRejectsUnknownCapabilityInCapabilities(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'capabilities' => ['capability:no-such-capability:auto'],
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');
+    }
+
+    public function testUpdateRejectsMalformedCapabilityTransferString(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'capabilities' => ['capability:web_search'],
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');
+    }
+
     private function updatePayload(Assistant $assistant, array $attributes, array $relationships = []): array
     {
         $data = [
@@ -428,5 +669,21 @@ class AssistantUpdateTest extends TestCase
         }
 
         return $data;
+    }
+
+    private function assistantOnModel(User $user, AiModel $model): Assistant
+    {
+        return Assistant::factory()->create([
+            'creator_id' => $user->id,
+            'model' => $model->getIdentifier(),
+        ]);
+    }
+
+    private function updateCapabilities(Assistant $assistant, array $capabilities, array $attributes = []): TestResponse
+    {
+        return $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+            'capabilities' => $capabilities,
+            ...$attributes,
+        ]));
     }
 }

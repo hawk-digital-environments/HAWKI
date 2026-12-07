@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\JsonApi\V1\Assistants;
 
 use App\Models\Assistants\Assistant;
+use App\Models\User;
 use App\Policies\AssistantPolicy;
 use App\Services\Assistant\Repositories\AssistantRepository;
+use App\Services\System\UserTypes\UserContext;
+use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use LaravelJsonApi\Contracts\Server\Server;
+use LaravelJsonApi\Eloquent\Fields\ArrayList;
 use LaravelJsonApi\Eloquent\Fields\Boolean;
 use LaravelJsonApi\Eloquent\Fields\DateTime;
 use LaravelJsonApi\Eloquent\Fields\ID;
@@ -34,6 +38,8 @@ class AssistantSchema extends Schema
     public function __construct(
         Server $server,
         private AssistantRepository $repository,
+        private readonly UserContext $userContext,
+        private readonly GateContract $gate,
     ) {
         parent::__construct($server);
     }
@@ -53,6 +59,19 @@ class AssistantSchema extends Schema
             Str::make('release_stage')->readOnly(),
             Str::make('requested_release_stage')->readOnly(),
             Str::make('model'),
+            ArrayList::make('capabilities')
+                ->extractUsing(function (Assistant $assistant) {
+                    // Per-model visibility: `->hidden()` only receives the request, never the model.
+                    $user = $this->userContext->getUser();
+
+                    if (!$user instanceof User) {
+                        return null;
+                    }
+
+                    return $this->gate->allows('viewCapabilities', $assistant)
+                        ? $assistant->capabilities
+                        : null;
+                }),
             Number::make('max_tokens'),
             Number::make('temp'),
             Number::make('top_p'),

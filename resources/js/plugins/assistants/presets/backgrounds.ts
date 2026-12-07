@@ -2,7 +2,7 @@ interface BackgroundPreset {
     id: string;
     label: string;
     /** Ready-to-apply CSS: one flat background and one foreground shade. Only
-     *  `background` and `color` — both on the backend's IconCss whitelist. */
+     *  `background` and `color` — both on the backend's AssistantIconCss whitelist. */
     value: string;
 }
 

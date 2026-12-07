@@ -67,7 +67,6 @@ class AiProviderSchema extends Schema
     public function filters(): array
     {
         return [
-            ToolCapabilityFilter::make(),
             Where::make('active')->asBoolean(),
         ];
     }

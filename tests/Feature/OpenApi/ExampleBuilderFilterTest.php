@@ -30,7 +30,6 @@ class ExampleBuilderFilterTest extends TestCase
         $this->schemas = [
             'assistants' => $schemas->schemaFor('assistants'),
             'assistant-categories' => $schemas->schemaFor('assistant-categories'),
-            'ai-providers' => $schemas->schemaFor('ai-providers'),
         ];
 
         $this->builder = new ExampleBuilder($this->app->make(SchemaBuilder::class));
@@ -86,15 +85,5 @@ class ExampleBuilderFilterTest extends TestCase
         $result = $this->builder->getFilterExamples($schema, $filter);
 
         self::assertSame(['programming'], $result);
-    }
-
-    public function testCustomCapabilityFilterReturnsEmpty(): void
-    {
-        $schema = $this->schemas['ai-providers'];
-        $filter = collect($schema->filters())->first(static fn ($f) => $f->key() === 'tool_capability');
-
-        $result = $this->builder->getFilterExamples($schema, $filter);
-
-        self::assertSame([], $result);
     }
 }

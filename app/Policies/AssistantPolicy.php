@@ -243,6 +243,21 @@ class AssistantPolicy implements DefinesSensitiveIncludes
         return $user->id === $assistant->creator_id;
     }
 
+    /**
+     * Gates the `capabilities` attribute on the assistant resource
+     * ({@see \App\JsonApi\V1\Assistants\AssistantSchema::fields()}): the
+     * capability selection is configuration, not part of the public profile.
+     * Same tier as {@see viewAiTools()} — keep both in lockstep.
+     */
+    public function viewCapabilities(User $user, Assistant $assistant): bool
+    {
+        return $this->isPrivileged($user, $assistant);
+    }
+
+    /**
+     * Gates the `ai_tools` relationship (include, related and relationship
+     * URLs). Same tier as {@see viewCapabilities()} — keep both in lockstep.
+     */
     public function viewAiTools(User $user, Assistant $assistant): bool
     {
         return $this->isPrivileged($user, $assistant);

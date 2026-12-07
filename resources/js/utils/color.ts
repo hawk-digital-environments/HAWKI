@@ -75,7 +75,7 @@ export function overlayContrastMode(
 /**
  * One declaration's value out of an inline-CSS string like the avatar's
  * iconCss (`background: …; color: …`), or null. The declaration spellings
- * are the backend's IconCss whitelist, so a plain regex is enough.
+ * are the backend's AssistantIconCss whitelist, so a plain regex is enough.
  */
 export function cssDeclaration(css: string, property: string): string | null {
     return css.match(new RegExp(`(?:^|;)\\s*${property}:\\s*([^;]+)`))?.[1]?.trim() ?? null;

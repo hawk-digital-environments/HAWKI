@@ -1,5 +1,8 @@
 import type { AssistantKey } from '$plugins/assistants/types/assistant';
 import type { AiModel } from '$plugins/core/schemas/resources/ai-models.schema.js';
+import type { HawkiApp } from '$lib/kernel/HawkiApp.js';
+import type { AiModelStore } from '$plugins/core/stores/AiModelStore.svelte.js';
+import type { AiToolStore } from '$plugins/core/stores/AiToolStore.svelte.js';
 
 /**
  * The handle candidates a derived handle may end up with: the name's slug
@@ -106,4 +109,36 @@ export function omitTransient(key: string, value: unknown): unknown {
  */
 export function clone<T>(value: T): T {
     return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * Makes sure the AI model and tool catalogs a save judges against are loaded,
+ * and resolves whether both are now.
+ *
+ * Both are loaded during boot, so this only fetches when one of them is not
+ * `ready` — a failed load, or an authorization refresh still in flight. The
+ * stores are generation-guarded: a refresh running at the same time is
+ * superseded as a whole, never mixed in.
+ *
+ * A load that fails is logged, not thrown — the caller then saves without
+ * judging.
+ */
+export async function ensureAiCatalogsLoaded(
+    app: HawkiApp,
+    modelStore: AiModelStore,
+    toolStore: AiToolStore
+): Promise<boolean> {
+    const ready = () => modelStore.authorizationState === 'ready' && toolStore.authorizationState === 'ready';
+
+    if (ready()) {
+        return true;
+    }
+
+    try {
+        await Promise.all([modelStore.loadData(app), toolStore.loadData(app)]);
+    } catch (error) {
+        console.error('Could not load the AI catalogs before saving.', error);
+    }
+
+    return ready();
 }
