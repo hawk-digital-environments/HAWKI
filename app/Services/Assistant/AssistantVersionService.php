@@ -267,6 +267,7 @@ readonly class AssistantVersionService
                 'allow_model_select',
                 'category_id',
                 'model',
+                'capabilities',
                 'max_tokens',
                 'temp',
                 'top_p',

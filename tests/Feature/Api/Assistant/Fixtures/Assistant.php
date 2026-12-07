@@ -80,7 +80,7 @@ trait Assistant
      * A discoverable test tool linked to an active tool-calling model, so
      * relationship reads/writes do not 404.
      */
-    private function createAiTool(): AiTool
+    private function createAiTool(?string $capability = null, ?AiModel $model = null): AiTool
     {
         $serverId = DB::table('mcp_servers')->insertGetId([
             'url' => 'https://example.com/mcp/' . uniqid(),
@@ -91,15 +91,34 @@ trait Assistant
             'updated_at' => now(),
         ]);
 
-        $tool = AiTool::create([
+        $attributes = [
             'type' => 'function',
             'name' => 'test_tool_' . uniqid(),
             'description' => 'A test tool',
             'active' => true,
             'access_rule' => 'internal_search',
             'mcp_server_id' => $serverId,
-        ]);
+        ];
 
+        if (null !== $capability) {
+            $attributes['capability'] = $capability;
+        }
+
+        $tool = AiTool::create($attributes);
+
+        $model ??= $this->createAiModel();
+
+        $model->tools()->attach($tool->id, ['type' => 'manual']);
+
+        return $tool;
+    }
+
+    /**
+     * An active tool-calling model of an active OpenAI-adapter provider, with
+     * the given native capabilities.
+     */
+    private function createAiModel(array $nativeCapabilities = []): AiModel
+    {
         $provider = AiProvider::create([
             'provider_id' => 'assistant-fixture-' . uniqid(),
             'name' => 'Assistant fixture provider',
@@ -119,11 +138,10 @@ trait Assistant
             'limits' => new NullAiModelLimits(),
             'pricing' => new NullPricing(),
             'settings' => AiModelSettings::fromArray(['tool_calling' => true, 'native_capabilities' => true]),
-            'native_capabilities' => NativeAiModelCapabilities::fromArray([]),
+            'native_capabilities' => NativeAiModelCapabilities::fromArray($nativeCapabilities),
         ]);
         $model->usageRules()->create(['usage_type' => WellKnownUsageTypes::MAIN_APP]);
-        $model->tools()->attach($tool->id, ['type' => 'manual']);
 
-        return $tool;
+        return $model;
     }
 }

@@ -4,7 +4,8 @@ namespace App\JsonApi\V1\AiToolCapabilities;
 
 use App\Models\Ai\AiModel;
 use App\Services\Ai\Models\Capabilities\Values\AiModelCapabilityDefinition;
-use App\Services\Ai\Providers\AiProviderProxyResolver;
+use App\Services\Ai\Tools\CapabilityAvailability;
+use App\Services\System\Container\ServiceLocatorTrait;
 use App\Services\System\JsonApi\ValueSerializer;
 use App\Services\System\UsageTypes\UsageContext;
 use Illuminate\Http\Request;
@@ -15,6 +16,8 @@ use LaravelJsonApi\Core\Resources\JsonApiResource;
  */
 class AiToolCapabilityResource extends JsonApiResource
 {
+    use ServiceLocatorTrait;
+
     /**
      * Returns a unique id to identify this resource
      */
@@ -47,18 +50,14 @@ class AiToolCapabilityResource extends JsonApiResource
     private function nativeModelIds(string $capability): array
     {
         $ids = [];
-        $usageType = app(UsageContext::class)->getForGiven(null);
+        $availability = $this->getService(CapabilityAvailability::class);
+        $usageType = $this->getService(UsageContext::class)->getForGiven(null);
         $models = AiModel::query()
             ->whereHas('usageRules', static fn ($rules) => $rules->where('usage_type', $usageType))
             ->get();
 
         foreach ($models as $model) {
-            if (!$model->active || !$model->settings->canUseTools()
-                || !$model->settings->canUseNativeCapabilities() || !$model->native_capabilities->has($capability)) {
-                continue;
-            }
-            $provider = app(AiProviderProxyResolver::class)->resolveForModel($model);
-            if ($provider->active && $provider->adapter->getNativeToolFactoryForCapability($capability)) {
+            if ($availability->hasNativeSupport($model, $capability)) {
                 $ids[] = (string) $model->getKey();
             }
         }

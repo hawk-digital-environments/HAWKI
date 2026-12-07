@@ -65,6 +65,26 @@ class AssistantAvatarCrudTest extends TestCase
         ]);
     }
 
+    public function testOwnerCannotCreateAvatarWithDisallowedIconCss(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
+            'data' => [
+                'type' => 'assistant-avatars',
+                'attributes' => ['name' => '🧠', 'icon_css' => 'position: fixed;'],
+                'relationships' => [
+                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                ],
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/icon_css')
+            ->assertJsonPath('errors.0.detail', 'The icon css contains a disallowed CSS property `position`.');
+    }
+
     public function testNonOwnerCannotCreateAvatar(): void
     {
         $owner = User::factory()->create();

@@ -74,4 +74,15 @@ final class AssistantFieldRules
     {
         return ['string', 'max:' . self::AVATAR_EMOJI_MAX_LENGTH];
     }
+
+    /**
+     * The avatar's icon CSS: capped like the column, and restricted to safe
+     * presentational properties by {@see AssistantIconCss}.
+     *
+     * @return array{string, string, \Closure}
+     */
+    public static function iconCss(): array
+    {
+        return ['string', 'max:' . AssistantIconCss::MAX_LENGTH, AssistantIconCss::rule()];
+    }
 }

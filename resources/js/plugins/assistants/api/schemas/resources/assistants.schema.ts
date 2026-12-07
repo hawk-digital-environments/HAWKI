@@ -163,6 +163,8 @@ export const AssistantResourceSchema = z.object({
     release_stage: z.enum(ReleaseMode).nullable().optional(),
     requested_release_stage: z.enum(ReleaseMode).nullable().optional(),
     model: z.string().nullable().optional(),
+    /** Capability transfer strings (`capability:<key>:<native|auto|<tool>>`). */
+    capabilities: z.array(z.string()).nullable().optional(),
     max_tokens: z.number().nullable().optional(),
     temp: z.number().nullable().optional(),
     top_p: z.number().nullable().optional(),
@@ -333,6 +335,7 @@ const AssistantsSchema: z.ZodType<Assistant> = AssistantResourceSchema.transform
 
     files: toUploadFiles(wire.assistant_attachments),
     aiTools: wire.ai_tools ?? undefined,
+    capabilities: wire.capabilities ?? [],
 
     actionPermissions: linksToPermissions(wire._links),
     feedbacks: wire.assistant_feedback?.map((feedback) => ({
@@ -407,6 +410,7 @@ export function createEmptyAssistant(): Assistant {
         review: null,
         files: [],
         submissionNote: '',
+        capabilities: [],
 
         actionPermissions: null,
 
@@ -446,6 +450,7 @@ export function assistantToApi(assistant: Assistant, changedKeys?: Set<Assistant
                 allow_model_select: false
             }),
             ...(include('model') && { model: assistant.model }),
+            ...(include('capabilities') && { capabilities: assistant.capabilities ?? null }),
             ...(include('maxTokens') && { max_tokens: assistant.maxTokens }),
             ...(include('temp') && { temp: assistant.temp }),
             ...(include('topP') && { top_p: assistant.topP })
@@ -531,6 +536,7 @@ const API_FIELD_TO_KEY: Record<string, keyof Assistant> = {
     allow_model_select: 'allowModelSelect',
     release_stage: 'releaseStage',
     model: 'model',
+    capabilities: 'capabilities',
     max_tokens: 'maxTokens',
     temp: 'temp',
     top_p: 'topP',

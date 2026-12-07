@@ -102,9 +102,9 @@ function toApiMessages(assistant: Assistant, history: ChatMessage[]): ApiMessage
  * (a non-null handle) stream through the assistant route: the payload
  * carries `hawkiExtensions.assistant_handle`, and the backend composes the
  * run from the assistant row (prompt module stack, ambient knowledge tool,
- * attached tools), so tools come from composition, never the payload.
- * Never-saved drafts keep the legacy raw-fields payload with the draft's
- * attached tool names.
+ * capabilities, attached tools), so tools come from composition, never the
+ * payload. Never-saved drafts keep the legacy raw-fields payload with the
+ * draft's attached tool names and capability transfer strings.
  */
 export function buildStreamRequestBody(
     assistant: Assistant,
@@ -123,7 +123,10 @@ export function buildStreamRequestBody(
             messages: apiMessages,
             ...(viaAssistantRoute
                 ? {hawkiExtensions: {assistant_handle: assistant.handle}}
-                : {tools: assistant.aiTools?.map((t) => t.name) ?? []}),
+                : {tools: [
+                    ...(assistant.aiTools?.map((t) => t.name) ?? []),
+                    ...(assistant.capabilities ?? []),
+                ]}),
             params: { temp: assistant.temp, top_p: assistant.topP },
         },
     };

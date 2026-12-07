@@ -339,7 +339,14 @@
             },
             "tools": {
                 "title": "Tools & MCP",
-                "description": "Wähle Tools aus genehmigten MCP-Servern. Jedes Tool beeinflusst die Risikostufe und Veröffentlichungspfade.",
+                "description": "Wähle Fähigkeiten und Werkzeuge aus genehmigten MCP-Servern. Jedes Tool beeinflusst die Risikostufe und Veröffentlichungspfade.",
+                "capabilities": {
+                    "variantLabel": "Variante",
+                    "autoLabel": "automatisch",
+                    "autoInfo": "Das Modell wählt automatisch die beste Variante für die Aufgabe aus. (Natives Tool bevorzugt, ansonsten die erste verfügbare Alternative)",
+                    "nativeLabel": "Natives Tool",
+                    "nativeInfo": "Dieses Tool wird vom Model-Anbieter direkt zur Verfügung gestellt."
+                },
                 "selectedCount": ":selected von :count"
             },
             "test": {

@@ -1,7 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {test} from 'node:test';
 import CapabilitySchema from '../../../resources/js/plugins/core/schemas/resources/ai-tools-capabilities.schema.js';
-import {createToolOrCapabilityWithStateFromTransferString as resolve, validatedToolSnapshot} from '../../../resources/js/plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js';
+import {createToolOrCapabilityWithStateFromTransferString as resolve, fulfillableTransfers, validatedToolSnapshot} from '../../../resources/js/plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js';
 import {capability, catalog, model, tool} from './fixtures.js';
 
 test('missing native grants deny native execution even when MCP and model capability are authorized', () => {
@@ -30,6 +30,15 @@ test('auto needs an online assigned tool or an explicitly authorized native mode
     assert.equal(selected.isAvailableFor(model), false);
     assert.equal(selected.isAvailableFor(model, true), true);
     assert.throws(() => validatedToolSnapshot(['capability:web_search:auto'], store, model), /TOOL_UNAVAILABLE/);
+});
+
+test('persisted selections keep only what the model serves and never a stale string', () => {
+    const otherModel = {...model, id: '8', native_capabilities: [], tool_ids: []};
+    const selected = ['capability:web_search:native', 'capability:web_search:search', 'documents'];
+    assert.deepEqual(fulfillableTransfers(selected, catalog(), model), selected);
+    assert.deepEqual(fulfillableTransfers(selected, catalog(), otherModel), []);
+    assert.deepEqual(fulfillableTransfers(['capability:web_search:revoked', 'capability:gone:auto', 'documents'], catalog(), model), ['documents']);
+    assert.deepEqual(fulfillableTransfers(['documents'], {...catalog(), tools: []}, model), []);
 });
 
 test('a send snapshot rejects every stale selection and permits tool-free chat during refresh', () => {

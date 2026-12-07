@@ -10,10 +10,10 @@ import type { Assistant } from "$plugins/assistants/types/assistant";
  * Saved assistants (a non-null `handle`) stream through the assistant
  * route: the payload carries `hawkiExtensions.assistant_handle`, and the
  * backend composes the run from the assistant row (system prompt module
- * stack, ambient knowledge tool, attached tools, model selection policy).
- * Only never-saved drafts fall back to the legacy raw-fields payload —
- * and knowledge files cannot exist before the first save anyway, since
- * attachments need an assistant row.
+ * stack, ambient knowledge tool, capabilities, attached tools, model
+ * selection policy). Only never-saved drafts fall back to the legacy
+ * raw-fields payload — and knowledge files cannot exist before the first
+ * save anyway, since attachments need an assistant row.
  */
 /**
  * What the chat talks to: `test` chats with the assistant under test, `guide`

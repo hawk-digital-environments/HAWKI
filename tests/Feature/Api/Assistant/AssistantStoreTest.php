@@ -207,6 +207,24 @@ class AssistantStoreTest extends TestCase
             ->assertStatus(404);
     }
 
+    public function testCreateRejectsCapabilityTheModelCannotFulfil(): void
+    {
+        $category = AssistantCategory::factory()->create(['text' => 'general']);
+        $user = User::factory()->create();
+        $model = $this->createAiModel();
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistants', $this->createJsonApiPayload([
+            'model' => $model->getIdentifier(),
+            'capabilities' => ['capability:web_search:native'],
+        ], [
+            'assistant_category' => $category->id,
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
+            ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
+    }
+
     public function testCanCreateAssistantWithoutTags(): void
     {
         $category = AssistantCategory::factory()->create(['text' => 'general']);

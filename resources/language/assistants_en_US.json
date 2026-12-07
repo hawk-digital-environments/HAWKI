@@ -339,7 +339,14 @@
             },
             "tools": {
                 "title": "Tools & MCP",
-                "description": "Choose tools from approved MCP servers. Every tool affects the risk level and the publishing paths.",
+                "description": "Choose capabilities and tools from approved MCP servers. Every tool affects the risk level and the publishing paths.",
+                "capabilities": {
+                    "variantLabel": "Variant",
+                    "autoLabel": "automatic",
+                    "autoInfo": "The model automatically selects the best variant for the task. (Native tool preferred, otherwise the first available alternative)",
+                    "nativeLabel": "Native tool",
+                    "nativeInfo": "This tool is provided directly by the model provider."
+                },
                 "selectedCount": ":selected of :count"
             },
             "test": {

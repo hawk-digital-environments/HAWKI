@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\JsonApi\V1\AssistantAvatars;
 
 use App\Models\Assistants\AssistantAvatar;
-use App\Rules\IconCss;
 use App\Services\Assistant\Values\AssistantFieldRules;
 use LaravelJsonApi\Laravel\Http\Requests\ResourceRequest;
 use LaravelJsonApi\Validation\Rule as JsonApiRule;
@@ -17,13 +16,13 @@ class AssistantAvatarRequest extends ResourceRequest
         if ($this->isUpdating()) {
             return [
                 'name' => ['sometimes', ...AssistantFieldRules::avatarEmoji()],
-                'icon_css' => ['sometimes', 'string', 'max:1000', new IconCss()],
+                'icon_css' => ['sometimes', ...AssistantFieldRules::iconCss()],
             ];
         }
 
         return [
             'name' => ['present', ...AssistantFieldRules::avatarEmoji()],
-            'icon_css' => ['present', 'string', 'max:1000', new IconCss()],
+            'icon_css' => ['present', ...AssistantFieldRules::iconCss()],
             'assistant' => [
                 'required',
                 JsonApiRule::toOne(),

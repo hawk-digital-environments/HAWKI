@@ -24,6 +24,7 @@ const FIELD_LABEL_KEYS: Record<string, string> = {
     user_prompts: 'assistants.admin.detail.fields.prompts',
     ai_tools: 'assistants.admin.detail.fields.tools',
     tool_ids: 'assistants.admin.detail.fields.tools',
+    capabilities: 'assistants.admin.detail.fields.tools',
     attachment_ids: 'assistants.admin.detail.fields.attachments',
     setting_values: 'assistants.admin.detail.fields.settings',
     avatar_id: 'assistants.admin.detail.fields.avatar'
