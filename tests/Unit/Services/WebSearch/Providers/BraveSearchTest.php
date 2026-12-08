@@ -1,12 +1,11 @@
 <?php
 declare(strict_types=1);
 
-namespace Tests\Unit\Services\WebSearch\Implementations;
+namespace Tests\Unit\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
-use App\Services\WebSearch\Implementations\BraveSearch;
+use App\Services\WebSearch\Providers\BraveSearch;
 use App\Services\WebSearch\Values\WebSearchResult;
-use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -17,12 +16,14 @@ class BraveSearchTest extends TestCase
 {
     private const API_URL = 'https://brave.test/search';
 
-    private function makeSut(array $config = ['api_key' => 'secret', 'api_url' => self::API_URL]): BraveSearch
+    private function makeSut(string $apiKey = 'secret', string $apiUrl = self::API_URL): BraveSearch
     {
-        return new BraveSearch(
-            Http::getFacadeRoot(),
-            new ConfigRepository(['web_search' => ['services' => ['brave' => $config]]]),
-        );
+        return new BraveSearch(Http::getFacadeRoot(), $apiKey, $apiUrl);
+    }
+
+    public function testItConstructs(): void
+    {
+        static::assertInstanceOf(BraveSearch::class, $this->makeSut());
     }
 
     public function testItSendsTheQueryAndNormalizesTheResponse(): void
@@ -62,7 +63,7 @@ class BraveSearchTest extends TestCase
         $this->expectExceptionMessage('Brave web search configuration is missing.');
 
         try {
-            $this->makeSut(['api_key' => 'secret', 'api_url' => ''])->search('hawki');
+            $this->makeSut('secret', '')->search('hawki');
         } finally {
             Http::assertNothingSent();
         }

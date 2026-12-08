@@ -1,12 +1,11 @@
 <?php
 declare(strict_types=1);
 
-namespace Tests\Unit\Services\WebSearch\Implementations;
+namespace Tests\Unit\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
-use App\Services\WebSearch\Implementations\SearxngSearch;
+use App\Services\WebSearch\Providers\SearxngSearch;
 use App\Services\WebSearch\Values\WebSearchResult;
-use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -19,10 +18,12 @@ class SearxngSearchTest extends TestCase
 
     private function makeSut(string $apiUrl = self::API_URL): SearxngSearch
     {
-        return new SearxngSearch(
-            Http::getFacadeRoot(),
-            new ConfigRepository(['web_search' => ['services' => ['searxng' => ['api_url' => $apiUrl]]]]),
-        );
+        return new SearxngSearch(Http::getFacadeRoot(), $apiUrl);
+    }
+
+    public function testItConstructs(): void
+    {
+        static::assertInstanceOf(SearxngSearch::class, $this->makeSut());
     }
 
     public function testItSendsTheQueryAndNormalizesTheResponse(): void

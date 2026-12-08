@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Services\WebSearch\Implementations;
+namespace App\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Contracts\WebSearchInterface;
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
-use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Container\Attributes\Config;
 use Illuminate\Http\Client\Factory as HttpFactory;
 
 /**
@@ -18,14 +18,20 @@ class BraveSearch implements WebSearchInterface
 {
     public function __construct(
         private readonly HttpFactory $http,
-        private readonly ConfigRepository $config,
+        #[Config('web_search.services.brave.api_key')]
+        private readonly string $apiKey,
+        #[Config('web_search.services.brave.api_url')]
+        private readonly string $apiUrl,
     ) {
     }
 
     public function search(string $query, int $maxResults = 5): WebSearchResponse
     {
-        $apiKey = $this->configValue('api_key');
-        $apiUrl = $this->configValue('api_url');
+        $apiKey = trim($this->apiKey);
+        $apiUrl = trim($this->apiUrl);
+        if ($apiKey === '' || $apiUrl === '') {
+            throw WebSearchFailedException::missingConfiguration('Brave');
+        }
 
         try {
             $data = $this->http->acceptJson()
@@ -55,15 +61,5 @@ class BraveSearch implements WebSearchInterface
         }
 
         return new WebSearchResponse($query, $results);
-    }
-
-    private function configValue(string $key): string
-    {
-        $value = trim((string)$this->config->get("web_search.services.brave.$key", ''));
-        if ($value === '') {
-            throw WebSearchFailedException::missingConfiguration('Brave');
-        }
-
-        return $value;
     }
 }

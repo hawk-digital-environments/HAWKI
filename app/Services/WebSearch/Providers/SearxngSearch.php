@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace App\Services\WebSearch\Implementations;
+namespace App\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Contracts\WebSearchInterface;
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
-use Illuminate\Contracts\Config\Repository as ConfigRepository;
+use Illuminate\Container\Attributes\Config;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\RequestException;
 
@@ -22,13 +22,14 @@ class SearxngSearch implements WebSearchInterface
 {
     public function __construct(
         private readonly HttpFactory $http,
-        private readonly ConfigRepository $config,
+        #[Config('web_search.services.searxng.api_url')]
+        private readonly string $apiUrl,
     ) {
     }
 
     public function search(string $query, int $maxResults = 5): WebSearchResponse
     {
-        $apiUrl = trim((string)$this->config->get('web_search.services.searxng.api_url', ''));
+        $apiUrl = trim($this->apiUrl);
         if ($apiUrl === '') {
             throw WebSearchFailedException::missingConfiguration('SearXNG');
         }

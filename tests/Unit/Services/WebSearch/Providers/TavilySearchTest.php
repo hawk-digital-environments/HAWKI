@@ -1,12 +1,11 @@
 <?php
 declare(strict_types=1);
 
-namespace Tests\Unit\Services\WebSearch\Implementations;
+namespace Tests\Unit\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
-use App\Services\WebSearch\Implementations\TavilySearch;
+use App\Services\WebSearch\Providers\TavilySearch;
 use App\Services\WebSearch\Values\WebSearchResult;
-use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -17,12 +16,14 @@ class TavilySearchTest extends TestCase
 {
     private const API_URL = 'https://tavily.test/search';
 
-    private function makeSut(array $config = ['api_key' => 'secret', 'api_url' => self::API_URL]): TavilySearch
+    private function makeSut(string $apiKey = 'secret', string $apiUrl = self::API_URL): TavilySearch
     {
-        return new TavilySearch(
-            Http::getFacadeRoot(),
-            new ConfigRepository(['web_search' => ['services' => ['tavily' => $config]]]),
-        );
+        return new TavilySearch(Http::getFacadeRoot(), $apiKey, $apiUrl);
+    }
+
+    public function testItConstructs(): void
+    {
+        static::assertInstanceOf(TavilySearch::class, $this->makeSut());
     }
 
     public function testItSendsTheQueryAndNormalizesTheResponse(): void
@@ -60,7 +61,7 @@ class TavilySearchTest extends TestCase
         $this->expectExceptionMessage('Tavily web search configuration is missing.');
 
         try {
-            $this->makeSut(['api_key' => '', 'api_url' => self::API_URL])->search('hawki');
+            $this->makeSut('', self::API_URL)->search('hawki');
         } finally {
             Http::assertNothingSent();
         }
