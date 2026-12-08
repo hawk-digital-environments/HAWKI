@@ -24,7 +24,7 @@ class WebSearchTool extends AbstractTool
      */
     public function name(): string
     {
-        return 'hawki_web_search';
+        return 'web_search';
     }
 
     /**

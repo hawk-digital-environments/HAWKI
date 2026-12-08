@@ -34,7 +34,7 @@ class LaravelToolResolverTest extends TestCase
     {
         $tool = new AiTool();
         $tool->type = ToolType::FUNCTION;
-        $tool->name = 'web_search_tool';
+        $tool->name = 'web_search';
         $tool->capability = 'web_search';
         $tool->active = $active;
 
