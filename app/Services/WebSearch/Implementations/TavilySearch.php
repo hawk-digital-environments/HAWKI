@@ -28,8 +28,7 @@ class TavilySearch implements WebSearchInterface
         $apiUrl = $this->configValue('api_url');
 
         try {
-            $data = $this->http->timeout(20)
-                ->acceptJson()
+            $data = $this->http->acceptJson()
                 ->withToken($apiKey)
                 ->post($apiUrl, [
                     'query' => $query,

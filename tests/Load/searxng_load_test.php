@@ -17,14 +17,14 @@ declare(strict_types=1);
  *   --url          SearXNG search endpoint (default: SEARXNG_SEARCH_API_URL)
  *   --requests     total number of requests (default: 20)
  *   --concurrency  requests in flight at the same time (default: 10)
- *   --timeout      seconds per request, same as HAWKI's provider (default: 20)
+ *   --timeout      seconds per request, same as HAWKI's HTTP client default (default: 30)
  */
 
 $options = getopt('', ['url:', 'requests:', 'concurrency:', 'timeout:']);
 $url = $options['url'] ?? getenv('SEARXNG_SEARCH_API_URL') ?: '';
 $total = max(1, (int)($options['requests'] ?? 20));
 $concurrency = max(1, min($total, (int)($options['concurrency'] ?? 10)));
-$timeout = max(1, (int)($options['timeout'] ?? 20));
+$timeout = max(1, (int)($options['timeout'] ?? 30));
 
 if ($url === '') {
     fwrite(STDERR, "No SearXNG url: pass --url or set SEARXNG_SEARCH_API_URL.\n");

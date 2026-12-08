@@ -28,8 +28,7 @@ class BraveSearch implements WebSearchInterface
         $apiUrl = $this->configValue('api_url');
 
         try {
-            $data = $this->http->timeout(20)
-                ->acceptJson()
+            $data = $this->http->acceptJson()
                 ->withHeaders(['X-Subscription-Token' => $apiKey])
                 ->get($apiUrl, [
                     'q' => $query,

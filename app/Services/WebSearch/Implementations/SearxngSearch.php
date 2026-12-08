@@ -34,8 +34,7 @@ class SearxngSearch implements WebSearchInterface
         }
 
         try {
-            $data = $this->http->timeout(20)
-                ->acceptJson()
+            $data = $this->http->acceptJson()
                 ->get($apiUrl, [
                     'q' => $query,
                     'format' => 'json',
