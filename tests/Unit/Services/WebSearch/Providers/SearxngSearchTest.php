@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace Tests\Unit\Services\WebSearch\Implementations;
+namespace Tests\Unit\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
-use App\Services\WebSearch\Implementations\SearxngSearch;
+use App\Services\WebSearch\Providers\SearxngSearch;
 use App\Services\WebSearch\Values\WebSearchResult;
 use Illuminate\Config\Repository as ConfigRepository;
 use Illuminate\Http\Client\Request as HttpRequest;

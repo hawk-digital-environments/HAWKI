@@ -32,7 +32,7 @@ return [
     |
     | Every service key maps to a `class` implementing WebSearchInterface plus
     | the settings that class reads. To add a provider, create the class in
-    | app/Services/WebSearch/Implementations/ and add an entry here.
+    | app/Services/WebSearch/Providers/ and add an entry here.
     |
     */
 
@@ -48,7 +48,7 @@ return [
         */
 
         'brave' => [
-            'class' => \App\Services\WebSearch\Implementations\BraveSearch::class,
+            'class' => \App\Services\WebSearch\Providers\BraveSearch::class,
             'api_key' => env('BRAVE_SEARCH_API_KEY', ''),
             'api_url' => env('BRAVE_SEARCH_API_URL', 'https://api.search.brave.com/res/v1/web/search'),
         ],
@@ -63,7 +63,7 @@ return [
         */
 
         'tavily' => [
-            'class' => \App\Services\WebSearch\Implementations\TavilySearch::class,
+            'class' => \App\Services\WebSearch\Providers\TavilySearch::class,
             'api_key' => env('TAVILY_SEARCH_API_KEY', ''),
             'api_url' => env('TAVILY_SEARCH_API_URL', 'https://api.tavily.com/search'),
         ],
@@ -78,7 +78,7 @@ return [
         */
 
         'searxng' => [
-            'class' => \App\Services\WebSearch\Implementations\SearxngSearch::class,
+            'class' => \App\Services\WebSearch\Providers\SearxngSearch::class,
             'api_url' => env('SEARXNG_SEARCH_API_URL', ''),
         ],
     ],

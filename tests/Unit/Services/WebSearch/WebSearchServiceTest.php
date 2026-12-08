@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\WebSearch;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
-use App\Services\WebSearch\Implementations\BraveSearch;
-use App\Services\WebSearch\Implementations\TavilySearch;
+use App\Services\WebSearch\Providers\BraveSearch;
+use App\Services\WebSearch\Providers\TavilySearch;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
 use App\Services\WebSearch\WebSearchService;

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Tests\Unit\Services\WebSearch\Implementations;
+namespace Tests\Unit\Services\WebSearch\Providers;
 
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;

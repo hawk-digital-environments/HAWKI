@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Services\WebSearch\Implementations;
+namespace App\Services\WebSearch\Providers;
 
 use App\Services\WebSearch\Contracts\WebSearchInterface;
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
