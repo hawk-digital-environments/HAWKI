@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\WebSearch\Exceptions;
 
+use Illuminate\Http\Client\RequestException;
+
 class WebSearchFailedException extends \RuntimeException implements WebSearchExceptionInterface
 {
     private function __construct(string $reason, ?\Throwable $previous = null)
@@ -50,5 +52,16 @@ class WebSearchFailedException extends \RuntimeException implements WebSearchExc
             "default and fallback provider failed: {$primary->getMessage()} | {$fallback->getMessage()}",
             $fallback
         );
+    }
+
+    /**
+     * The HTTP status code the provider answered with, when the failure was caused by an error
+     * response; null otherwise (transport error, missing configuration, ...).
+     */
+    public function httpStatus(): int|null
+    {
+        $previous = $this->getPrevious();
+
+        return $previous instanceof RequestException ? $previous->response->status() : null;
     }
 }

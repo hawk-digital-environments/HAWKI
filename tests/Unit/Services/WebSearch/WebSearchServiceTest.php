@@ -8,6 +8,7 @@ use App\Services\WebSearch\Providers\BraveSearch;
 use App\Services\WebSearch\Providers\TavilySearch;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
+use App\Services\WebSearch\WebSearchFactory;
 use App\Services\WebSearch\WebSearchService;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Http\Client\RequestException;
@@ -37,9 +38,12 @@ class WebSearchServiceTest extends TestCase
 
     private function makeSut(string $default, string $fallback = '', LoggerInterface $logger = new NullLogger()): WebSearchService
     {
-        config(['web_search.default' => $default, 'web_search.fallback' => $fallback]);
+        return new WebSearchService($default, $fallback, $this->app->make(WebSearchFactory::class), $logger);
+    }
 
-        return new WebSearchService($this->app, $this->app->make('config'), $logger);
+    public function testItConstructs(): void
+    {
+        static::assertInstanceOf(WebSearchService::class, $this->makeSut('tavily'));
     }
 
     #[DataProvider('provideConfiguredProviders')]
@@ -72,16 +76,6 @@ class WebSearchServiceTest extends TestCase
         $this->expectExceptionMessage("Invalid default web search provider 'bing'.");
 
         $this->makeSut('bing')->search('hawki');
-    }
-
-    public function testAProviderClassNotImplementingTheInterfaceIsRejected(): void
-    {
-        config(['web_search.services.tavily.class' => \stdClass::class]);
-
-        $this->expectException(WebSearchFailedException::class);
-        $this->expectExceptionMessage("Invalid default web search provider 'tavily'.");
-
-        $this->makeSut('tavily')->search('hawki');
     }
 
     public function testItThrowsForAnUnknownFallbackProviderBeforeSearching(): void
@@ -122,10 +116,25 @@ class WebSearchServiceTest extends TestCase
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects($this->once())->method('warning')->with(
             $this->anything(),
-            ['provider' => 'tavily', 'fallback' => 'brave', 'status' => 429]
+            ['provider' => 'tavily', 'fallback' => 'brave', 'status' => 429, 'cause' => RequestException::class]
         );
 
         static::assertSame($response, $this->makeSut('tavily', 'brave', $logger)->search('hawki', 3));
+    }
+
+    public function testItLogsAMissingConfigurationWithoutAnHttpStatus(): void
+    {
+        $response = $this->response();
+        $this->tavily->method('search')->willThrowException(WebSearchFailedException::missingConfiguration('Tavily'));
+        $this->brave->method('search')->willReturn($response);
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('warning')->with(
+            $this->anything(),
+            ['provider' => 'tavily', 'fallback' => 'brave', 'status' => null, 'cause' => 'not configured']
+        );
+
+        static::assertSame($response, $this->makeSut('tavily', 'brave', $logger)->search('hawki'));
     }
 
     public function testItReportsBothFailuresWhenTheFallbackFailsToo(): void
