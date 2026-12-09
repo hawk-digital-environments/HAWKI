@@ -32,7 +32,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($owner);
 
-        self::assertTrue($this->guard()->canAccess($owner, $this->privateId($uuid)));
+        self::assertTrue($this->accessService()->canAccess($owner, $this->privateId($uuid)));
     }
 
     public function testOtherUserCannotAccessPrivateAttachment(): void
@@ -43,7 +43,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($attacker);
 
-        self::assertFalse($this->guard()->canAccess($attacker, $this->privateId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($attacker, $this->privateId($uuid)));
     }
 
     public function testPrivateAttachmentCannotBeReadThroughGroupCategory(): void
@@ -53,7 +53,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($owner);
 
-        self::assertFalse($this->guard()->canAccess($owner, $this->groupId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($owner, $this->groupId($uuid)));
     }
 
     public function testUnknownUuidIsDenied(): void
@@ -62,8 +62,8 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($user);
 
-        self::assertFalse($this->guard()->canAccess($user, $this->privateId((string)Str::uuid())));
-        self::assertFalse($this->guard()->canAccess($user, $this->groupId((string)Str::uuid())));
+        self::assertFalse($this->accessService()->canAccess($user, $this->privateId((string)Str::uuid())));
+        self::assertFalse($this->accessService()->canAccess($user, $this->groupId((string)Str::uuid())));
     }
 
     public function testPrivateAttachmentNotLinkedToAPrivateMessageIsDenied(): void
@@ -77,7 +77,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($user);
 
-        self::assertFalse($this->guard()->canAccess($user, $this->privateId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($user, $this->privateId($uuid)));
     }
 
     public function testAvatarCategoriesAreNeverGrantedAsChatAttachments(): void
@@ -87,7 +87,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($owner);
 
-        self::assertFalse($this->guard()->canAccess(
+        self::assertFalse($this->accessService()->canAccess(
             $owner,
             StoredFileIdentifier::fromCategoryAndUuid(StoredFileCategory::PROFILE_AVATAR, $uuid)
         ));
@@ -106,8 +106,8 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($member);
 
-        self::assertTrue($this->guard()->canAccess($member, $this->groupId($uuid)));
-        self::assertTrue($this->guard()->canAccess($member, $this->groupId($uuid), $room));
+        self::assertTrue($this->accessService()->canAccess($member, $this->groupId($uuid)));
+        self::assertTrue($this->accessService()->canAccess($member, $this->groupId($uuid), $room));
     }
 
     public function testNonMemberCannotAccessGroupAttachment(): void
@@ -119,7 +119,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($outsider);
 
-        self::assertFalse($this->guard()->canAccess($outsider, $this->groupId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($outsider, $this->groupId($uuid)));
     }
 
     public function testRemovedMemberCannotAccessGroupAttachment(): void
@@ -132,7 +132,7 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($formerMember);
 
-        self::assertFalse($this->guard()->canAccess($formerMember, $this->groupId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($formerMember, $this->groupId($uuid)));
     }
 
     public function testGroupAttachmentIsDeniedWhenRequestedForAnotherRoom(): void
@@ -145,8 +145,8 @@ class ChatAttachmentAccessServiceTest extends TestCase
         $this->actingAs($user);
 
         // Member of both rooms, yet a room-A request must not pull in room B's files.
-        self::assertFalse($this->guard()->canAccess($user, $this->groupId($uuidFromB), $roomA));
-        self::assertTrue($this->guard()->canAccess($user, $this->groupId($uuidFromB), $roomB));
+        self::assertFalse($this->accessService()->canAccess($user, $this->groupId($uuidFromB), $roomA));
+        self::assertTrue($this->accessService()->canAccess($user, $this->groupId($uuidFromB), $roomB));
     }
 
     public function testGroupAttachmentCannotBeReadThroughPrivateCategory(): void
@@ -157,12 +157,12 @@ class ChatAttachmentAccessServiceTest extends TestCase
 
         $this->actingAs($author);
 
-        self::assertFalse($this->guard()->canAccess($author, $this->privateId($uuid)));
+        self::assertFalse($this->accessService()->canAccess($author, $this->privateId($uuid)));
     }
 
     // =========================================================================
 
-    private function guard(): ChatAttachmentAccessService
+    private function accessService(): ChatAttachmentAccessService
     {
         return $this->app->make(ChatAttachmentAccessService::class);
     }
