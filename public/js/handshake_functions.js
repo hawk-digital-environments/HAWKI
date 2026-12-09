@@ -107,7 +107,7 @@ async function checkPasskey() {
     backupHash = generatePasskeyBackupHash();
 
     document.querySelector('#backup-hash').innerText = backupHash;
-    const userInfo = await window.getConnectionWithUserInfo().userinfo;
+    const userInfo = window.getConnectionWithUserInfo().userinfo;
     // derive key from backup hash
     const passkeyBackupSalt = window.getConfig().salts.backup;
     const derivedKey = await deriveKey(backupHash, `${userInfo.username}_backup`, passkeyBackupSalt);
@@ -210,6 +210,7 @@ function downloadTextFile() {
 
     // Create a URL for the Blob and set it as the href attribute
     link.href = URL.createObjectURL(blob);
+    const userInfo = window.getConnectionWithUserInfo().userinfo;
     link.download = `${userInfo.username}_Key.txt`; // Set the download attribute with the filename
 
     // Append the link to the document body (won't be visible to the user)
@@ -355,7 +356,7 @@ async function extractPasskey() {
         msg.innerText = 'Enter backupHash or upload your backup file.';
         return;
     }
-    if (!isValidBackupKeyFormat) {
+    if (!isValidBackupKeyFormat(backupHash)) {
         msg.innerText = 'Backup key is not valid!';
         return;
     }
@@ -367,6 +368,7 @@ async function extractPasskey() {
     }
 
     // derive Key from entered backupkey
+    const userInfo = window.getConnectionWithUserInfo().userinfo;
     const passkeyBackupSalt = window.getConfig().salts.backup;
     const derivedKey = await deriveKey(backupHash, `${userInfo.username}_backup`, passkeyBackupSalt);
     try {
