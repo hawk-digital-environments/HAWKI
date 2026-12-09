@@ -8,8 +8,8 @@
   copy-the-source button — which is why this component parses with
   `includeSourceMap` and provides the raw source via `markdownSource`) and
   `HtmlArtifactNode` (html/svg code blocks become an artifact card once the
-  message is final: auto-opened sandboxed preview, source collapsed by
-  default, download/new-tab/fullscreen/resize affordances).
+  message is final: source shown by default, sandboxed preview only once the
+  learner toggles it, download/new-tab/fullscreen/resize affordances).
 
   Use this instead of `MarkdownRender` directly whenever you need to render
   chat/AI-generated markdown in HAWKI — it is the app's single markdown entry

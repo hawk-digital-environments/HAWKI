@@ -107,7 +107,7 @@ Use CSS media queries (via the `--bp-*` custom media tokens) for purely visual a
   - Any other protocol (`javascript:`, etc.) → rendered as text only, no anchor
 - **`MathNode`** wraps the built-in `MathBlockNode` for `math_block` nodes and adds a hover-reveal button that copies the raw LaTeX source (`node.raw`).
 - **`TableNode`** renders tables with `scope="col"` header cells and a hover-reveal button that copies the table's original markdown source (sliced from the raw message via the node's source map). All copy buttons are the shared `CopyActionButton`.
-- **`HtmlArtifactNode`** turns final `html`/`svg` code blocks into an artifact card: auto-opened sandboxed preview, collapsible source, and copy/download/new-tab/fullscreen/resize affordances. While a message streams, the block stays the stock code block with the stock preview toggle hidden, so only one preview UI ever exists.
+- **`HtmlArtifactNode`** turns final `html`/`svg` code blocks into an artifact card: the source shows by default, the sandboxed preview opens only through the package's own preview button (never automatically), and copy/download/new-tab/fullscreen/resize affordances. While a message streams, the block stays the stock code block with the stock preview toggle hidden, so only one preview UI ever exists.
 
 **Style overrides** — the component's `<style>` block also corrects `markstream-svelte` output to match HAWKI's design. All overrides are unlayered app CSS and therefore win over the package's `@layer components` rules without `!important`:
 

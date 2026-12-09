@@ -8,10 +8,12 @@
   block, minus the stock preview toggle: streaming code stays a streaming
   code block, and the package's preview frame would otherwise surface a
   second, differently-styled preview UI that the card replaces once the
-  message is final. At that point the block becomes an artifact card: the
-  preview opens automatically, the raw code starts collapsed, and the learner
-  can copy or download the document, open it in a new tab, resize the inline
-  frame or view it fullscreen.
+  message is final. At that point the block becomes an artifact card that
+  shows the raw code like any other code block: the preview stays closed
+  until the learner toggles it with the package's own preview button, so
+  nothing from the document renders unasked. The learner can copy or download
+  the document, open it in a new tab, resize the inline frame or view it
+  fullscreen.
 
   Security: every surface that shows the document — inline frame, fullscreen
   dialog, new-tab page — embeds the same opaque-origin sandbox: `allow-scripts`
@@ -24,6 +26,8 @@
     import type {CodeBlockOptions, SvelteRenderableNode, SvelteRenderContext} from 'markstream-svelte';
     import {CodeBlockNode, useSafeI18n} from 'markstream-svelte';
     import Dialog from '$lib/components/ui/dialog/Dialog.svelte';
+    import PlayIcon from '$lib/components/ui/icons/iconset/PlayIcon.svelte';
+    import StopIcon from '$lib/components/ui/icons/iconset/StopIcon.svelte';
     import CopyActionButton from '$lib/components/util/markdown/extension/CopyActionButton.svelte';
 
     const {t} = useSafeI18n();
@@ -81,7 +85,12 @@
 
     // ── Card state ────────────────────────────────────────────────────────
 
-    let codeOpen = $state(false);
+    /** Opt-in: no part of the document renders until the learner asks. */
+    let previewOpen = $state(false);
+    /** Names the preview toggle's current action: start it, or close it. */
+    const previewLabel = $derived(t(previewOpen ? 'common.close' : 'common.preview'));
+    /** The source is what a finished block shows, like any other code block. */
+    let codeOpen = $state(true);
     let fullscreenOpen = $state(false);
     /** Mounts the fullscreen dialog lazily: Dialog needs the app context at
      *  init (useTranslator), which every mounted instance would demand even
@@ -268,6 +277,26 @@
                 >
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
                 </button>
+                <!-- The package's own preview button (CodeBlockNode): same
+                     class and toggle, only its eye icon is swapped for the
+                     app's play/stop pair — play starts the opt-in preview,
+                     stop closes it — with the label following the state.
+                     Its hover tooltip relies on helpers the package does
+                     not export, hence the native title like the
+                     neighbouring buttons. -->
+                <button
+                    type="button"
+                    class="code-action-btn"
+                    onclick={() => (previewOpen = !previewOpen)}
+                    aria-label={previewLabel}
+                    title={previewLabel}
+                >
+                    {#if previewOpen}
+                        <StopIcon aria-hidden="true"/>
+                    {:else}
+                        <PlayIcon aria-hidden="true"/>
+                    {/if}
+                </button>
                 <button
                     type="button"
                     class="code-action-btn"
@@ -283,37 +312,39 @@
             </div>
         </div>
 
-        <div class="artifact-frame-host">
-            <iframe
-                bind:this={frameEl}
-                class="artifact-frame"
-                style={frameStyle}
-                title={previewTitle}
-                srcdoc={code}
-                {sandbox}
-            ></iframe>
-            <!-- A resizable separator is focusable by design (ARIA authoring
-                 practices: separator + tabindex + arrow keys + value
-                 semantics), and its pointer handlers are the resize gesture
-                 itself. -->
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-            <div
-                class="artifact-resize"
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label={t('common.resize')}
-                aria-valuemin={MIN_FRAME_PX}
-                aria-valuemax={maxFrameHeight()}
-                aria-valuenow={Math.round(frameHeight ?? measuredHeight)}
-                tabindex="0"
-                onpointerdown={startResize}
-                onpointermove={moveResize}
-                onpointerup={endResize}
-                onpointercancel={endResize}
-                onkeydown={resizeKeydown}
-            ></div>
-        </div>
+        {#if previewOpen}
+            <div class="artifact-frame-host">
+                <iframe
+                    bind:this={frameEl}
+                    class="artifact-frame"
+                    style={frameStyle}
+                    title={previewTitle}
+                    srcdoc={code}
+                    {sandbox}
+                ></iframe>
+                <!-- A resizable separator is focusable by design (ARIA authoring
+                     practices: separator + tabindex + arrow keys + value
+                     semantics), and its pointer handlers are the resize gesture
+                     itself. -->
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+                <div
+                    class="artifact-resize"
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label={t('common.resize')}
+                    aria-valuemin={MIN_FRAME_PX}
+                    aria-valuemax={maxFrameHeight()}
+                    aria-valuenow={Math.round(frameHeight ?? measuredHeight)}
+                    tabindex="0"
+                    onpointerdown={startResize}
+                    onpointermove={moveResize}
+                    onpointerup={endResize}
+                    onpointercancel={endResize}
+                    onkeydown={resizeKeydown}
+                ></div>
+            </div>
+        {/if}
 
         {#if codeOpen}
             <div class="artifact-code" id={codeRegionId}>
@@ -431,7 +462,10 @@
         background: var(--color-text-muted);
     }
 
-    .artifact-code {
+    /* Divides the frame from the source panel. It sits on the pair, not on
+       the panel: with the preview closed (the default) the source follows
+       the header directly and would double the header's own divider. */
+    .artifact-frame-host + .artifact-code {
         border-top: var(--divider);
     }
 
