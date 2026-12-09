@@ -199,7 +199,7 @@ class ChatAgentFromLegacyRequestFactoryAttachmentAccessTest extends TestCase
             modelFinder: $modelFinder,
             toolResolver: $toolResolver,
             logger: new NullLogger(),
-            attachmentAccessGuard: $this->app->make(ChatAttachmentAccessService::class),
+            attachmentAccessService: $this->app->make(ChatAttachmentAccessService::class),
             roomRepository: $this->app->make(RoomRepository::class),
             auth: $this->app->make('auth'),
         );

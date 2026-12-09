@@ -67,7 +67,7 @@ class ChatAgentFromLegacyRequestFactory extends AbstractAgentFactory
         private readonly ModelFinder                 $modelFinder,
         private readonly ChatToolResolver            $toolResolver,
         private readonly LoggerInterface             $logger,
-        private readonly ChatAttachmentAccessService $attachmentAccessGuard,
+        private readonly ChatAttachmentAccessService $attachmentAccessService,
         private readonly RoomRepository              $roomRepository,
         private readonly AuthFactory                 $auth
     )
@@ -238,7 +238,7 @@ class ChatAgentFromLegacyRequestFactory extends AbstractAgentFactory
         }
 
         $identifier = StoredFileIdentifier::fromCategoryAndUuid($category, $uuid);
-        if (!$this->attachmentAccessGuard->canAccess($user, $identifier, $room)) {
+        if (!$this->attachmentAccessService->canAccess($user, $identifier, $room)) {
             return null;
         }
 

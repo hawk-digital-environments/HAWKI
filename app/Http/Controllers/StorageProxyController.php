@@ -21,7 +21,7 @@ class StorageProxyController extends Controller
     public function __construct(
         private readonly CacheBusterGenerator        $cacheBusterGenerator,
         private readonly AvatarStorageService        $avatarStorage,
-        private readonly ChatAttachmentAccessService $attachmentAccessGuard,
+        private readonly ChatAttachmentAccessService $attachmentAccessService,
         private readonly FileStorageService          $fileStorageService,
         #[CurrentUser]
         private readonly User                        $currentUser
@@ -53,7 +53,7 @@ class StorageProxyController extends Controller
 
     private function streamChatAttachment(Request $request, StoredFileIdentifier $identifier): StreamedResponse
     {
-        if (!$this->attachmentAccessGuard->canAccess($this->currentUser, $identifier)) {
+        if (!$this->attachmentAccessService->canAccess($this->currentUser, $identifier)) {
             abort(403, 'You do not have access to this attachment');
         }
 
