@@ -12,6 +12,7 @@
 ### Quality of Life
 
 - API responses now carry richer error information (status code, server-provided error title/details) so failures surface more useful feedback instead of a generic error.
+- Added a built-in web search service so models without native web search can still search the web. Supports Brave Search, Tavily, and self-hosted SearXNG instances.
 
 ### Bugfix
 
