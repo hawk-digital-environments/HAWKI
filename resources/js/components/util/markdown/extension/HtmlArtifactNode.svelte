@@ -21,6 +21,9 @@
   `allow-same-origin`. The new-tab page is written by this app and contains no
   model-written script, only the sandboxed iframe, so the generated document
   never gains this app's origin (a plain blob URL of the code would).
+  The two srcdoc frames also get their document anchored at its own address
+  (`previewDocument`): a srcdoc document takes its base URL from this page,
+  so without it every relative URL in the document pointed at HAWKI itself.
 -->
 <script lang="ts">
     import type {CodeBlockOptions, SvelteRenderableNode, SvelteRenderContext} from 'markstream-svelte';
@@ -60,6 +63,18 @@
     }: Props = $props();
 
     const code = $derived(String((node as {code?: unknown})?.code ?? ''));
+
+    /**
+     * The document the preview frames are given: the code, anchored at its own address.
+     * An `iframe srcdoc` document takes its base URL from this page, so every relative
+     * URL in a preview pointed at HAWKI itself: `#services` loaded the app, and with it
+     * the login page, into the frame, and an `<img src="…">` requested app endpoints.
+     * With `<base href="about:srcdoc">` fragment links stay in the document and every
+     * other relative URL is unresolvable. The element may sit in front of the code: a
+     * srcdoc document is never in quirks mode, a doctype further down is ignored, and
+     * attributes on a later `<html>` tag are merged onto the root element.
+     */
+    const previewDocument = $derived(`<base href="about:srcdoc">${code}`);
     const isSvg = $derived(String((node as {language?: unknown})?.language ?? '').trim().toLowerCase().startsWith('svg'));
     const previewTitle = $derived(t(isSvg ? 'artifacts.svgPreviewTitle' : 'artifacts.htmlPreviewTitle'));
 
@@ -319,7 +334,7 @@
                     class="artifact-frame"
                     style={frameStyle}
                     title={previewTitle}
-                    srcdoc={code}
+                    srcdoc={previewDocument}
                     {sandbox}
                 ></iframe>
                 <!-- A resizable separator is focusable by design (ARIA authoring
@@ -375,7 +390,7 @@
             contentProps={{class: 'artifact-dialog'}}
         >
             {#snippet children()}
-                <iframe class="artifact-dialog-frame" title={previewTitle} srcdoc={code} {sandbox}></iframe>
+                <iframe class="artifact-dialog-frame" title={previewTitle} srcdoc={previewDocument} {sandbox}></iframe>
             {/snippet}
         </Dialog>
     {/if}
