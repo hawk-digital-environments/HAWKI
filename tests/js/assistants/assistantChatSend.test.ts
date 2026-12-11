@@ -48,7 +48,8 @@ const baseSend: ChatSendDescriptor = {
 };
 
 function ctx(overrides: Partial<ChatSendContext> = {}): ChatSendContext {
-    return {composer: null, conversation: null, regenMessage: null, regenParticipant: null, ...overrides};
+    // A regenerate runs through the composer in regen mode: no `@`-handles there, the pick comes from `regenParticipant`.
+    return {composer: {handlesInMessage: []} as never, conversation: null, regenMessage: null, regenParticipant: null, ...overrides};
 }
 
 test('a regenerate pick is pinned to the participant its row claims', () => {

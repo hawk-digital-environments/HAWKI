@@ -57,6 +57,7 @@
             "noImprovementModel": "No model is available to improve the message.",
             "noConversationOpen": "No conversation is open.",
             "requestFailed": "The AI request failed.",
+            "modelNotAvailable": "The selected model is no longer available. Choose another model and try again.",
             "welcomeTitle": "Ask away, :name.",
             "welcomeTitleAnonymous": "Ask away.",
             "welcomeDescription": "Start a private, encrypted conversation with HAWKI.",
@@ -371,11 +372,6 @@
                 "unpin": "Remove from pinned"
             }
         },
-        "regenerate": {
-            "modelNotAvailable": "The model used for this message (:model) is not available. Using fallback model :fallback.",
-            "toolNotAvailable": "The tool :tool used for this message is not available. It will be skipped in regeneration.",
-            "toolNotAvailableForModel": "The tool :tool used for this message is not available for the selected model. It will be skipped in regeneration."
-        },
         "tools": {
             "accessChanged": "Your tool access changed. A selection was removed.",
             "accessDenied": "You no longer have access to a selected tool. Review your selection and try again.",
@@ -387,7 +383,6 @@
             "requiredOffline": "A required tool is offline. Request cannot be processed."
         },
         "errors": {
-            "modelUnavailable": "The selected AI model is no longer available. Please choose another model.",
             "assistantModelUnavailable": "This assistant is deactivated because its AI model is no longer available. Its creator needs to choose a new model.",
             "providerUnreachable": "The AI model's provider can't be reached right now. Please try again later or choose another model.",
             "providerBusy": "The AI model's provider is overloaded or rate-limited right now. Please try again in a moment.",

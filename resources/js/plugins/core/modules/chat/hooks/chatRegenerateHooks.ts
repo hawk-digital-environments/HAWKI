@@ -1,5 +1,5 @@
-import type {AiAssistant} from '$plugins/core/stores/AiHandleStore.svelte.js';
-import type {Translator} from '$lib/kernel/localization/translator.js';
+import type { AiAssistant } from '$plugins/core/stores/AiHandleStore.svelte.js';
+import type { Translator } from '$lib/kernel/localization/translator.js';
 
 /** What the regenerate menu picked: the participant that should re-run the
  *  reply — any `AiAssistant` row, HAWKI included — plus the model to use when
@@ -17,18 +17,19 @@ export interface ChatRegeneratePick {
 export interface ChatRegenerateEntry extends ChatRegeneratePick {
     /** Stable row id, unique within its group. */
     id: string;
-    /** True when the row cannot run right now (e.g. its model is offline). */
+    /** True when the row cannot run right now (e.g. its model is offline, or the
+     *  model cannot reproduce the original run's tool selection). */
     disabled?: boolean;
 }
 
 /** One submenu in the regenerate menu — a "provider" of regeneration options.
  *  Core contributes the per-provider model groups (each entry HAWKI with one
- *  model); plugins contribute their own participants (e.g. the assistants
- *  plugin's "Assistants" group). */
+ *  model); plugins may contribute their own participants through the
+ *  `chatRegenerateGroups` hook. */
 export interface ChatRegenerateGroup {
-    /** Stable group id, namespaced by its provider (e.g. `'assistants'`). */
+    /** Stable group id, namespaced by its provider (e.g. `'models:OpenAI'`). */
     id: string;
-    /** Submenu label ("Assistants", "OpenAI", …). */
+    /** Submenu label ("OpenAI", "Assistants", …). */
     label: string;
     entries: ChatRegenerateEntry[];
 }

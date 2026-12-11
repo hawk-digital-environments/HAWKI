@@ -11,8 +11,14 @@ import type {AiAssistant} from '$plugins/core/stores/AiHandleStore.svelte.js';
 export interface ChatRegenModeState {
     messageId: string;
     originalMessage: string;
-    /** Participant picked for the re-run in the model picker's regen groups;
-     *  `null` keeps the plain model run. Set in place by the picker (reactive `$state`). */
+    /**
+     * Participant picked for the re-run through the model picker's regenerate
+     * groups (see the `chatRegenerateGroups` hook) — e.g. an assistant row a
+     * plugin contributed. `null` keeps the plain model run; the transport
+     * hands it to the `chatSend` hook as `regenParticipant`, where a handler
+     * claims it. Mutated in place by the picker (the state lives in a
+     * `$state` proxy, so the change is reactive).
+     */
     pickedParticipant: AiAssistant | null;
 }
 
@@ -23,9 +29,8 @@ export interface ChatRegenModeState {
  * metadata so the regenerated reply uses the same configuration. If the
  * original model is no longer available, falls back to the default and shows
  * an info toast. Locks attachments, the message input, suggestions, and
- * assistant `@`-addressing — only model and parameter selection are exposed;
- * the re-run's participant is picked in the model picker's regenerate groups
- * (see `ChatRegenModeState.pickedParticipant`). Exits after send.
+ * assistant `@`-addressing — only model and parameter selection are exposed.
+ * Exits after send.
  */
 export class ChatRegenMode extends AbstractMode<ChatMessage, ChatRegenModeState> {
     constructor(

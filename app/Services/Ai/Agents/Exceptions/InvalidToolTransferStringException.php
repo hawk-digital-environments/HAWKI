@@ -3,11 +3,17 @@ declare(strict_types=1);
 
 namespace App\Services\Ai\Agents\Exceptions;
 
-class InvalidToolTransferStringException extends \InvalidArgumentException implements AgentExceptionInterface
+use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
+use App\Services\Ai\Exceptions\RendersClientErrorCode;
+use App\Services\Ai\Values\ClientErrorCode;
+
+class InvalidToolTransferStringException extends \InvalidArgumentException implements AgentExceptionInterface, ErrorCodeExceptionInterface
 {
-    public function render(): \Illuminate\Http\JsonResponse
+    use RendersClientErrorCode;
+
+    public function errorCode(): ClientErrorCode
     {
-        return response()->json(['message' => 'The selected tool is currently unavailable.', 'code' => 'TOOL_UNAVAILABLE'], 422);
+        return ClientErrorCode::ToolUnavailable;
     }
 
     public static function forNotAString(): self
@@ -67,5 +73,10 @@ class InvalidToolTransferStringException extends \InvalidArgumentException imple
             'Tool transfer string "%s" does not contain a tool name.',
             $transferString
         ));
+    }
+
+    public static function forModelWithoutToolCalling(string $modelId): self
+    {
+        return new self(sprintf('The model "%s" does not support tool calling.', $modelId));
     }
 }
