@@ -35,14 +35,13 @@ class RagConfigPublicSurfaceTest extends TestCase
         static::assertNull($config->toPublicArray(Request::create('/')));
     }
 
-    public function testItReadsTheToolIdentitiesFromTheFlatConfigKeys(): void
+    public function testItReadsTheToolIdentityFromTheFlatConfigKey(): void
     {
-        config(['rag.query_tool' => 'custom-kb-search', 'rag.web_search_tool' => 'custom-web-search']);
+        config(['rag.query_tool' => 'custom-kb-search']);
 
         $config = RagConfig::make(\config());
 
         static::assertSame('custom-kb-search', $config->queryToolName);
-        static::assertSame('custom-web-search', $config->webSearchToolName);
     }
 
     private function authenticatedRequest(): Request

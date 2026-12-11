@@ -22,9 +22,9 @@ use Illuminate\Http\Request;
  *
  * The module has two sides — the background ingestion pipeline and the
  * ambient assistant knowledge tool — gated by the single install-time
- * {@see $enabled} switch. The tool identities ({@see $queryToolName},
- * {@see $webSearchToolName}) are wire contracts with the HAWKI-RAG server;
- * they live here so config, seeder, and the public API read one source.
+ * {@see $enabled} switch. The tool identity ({@see $queryToolName}) is a wire
+ * contract with the HAWKI-RAG server; it lives here so config, seeder, and
+ * the public API read one source.
  *
  * The public API exposes the `enabled` flag and the ambient file-knowledge
  * tool's name under the `rag` key: they decide how the assistant builder's
@@ -83,9 +83,6 @@ class RagConfig extends AbstractConfig implements PublicConfigInterface
      */
     public readonly string $queryToolName;
 
-    /** Local identity (ai_tools.name) of the hawki-rag web-search tool. */
-    public readonly string $webSearchToolName;
-
     public static function publicKey(): string
     {
         return 'rag';
@@ -115,7 +112,6 @@ class RagConfig extends AbstractConfig implements PublicConfigInterface
             'attachmentIngestion' => RagAttachmentIngestion::fromConfigString($repo->get('rag.attachment_ingestion')),
             'ingestRetryUntilMinutes' => (int) $repo->get('rag.ingest_retry_until_minutes', 30),
             'queryToolName' => (string) $repo->get('rag.query_tool', 'hawki-rag-query-search'),
-            'webSearchToolName' => (string) $repo->get('rag.web_search_tool', 'hawki-rag-web-search-tool'),
         ]);
     }
 }

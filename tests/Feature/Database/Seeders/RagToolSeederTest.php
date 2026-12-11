@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Database\Seeders;
 
+use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use Database\Seeders\AiToolSeeder;
 use Database\Seeders\Rag\RagToolSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -74,10 +75,10 @@ class RagToolSeederTest extends TestCase
             json_decode($server->timeouts, true),
         );
 
-        // The built-in tools exist, point at the real server, and carry the
-        // live server's tool names — a stale mcp_name makes every call fail
+        // The built-in tool exists, points at the real server, and carries the
+        // live server's tool name — a stale mcp_name makes every call fail
         // with "Tool not found" on the MCP server.
-        $ragTools = ['hawki-rag-web-search-tool' => 'web-search-tool', 'hawki-rag-query-search' => 'query-search'];
+        $ragTools = ['hawki-rag-query-search' => 'query-search'];
 
         foreach ($ragTools as $toolName => $mcpName) {
             $this->assertDatabaseHas('ai_tools', [
@@ -100,7 +101,7 @@ class RagToolSeederTest extends TestCase
             'dataset_id is injected server-side and must stay hidden from the model',
         );
 
-        // The rag tools reach every tool-calling model.
+        // The rag tool reaches every tool-calling model.
         $ragToolIds = DB::table('ai_tools')
             ->whereIn('name', array_keys($ragTools))
             ->pluck('id');
@@ -115,7 +116,7 @@ class RagToolSeederTest extends TestCase
                 ->whereIn('ai_tool_id', $ragToolIds)
                 ->count();
 
-            static::assertSame(2, $assignedRagTools, "model {$modelId} must carry both hawki-rag tools");
+            static::assertSame(1, $assignedRagTools, "model {$modelId} must carry the hawki-rag tool");
         }
     }
 
@@ -135,30 +136,30 @@ class RagToolSeederTest extends TestCase
             'url' => 'http://localhost:8080/mcp/rawki',
         ]);
 
-        $this->assertDatabaseHas('ai_tools', ['name' => 'hawki-rag-web-search-tool']);
         $this->assertDatabaseHas('ai_tools', ['name' => 'hawki-rag-query-search']);
+        // Web search is the built-in function tool's job (`ai:tools:sync`), not the RAG server's.
+        $this->assertDatabaseMissing('ai_tools', ['capability' => WellKnownCapabilities::WEB_SEARCH]);
 
-        // Mock branch or not: the rag tools land on every tool-calling model.
+        // Mock branch or not: the rag tool lands on every tool-calling model.
         $ragToolIds = DB::table('ai_tools')
-            ->whereIn('name', ['hawki-rag-web-search-tool', 'hawki-rag-query-search'])
+            ->whereIn('name', ['hawki-rag-query-search'])
             ->pluck('id');
 
         foreach (DB::table('ai_models')->where('settings', 'like', '%tool_calling%')->pluck('id') as $modelId) {
             static::assertSame(
-                2,
+                1,
                 DB::table('ai_model_tools')->where('ai_model_id', $modelId)->whereIn('ai_tool_id', $ragToolIds)->count(),
             );
         }
     }
 
-    public function testItSeedsToolNamesFromTheRagConfig(): void
+    public function testItSeedsTheToolNameFromTheRagConfig(): void
     {
-        config(['rag.query_tool' => 'custom-kb-search', 'rag.web_search_tool' => 'custom-web-search']);
+        config(['rag.query_tool' => 'custom-kb-search']);
 
         $this->seed(RagToolSeeder::class);
 
         $this->assertDatabaseHas('ai_tools', ['name' => 'custom-kb-search', 'mcp_name' => 'query-search']);
-        $this->assertDatabaseHas('ai_tools', ['name' => 'custom-web-search', 'mcp_name' => 'web-search-tool']);
     }
 
     public function testItDoesNotAssignToolsToNonToolCallingModels(): void

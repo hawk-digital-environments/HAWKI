@@ -44,7 +44,6 @@ class AiToolSeederTest extends TestCase
         // RAG-free.
         $this->assertDatabaseMissing('mcp_servers', ['server_label' => 'hawki-rag']);
         $this->assertDatabaseMissing('ai_tools', ['name' => 'hawki-rag-query-search']);
-        $this->assertDatabaseMissing('ai_tools', ['name' => 'hawki-rag-web-search-tool']);
 
         $this->assertDatabaseHas('ai_tools', ['name' => 'github-tools-search_repositories']);
         $this->assertDatabaseHas('ai_tools', ['name' => 'test_tool']);

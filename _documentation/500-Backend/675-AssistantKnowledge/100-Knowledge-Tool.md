@@ -30,7 +30,7 @@ The attachment tracks its state in `rag_status`: `PENDING` → `INGESTING` → `
 
 ## Citations
 
-The prompt's citation rule has the model mark claims inline with the document's `citeId`, wrapped in double brackets: `[[D1]]`. The tool-call listener (`CollectRagDocumentCitationsOnMcpToolCalled`) — bound to exactly the configured query tool (`RagConfig::$queryToolName`; every other tool call, web search included, is a no-op — rewrites that tool's result before the model reads it: every entry of the result's `documents` list gains a run-stable `citeId` (`D1`, `D2`, … assigned in first-seen order across all searches of the run — a document keeps its citeId), and the RAG server's cite-by-name instruction line is swapped for the citeId form. Echoing a two-character token is failure-proof where copying a long document name character-for-character is not (small models garble doubled/long filenames). The frontend resolves markers in two tiers — citeId, then exact normalized name (the pre-citeId contract, still what older recorded messages carry); a fuzzy-similarity tier for garbled names was deliberately left out while the citeId contract is validated live. Markers render as the same numbered chips the provider-citation path uses. Unmatched markers degrade to plain `[D1]`, duplicate citeIds/names never link to a guessed tile, markers inside code fences or inline code are never touched, and messages without document citations keep `[[…]]` verbatim (bash `[[ -f … ]]` and TOML `[[section]]` stay intact). During streaming the raw markers are visible until the stream completes and the citation frames arrive.
+The prompt's citation rule has the model mark claims inline with the document's `citeId`, wrapped in double brackets: `[[D1]]`. The tool-call listener (`CollectRagDocumentCitationsOnMcpToolCalled`) — bound to exactly the configured query tool (`RagConfig::$queryToolName`; every other tool call is a no-op — rewrites that tool's result before the model reads it: every entry of the result's `documents` list gains a run-stable `citeId` (`D1`, `D2`, … assigned in first-seen order across all searches of the run — a document keeps its citeId), and the RAG server's cite-by-name instruction line is swapped for the citeId form. Echoing a two-character token is failure-proof where copying a long document name character-for-character is not (small models garble doubled/long filenames). The frontend resolves markers in two tiers — citeId, then exact normalized name (the pre-citeId contract, still what older recorded messages carry); a fuzzy-similarity tier for garbled names was deliberately left out while the citeId contract is validated live. Markers render as the same numbered chips the provider-citation path uses. Unmatched markers degrade to plain `[D1]`, duplicate citeIds/names never link to a guessed tile, markers inside code fences or inline code are never touched, and messages without document citations keep `[[…]]` verbatim (bash `[[ -f … ]]` and TOML `[[section]]` stay intact). During streaming the raw markers are visible until the stream completes and the citation frames arrive.
 
 ## Configuration
 
@@ -46,9 +46,8 @@ The prompt's citation rule has the model mark claims inline with the document's 
 | `dataset_prefix` | — | `assistant_` | Dataset id prefix (`assistant_<id>`) |
 | `attachment_ingestion` | `HAWKI_RAG_ATTACHMENT_INGESTION` | `text` | `text` = local extraction, `file` = server-side conversion |
 | `query_tool` | — | `hawki-rag-query-search` | Local identity of the MCP query tool (wire contract) |
-| `web_search_tool` | — | `hawki-rag-web-search-tool` | Local identity of the MCP web-search tool |
 
-The MCP query server itself is configured in `config/tools.php` (`hawki-rag` entry: URL, key, timeouts) — see [Tools and MCP](../500-AI-Service-Layer/300-Tools-and-MCP.md) and the [env reference](../../200-Configuration/100-Dot-Env.md).
+The MCP query server itself is configured in `config/tools.php` (`hawki-rag` entry: URL, key, timeouts) — see [Tools and MCP](../500-AI-Service-Layer/300-Tools-and-MCP.md) and the [env reference](../../200-Configuration/100-Dot-Env.md). Web search is not part of the RAG module: it is served by the built-in `web_search` function tool (`WEB_SEARCH_*` in the env reference).
 
 ## Operations & troubleshooting
 
@@ -57,7 +56,7 @@ Model↔tool assignments come from **two seeders**, each with its own pass:
 | Seeder | Seeds | Assigns to |
 |---|---|---|
 | `AiToolSeeder` | Mock servers/tools for the pickers, `test_tool` | First 3 tool-calling models (demo spread) |
-| `RagToolSeeder` (`Database\Seeders\Rag`) | `hawki-rag` server + both RAG tools | **Every** tool-calling model (production coverage) |
+| `RagToolSeeder` (`Database\Seeders\Rag`) | `hawki-rag` server + the RAG knowledge tool | **Every** tool-calling model (production coverage) |
 
 `php artisan db:seed` runs both. Hazards:
 
@@ -75,8 +74,18 @@ Symptom → cause map:
 | Stream error `TOOL_UNAVAILABLE` on a knowledge assistant | Model lacks tool calling, or the tool is not attached to the model |
 | Stream error `TOOL_OFFLINE` | The `hawki-rag` MCP server did not answer the handshake (status check: `ai:check-status`) |
 
-Recovery (idempotent, re-attaches both RAG tools to every tool-calling model):
+Recovery (idempotent, re-attaches the RAG knowledge tool to every tool-calling model):
 
 ```bash
 php artisan db:seed --class='Database\Seeders\Rag\RagToolSeeder' --force
 ```
+
+### Moving an instance off the RAG web search tool
+
+Web search used to be the RAG server's `hawki-rag-web-search-tool` and is now the built-in `web_search` function tool. Nothing migrates an instance automatically: an admin switches it by hand, in this order — a stale tool reference fails the assistant's run with a `TOOL_*` error.
+
+1. Set `WEB_SEARCH_PROVIDER` and the provider's key or URL in `.env`.
+2. Create the tool row: `php artisan ai:tools:sync --function-only`.
+3. Assign it per model — nothing is assigned automatically: `php artisan ai:tools:assign --tool=web_search --model=<provider/model_id>`.
+4. Re-point assistants that still use `hawki-rag-web-search-tool`: attach `web_search` instead, and replace a stored `capability:web_search:hawki-rag-web-search-tool` with `capability:web_search:web_search`.
+5. Disable the old row, otherwise `capability:web_search:auto` may still resolve to it: `php artisan ai:tools:configure --tool=hawki-rag-web-search-tool` (toggle *Active*).

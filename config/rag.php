@@ -46,9 +46,8 @@ return [
     // window), in minutes; expiry afterwards funnels into failed().
     'ingest_retry_until_minutes' => (int) env('HAWKI_RAG_INGEST_RETRY_UNTIL_MINUTES', 30),
 
-    // Local tool identities (ai_tools.name) of the MCP tools the
-    // hawki-rag server exposes — wire contracts the seeder, the assistant
-    // knowledge base and the public config all read. 
+    // Local tool identity (ai_tools.name) of the MCP tool the
+    // hawki-rag server exposes — a wire contract the seeder, the assistant
+    // knowledge base and the public config all read.
     'query_tool' => 'hawki-rag-query-search',
-    'web_search_tool' => 'hawki-rag-web-search-tool',
 ];

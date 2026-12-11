@@ -619,7 +619,7 @@ class AssistantUpdateTest extends TestCase
         $this->actingAsUser($user);
 
         $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'capabilities' => ['hawki-rag-web-search-tool'],
+            'capabilities' => ['web_search'],
         ]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');

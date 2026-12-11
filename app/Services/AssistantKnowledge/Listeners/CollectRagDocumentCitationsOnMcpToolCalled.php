@@ -30,9 +30,8 @@ use Psr\Log\LoggerInterface;
  * ingestion-time `rag_document_id` mapping).
  *
  * Serves exactly one tool: the configured knowledge query tool
- * ({@see RagConfig::$queryToolName}). Tool calls from anything else —
- * the web-search tool of the same server included — are a no-op and their
- * raw results pass through untouched.
+ * ({@see RagConfig::$queryToolName}). Tool calls from anything else are a
+ * no-op and their raw results pass through untouched.
  *
  * The listener also counts the knowledge tool's search calls through the
  * run-scoped collector and flags the final permitted call: the threshold is
