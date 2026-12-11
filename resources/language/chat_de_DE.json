@@ -57,6 +57,7 @@
             "noImprovementModel": "Es ist kein Modell verfügbar, um die Nachricht zu verbessern.",
             "noConversationOpen": "Es ist keine Unterhaltung geöffnet.",
             "requestFailed": "Die KI-Anfrage ist fehlgeschlagen.",
+            "modelNotAvailable": "Das ausgewählte Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es erneut.",
             "welcomeTitle": "Frag los, :name.",
             "welcomeTitleAnonymous": "Frag los.",
             "welcomeDescription": "Starte eine private, verschlüsselte Unterhaltung mit HAWKI.",
@@ -371,15 +372,10 @@
                 "unpin": "Nicht mehr anheften"
             }
         },
-        "regenerate": {
-            "modelNotAvailable": "Das Modell, das für diese Nachricht verwendet wurde (:model), ist nicht verfügbar. Es wird das Ausweich-Modell :fallback verwendet.",
-            "toolNotAvailable": "Das Tool :tool, das für diese Nachricht verwendet wurde, ist nicht verfügbar. Es wird bei der Regeneration übersprungen.",
-            "toolNotAvailableForModel": "Das Tool :tool, das für diese Nachricht verwendet wurde, ist für das ausgewählte Modell nicht verfügbar. Es wird bei der Regeneration übersprungen."
-        },
         "tools": {
             "accessChanged": "Dein Werkzeugzugriff hat sich geändert. Eine Auswahl wurde entfernt.",
-            "accessDenied": "Du hast keinen Zugriff mehr auf ein ausgewähltes Werkzeug. Prüfe deine Auswahl und versuche es erneut.",
-            "unavailable": "Ein ausgewähltes Werkzeug ist für dieses Modell derzeit nicht verfügbar. Prüfe deine Auswahl.",
+            "accessDenied": "Sie haben keinen Zugriff mehr auf ein ausgewähltes Tool. Prüfen Sie Ihre Auswahl und versuchen Sie es erneut.",
+            "unavailable": "Ein ausgewähltes Tool ist für dieses Modell derzeit nicht verfügbar. Prüfen Sie Ihre Auswahl.",
             "authorizationRefreshing": "Der Werkzeugzugriff wird geprüft. Bitte warte, bevor du mit Werkzeugen sendest.",
             "messageAccepted": "Deine Nachricht wurde gespeichert, aber die Antwort konnte nicht erstellt werden. Prüfe deine Auswahl, bevor du die Antwort neu erstellst.",
             "offline": "Ein ausgewähltes Werkzeug ist vorübergehend offline.",
@@ -387,11 +383,10 @@
             "requiredOffline": "Ein benötigtes Werkzeug ist offline. Die Anfrage kann nicht verarbeitet werden."
         },
         "errors": {
-            "modelUnavailable": "Das ausgewählte KI-Modell ist nicht mehr verfügbar. Bitte wähle ein anderes Modell.",
             "assistantModelUnavailable": "Dieser Assistent ist deaktiviert, weil sein KI-Modell nicht mehr verfügbar ist. Die Person, die ihn erstellt hat, muss ein neues Modell auswählen.",
-            "providerUnreachable": "Der Anbieter des KI-Modells ist gerade nicht erreichbar. Bitte versuche es später erneut oder wähle ein anderes Modell.",
-            "providerBusy": "Der Anbieter des KI-Modells ist gerade überlastet oder hat das Anfragelimit erreicht. Bitte versuche es gleich noch einmal.",
-            "generationFailed": "Die Antwort konnte nicht erstellt werden. Bitte versuche es später erneut."
+            "providerUnreachable": "Der Anbieter des KI-Modells ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut oder wählen Sie ein anderes Modell.",
+            "providerBusy": "Der Anbieter des KI-Modells ist gerade überlastet oder hat das Anfragelimit erreicht. Bitte versuchen Sie es gleich noch einmal.",
+            "generationFailed": "Die Antwort konnte nicht erstellt werden. Bitte versuchen Sie es später erneut."
         }
     }
 }

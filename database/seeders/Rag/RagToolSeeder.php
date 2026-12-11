@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Seeds the RAG module's contributions: the `hawki-rag` MCP server row and
- * its two built-in tools. This is the RAG slice's own seeder (not part of
+ * its built-in knowledge tool. This is the RAG slice's own seeder (not part of
  * {@see \Database\Seeders\AiToolSeeder}) so the module ships its database
  * rows the same way it ships its registry declarations — the pattern a
  * future plugin package follows.
@@ -25,18 +25,17 @@ use Illuminate\Support\Facades\DB;
  * (see {@see realRagConfigured()}) the mock server is seeded to demo the
  * tool picker; with one configured, the live `hawki-rag` server is written
  * from `tools.mcp_servers` (url, api key, timeouts; status is left at its
- * default because the seeder never pings) plus its two built-in tools, so
- * a freshly seeded instance can use the RAG tools without running
+ * default because the seeder never pings) plus its built-in knowledge tool,
+ * so a freshly seeded instance can use the RAG tool without running
  * `ai:config:sync` / `ai:tools:sync` first. Later syncs stay idempotent:
- * the server row and tool names match what discovery writes.
+ * the server row and tool name match what discovery writes.
  *
- * Tool identities (ai_tools.name) come from the RAG config
- * (`rag.retrieval.query_tool` / `web_search_tool`) — the same single
- * source the agent tool and the public config read. The `mcp_name` values
- * mirror the live HAWKI-RAG server's tools (`App\Mcp\Tools\*` in
- * HAWKI-RAG); keep them in sync when the server renames tools. Running
- * `ai:tools:sync --mcp-only` replaces these rows with its own
- * server-id-suffixed slugs (and drops their model assignments).
+ * Tool identity (ai_tools.name) comes from the RAG config
+ * (`rag.query_tool`) — the same single source the agent tool and the public
+ * config read. The `mcp_name` value mirrors the live HAWKI-RAG server's
+ * tool (`App\Mcp\Tools\*` in HAWKI-RAG); keep it in sync when the server
+ * renames the tool. Running `ai:tools:sync --mcp-only` replaces this row with
+ * its own server-id-suffixed slug (and drops its model assignments).
  *
  * Uses `DB::table()->updateOrInsert()` rather than the Eloquent models —
  * `AiTool` filters to `active=1` through a contextual global scope, which
@@ -79,7 +78,7 @@ class RagToolSeeder extends Seeder
         $server = [
             'url' => 'https://rag.mock.hawki.test/mcp',
             'server_label' => 'hawki-rag',
-            'description' => 'HAWKI web search and knowledge base tools.',
+            'description' => 'HAWKI knowledge base tools.',
             'require_approval' => 'never',
             'api_key' => 'mock-rag-api-key',
             'type' => McpServerType::SSE->value,
@@ -167,7 +166,7 @@ class RagToolSeeder extends Seeder
         return [
             'url' => $config['url'],
             'server_label' => $config['server_label'] ?? 'hawki-rag',
-            'description' => $config['description'] ?? 'HAWKI web search and knowledge base tools.',
+            'description' => $config['description'] ?? 'HAWKI knowledge base tools.',
             'require_approval' => $config['require_approval'] ?? 'never',
             'api_key' => $config['api_key'] ?? null,
             'type' => (empty($config['type']) ? McpServerType::SSE : McpServerType::from($config['type']))->value,
@@ -187,26 +186,6 @@ class RagToolSeeder extends Seeder
         $ragConfig = app(RagConfig::class);
 
         $definitions = [
-            [
-                'name' => $ragConfig->webSearchToolName,
-                'mcp_name' => 'web-search-tool',
-                'description' => 'Run a web search via the configured provider (brave or tavily).',
-                'capability' => WellKnownCapabilities::WEB_SEARCH,
-                'inputSchema' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'query' => [
-                            'type' => 'string',
-                            'description' => 'A query string to search the web with',
-                        ],
-                        'max_results' => [
-                            'type' => 'integer',
-                            'description' => 'The maximum number of results to return',
-                        ],
-                    ],
-                    'required' => ['query'],
-                ],
-            ],
             [
                 'name' => $ragConfig->queryToolName,
                 'mcp_name' => 'query-search',
@@ -260,10 +239,10 @@ class RagToolSeeder extends Seeder
     }
 
     /**
-     * Attaches the RAG tools to every tool-calling-capable model —
-     * knowledge base and web search are core capabilities, not demo
-     * entries. Silently does nothing if `models:sync` hasn't populated
-     * `ai_models` yet — this seeder doesn't own that data.
+     * Attaches the RAG knowledge tool to every tool-calling-capable model —
+     * it is a core capability, not a demo entry. Silently does nothing if
+     * `models:sync` hasn't populated `ai_models` yet — this seeder doesn't
+     * own that data.
      *
      * @param list<int> $toolIds
      */

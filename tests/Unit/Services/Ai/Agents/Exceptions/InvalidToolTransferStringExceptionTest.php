@@ -5,6 +5,8 @@ namespace Tests\Unit\Services\Ai\Agents\Exceptions;
 
 use App\Services\Ai\Agents\Exceptions\AgentExceptionInterface;
 use App\Services\Ai\Agents\Exceptions\InvalidToolTransferStringException;
+use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
+use App\Services\Ai\Values\ClientErrorCode;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 
@@ -23,6 +25,25 @@ class InvalidToolTransferStringExceptionTest extends TestCase
     {
         $sut = InvalidToolTransferStringException::forNotAString();
         static::assertInstanceOf(AgentExceptionInterface::class, $sut);
+    }
+
+    public function testItCarriesTheToolUnavailableClientErrorCode(): void
+    {
+        $sut = InvalidToolTransferStringException::forNotAString();
+
+        static::assertInstanceOf(ErrorCodeExceptionInterface::class, $sut);
+        static::assertSame(ClientErrorCode::ToolUnavailable, $sut->errorCode());
+    }
+
+    public function testItRendersOnlyCodeAndFallbackMessage(): void
+    {
+        $sut = InvalidToolTransferStringException::forInvalidType('unknown:foo');
+
+        $rendered = $sut->render()->getData(true);
+
+        static::assertSame(ClientErrorCode::ToolUnavailable->value, $rendered['code']);
+        static::assertSame(ClientErrorCode::ToolUnavailable->fallbackMessage(), $rendered['message']);
+        static::assertStringNotContainsString('unknown:foo', $rendered['message']);
     }
 
     // =========================================================================

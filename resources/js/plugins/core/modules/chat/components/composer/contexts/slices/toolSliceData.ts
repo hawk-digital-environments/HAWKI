@@ -101,10 +101,12 @@ export function createToolOrCapabilityWithState(
                 return hasNativeCapability;
             }
             if (toolSelection === 'auto') {
-                return hasNativeCapability || tool.getToolsFor(model).some(candidate => withOffline || candidate.status !== 'offline');
+                return hasNativeCapability ||
+                    tool.getToolsFor(model).some(candidate => withOffline || candidate.status !== 'offline');
             }
             const selected = toolSelection;
-            return tool.getToolsFor(model).some(candidate => candidate.id === selected.id && (withOffline || candidate.status !== 'offline'));
+            return tool.getToolsFor(model).some(candidate =>
+                candidate.id === selected.id && (withOffline || candidate.status !== 'offline'));
         }
 
         return true;
@@ -233,7 +235,12 @@ export function createToolOrCapabilityWithStateFromTransferString(
     return createToolOrCapabilityWithState(resolvedTool, resolvedInnerTool, toolSettings);
 }
 
-/** Resolve once against the current authorized catalog. Never silently drop requested tools. */
+/** Re-resolves a persisted list of tool-transfer strings (e.g. a message's
+ *  `metadata.tools` snapshot, reused by a regeneration) against the current
+ *  catalog and `model`. Throws — never silently drops — when a selection can
+ *  no longer run: `TOOL_ACCESS_DENIED` when the tool/capability is unknown to
+ *  the catalog, `TOOL_UNAVAILABLE` when the model cannot use it (tool calling
+ *  switched off, or the tool not available for this model). */
 export function validatedToolSnapshot(
     requested: readonly string[],
     toolStore: AiToolStore,
@@ -251,10 +258,7 @@ export function validatedToolSnapshot(
 
 /**
  * The subset of `transferStrings` that `model` can serve — the counterpart of
- * {@link validatedToolSnapshot} for selections that are *persisted* rather
- * than sent: the owner keeps everything it was given (rows stay selected and
- * conflicts stay visible) and saves only what this returns. Strings that no
- * longer resolve are never served.
+ * {@link validatedToolSnapshot} for selections that are *persisted* rather than sent.
  */
 export function fulfillableTransfers(
     transferStrings: readonly string[],

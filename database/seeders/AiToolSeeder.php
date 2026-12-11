@@ -25,11 +25,13 @@ use Illuminate\Support\Facades\DB;
  * grouped-by-server, capability-icon, and active/inactive-toggle states all
  * have something to render.
  *
- * Only `TestTool` is seeded as a `type=function` tool — it's the one real
- * class in `config/tools.php`. Function tools need a class that actually
- * exists (`LaravelToolConverter::convertFunctionTool` resolves it when a tool
- * is invoked), unlike `type=mcp` tools, which fail soft (an unreachable
- * server) rather than fatal.
+ * Only `TestTool` is seeded as a `type=function` tool — the demo one of the
+ * classes in `config/tools.php`. `WebSearchTool` is not seeded: whether a
+ * model gets web search is an admin decision, and its row arrives through
+ * `ai:tools:sync`. Function tools need a class that actually exists
+ * (`LaravelToolConverter::convertFunctionTool` resolves it when a tool is
+ * invoked), unlike `type=mcp` tools, which fail soft (an unreachable server)
+ * rather than fatal.
  *
  * Uses `DB::table()->updateOrInsert()` rather than the Eloquent models —
  * `AiTool` filters to `active=1` through a contextual global scope
@@ -207,7 +209,7 @@ class AiToolSeeder extends Seeder
             $ids[] = (int) DB::table('ai_tools')->where('name', $def['name'])->value('id');
         }
 
-        // The one real function tool (see config/tools.php's `available_tools`).
+        // The demo function tool (see config/tools.php's `available_tools`).
         DB::table('ai_tools')->updateOrInsert(
             ['name' => 'test_tool'],
             [

@@ -123,6 +123,10 @@
                         "title": "Statistiken für Nerds",
                         "description": "Zeigt Token-Anzahl, Tokens pro Sekunde und Zeitangaben unter jeder KI-Antwort."
                     },
+                    "htmlPreviewScripts": {
+                        "title": "Skripte in HTML-Vorschauen",
+                        "description": "Führt das JavaScript der in der Vorschau angezeigten HTML-Dokumente in einem abgeschotteten Frame aus, damit interaktive Inhalte direkt in der Vorschau funktionieren."
+                    },
                     "modelPickerV2": {
                         "title": "Neue Modellauswahl",
                         "description": "Eine erweiterte Modellauswahl mit Anbieter-Tabs, Suche, Favoriten und Tastaturkürzeln."

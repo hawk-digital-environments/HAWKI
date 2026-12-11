@@ -98,15 +98,20 @@ pre {
     display: none;
 }
 
-/* An open HTML/SVG preview is an interactive artifact: printing it yields a
-   blank box, so hide it (the code block itself still prints). */
-.markstream-svelte .html-preview-frame {
+/* The artifact card's preview frame and its action buttons are interactive
+   artifacts: printing them yields a blank box, so hide them (the header label
+   and an expanded source panel still print; the code block itself prints). */
+.markstream-svelte .artifact-frame-host,
+.markstream-svelte .artifact-actions {
     display: none;
 }
 
-/* The math-block copy button (Markdown.svelte extension MathNode) is an
-   interactive affordance; hide it on paper. */
-.markstream-svelte .math-node .math-copy-btn {
+/* The math-block copy button (Markdown.svelte extension MathNode) and the
+   table copy strip (TableNode) are interactive affordances; hide them on
+   paper. Hiding the whole table strip also removes its reserved blank
+   space (and its invisible, hover-revealed button). */
+.markstream-svelte .math-node .code-action-btn,
+.markstream-svelte .table-node .table-actions {
     display: none;
 }
 

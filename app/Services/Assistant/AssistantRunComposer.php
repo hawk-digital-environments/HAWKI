@@ -23,9 +23,7 @@ use Psr\Log\LoggerInterface;
  * the knowledge-base tool of the AssistantKnowledge slice).
  *
  * Capability strings resolve through the shared
- * {@see \App\Services\Ai\Tools\LaravelAi\LaravelToolResolver} — an `auto`
- * fallback onto a HAWKI function tool (the built-in WebSearchTool of PR #515)
- * additionally needs its function-tool guard; see the TODO there.
+ * {@see \App\Services\Ai\Tools\LaravelAi\LaravelToolResolver}.
  *
  * An active agent tool supersedes attached tools under the tool names it
  * grants (the `name:` prefix of its transfer strings): the grant is the

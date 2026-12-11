@@ -11,6 +11,7 @@ use App\Services\Ai\Tools\Exceptions\ToolNotFoundException;
 use App\Services\Ai\Tools\LaravelAi\Events\NativeToolResolvedFilterEvent;
 use App\Services\Ai\Tools\LaravelAi\Events\ToolByNameResolvedFilterEvent;
 use App\Services\Ai\Tools\LaravelAi\Events\ToolForCapabilityResolvedFilterEvent;
+use App\Services\Ai\Tools\Values\ToolType;
 use App\Services\Ai\Values\OnlineStatus;
 use Illuminate\Container\Attributes\Singleton;
 use Laravel\Ai\Contracts\Tool;
@@ -72,8 +73,8 @@ class LaravelToolResolver
     /**
      * Resolves the first active, online HAWKI tool on the current model that matches the capability key.
      *
-     * Only tools whose `server.status` is {@see OnlineStatus::ONLINE} and whose `active` flag is set
-     * are considered, preventing the agent from calling a tool whose MCP server is down.
+     * Only tools whose `active` flag is set are considered; MCP tools additionally require their
+     * `server.status` to be {@see OnlineStatus::ONLINE}. Function tools have no server and skip that check.
      *
      * @throws ToolNotFoundException when no eligible tool is found for the capability.
      */
@@ -84,11 +85,8 @@ class LaravelToolResolver
     ): Tool
     {
         $hawkiTool = $context->model->tools->firstWhere(function (AiTool $tool) use ($capabilityKey) {
-            // TODO: the server-status check assumes MCP tools — function tools
-            // (the builtin WebSearchTool of PR #515) have none and crash here;
-            // its guard must merge with (or before) the first of them.
             return $tool->getEffectiveCapability() === $capabilityKey
-                && $tool->server->status === OnlineStatus::ONLINE
+                && ($tool->type !== ToolType::MCP || $tool->server?->status === OnlineStatus::ONLINE)
                 && $tool->active;
         });
 
@@ -108,10 +106,13 @@ class LaravelToolResolver
     /**
      * Resolves a HAWKI tool by its exact `name` field on the current model.
      *
-     * No online-status or active check is applied — the tool is resolved purely by name match.
-     * Use {@see resolveToolForCapability()} when you need the online/active guard.
+     * The tool must be attached to the current model, and — when it lives on
+     * an MCP server — that server must be online, mirroring the guard of
+     * {@see resolveToolForCapability()}. No `active` check is applied: the
+     * by-name form is an explicit pick, not a discovery.
      *
-     * @throws ToolNotFoundException when no tool with the given name exists on the model.
+     * @throws ToolNotFoundException when no tool with the given name exists on the model,
+     *         or its MCP server is offline.
      */
     public function resolveToolByName(
         string              $toolName,
@@ -125,6 +126,10 @@ class LaravelToolResolver
 
         if (!$hawkiTool) {
             throw ToolNotFoundException::forName($toolName);
+        }
+
+        if ($hawkiTool->server !== null && $hawkiTool->server->status !== OnlineStatus::ONLINE) {
+            throw ToolNotFoundException::forOfflineServer($toolName);
         }
 
         $tool = $this->toolConverter->convert(

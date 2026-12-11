@@ -41,13 +41,13 @@ class AssistantRunComposerTest extends TestCase
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
         )->compose($this->assistantWithTools([
             $this->tool('hawki-rag-query-search', WellKnownCapabilities::KNOWLEDGE_BASE),
-            $this->tool('hawki-rag-web-search-tool', WellKnownCapabilities::WEB_SEARCH),
+            $this->tool('web_search', WellKnownCapabilities::WEB_SEARCH),
             $this->tool('some-uncategorized-tool', null),
         ]));
 
         static::assertSame(
             [
-                'hawki-rag-web-search-tool',
+                'web_search',
                 'some-uncategorized-tool',
                 'hawki-rag-query-search:{"dataset_id":"assistant_12"}',
             ],

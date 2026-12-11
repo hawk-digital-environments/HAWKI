@@ -21,6 +21,7 @@ return [
     */
     'available_tools' => [
         \App\Services\Ai\Tools\Implementations\TestTool::class,
+        \App\Services\Ai\Tools\Implementations\WebSearchTool::class,
     ],
 
     /*
@@ -49,11 +50,11 @@ return [
     |
     */
     'mcp_servers' => [
-        // HAWKI RAG MCP Server - provides web search and knowledge base tools
+        // HAWKI RAG MCP Server - provides the knowledge base tool
         'hawki-rag' => [
             'url'               => env('HAWKI_RAG_MCP_API_URL', 'http://localhost:8080/mcp/rawki'),
             'server_label'      => 'hawki-rag',
-            'description'       => 'HAWKI Web Search and Knowledge Base',
+            'description'       => 'HAWKI Knowledge Base',
             'require_approval'  => 'never',
             'connection_timeout' => 30,
             'read_timeout'      => 30,

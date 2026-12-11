@@ -12,11 +12,13 @@
 ### Quality of Life
 
 - API responses now carry richer error information (status code, server-provided error title/details) so failures surface more useful feedback instead of a generic error.
+- Added a built-in web search service so models without native web search can still search the web. Supports Brave Search, Tavily, and self-hosted SearXNG instances.
 
 ### Bugfix
 
 - Fixed the HAWKI file converter integration when the converter service runs behind a reverse proxy sub path (e.g. `https://host/hawki/converter`): `HAWKI_FILE_CONVERTER_API_URL` is now treated as the service base URL, with the `/extract` endpoint and the service info page addressed relative to it. Legacy values that still contain `/extract` keep working, including any query string. **Action required** only if your value points at a renamed endpoint (e.g. a proxy route `https://host/convert` instead of `.../extract`): set it to the service base URL instead. Clear the application cache after updating, since the supported formats are cached for a day.
 - Fixed the announcement CLI: `--anchor` names were mangled into booleans by `FILTER_VALIDATE_BOOLEAN`, `announcement:make` created timestamped folders that didn't match the published `view`, and string `--users=` ids made targeted announcements invisible to their own targets on MySQL.
+- Fixed plain-text attachments with INI-style content being **silently dropped** from the conversation: libmagic (the file-content sniffer behind PHP's `finfo`) classifies text files starting with `;` comment lines — typically with Windows line endings — as `application/x-wine-extension-ini`. HAWKI's plain-text detection did not know that MIME type, so an innocent `.txt` file passed the upload validation but was neither attached to the model nor handed to the file converter, and the model answered that no file was provided. That MIME type is now recognized as plain text (INI). Content extraction now also logs a warning when a file is supported by neither the plain-text detection nor the configured file converter, instead of skipping it without a trace. Files uploaded before the fix keep their empty extraction results — re-upload affected files to make their content readable to the model. Known limitation: UTF-16/UTF-32 text files remain unsupported, since the plain-text content check rejects their NUL bytes; save them as UTF-8.
 
 ### Internals
 
@@ -47,6 +49,7 @@
 - `ConnectionHandle` now treats 401/403 on the connection fetch as "guest" instead of retrying, drops the old identity immediately, and fires `connectionChanged` when the authenticated *user* changes even if the connection type doesn't; the connection resource carries a new `keychain_state` (`setup_required`/`inconsistent`/…) derived by `KeychainStateResolver`.
 - Route **meta guards run composed into the matched leaf's action** instead of as path-less middleware ancestors — `universal-router` executes an ancestor action while merely probing a subtree, which made guards fire for non-matching sibling routes. If you build custom routers, read the comment in `RouteRegistrar.buildRouteFromOptions`.
 - Passkey backups gained a `passkey_backup_archives` table: the new unique index on `passkey_backups.username` archives duplicates instead of failing, with a daily `passkey-backups:cleanup-archive` schedule.
+- `ASSET_URL` is now honored by the application: `config/app.php` gained the `asset_url` key missing from the framework's default config. In the Docker images, `ASSET_URL` is now derived from `APP_URL` when not set explicitly (`docker/app/env/dev.env.sh` / `prod.env.sh`), so generated asset URLs always match the externally visible application URL even if the container is internally reachable under a different host; an explicit `ASSET_URL` (e.g. a CDN) still wins. `config/app.php` was also aligned with the current framework defaults (`(string)` cast for `APP_PREVIOUS_KEYS`, `"array"` maintenance driver).
 
 ### Deprecation
 

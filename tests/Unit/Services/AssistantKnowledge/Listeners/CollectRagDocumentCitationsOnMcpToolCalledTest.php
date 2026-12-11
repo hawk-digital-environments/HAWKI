@@ -77,7 +77,7 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
     {
         $listener = $this->listener();
 
-        $listener->handle($this->event($this->tool(name: 'hawki-rag-web-search-tool'), $this->resultWithHits([
+        $listener->handle($this->event($this->tool(name: 'hawki-rag-other-tool'), $this->resultWithHits([
             ['metadata' => ['title' => 'Article.pdf', 'external_document_id' => 'doc-uuid-1'], 'content' => 'chunk'],
         ])));
 

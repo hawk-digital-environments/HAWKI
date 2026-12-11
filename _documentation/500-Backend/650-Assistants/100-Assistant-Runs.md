@@ -35,7 +35,7 @@ How an unset or explicit value is resolved per provider is documented in [Provid
 The run's tool set is an ordered list of transfer strings from three sources:
 
 1. **Persisted capabilities** (`assistant.capabilities`) — strings of the form `capability:<key>:<mode>` chosen earlier. They pass through **verbatim and unfiltered**: a stale entry (e.g. for a capability the instance no longer serves) fails loudly at tool resolution with a `TOOL_*` error rather than being silently stripped. That is deliberate — silent stripping would hide configuration drift.
-2. **Attached tools** (`ai_tools`) — concrete tool rows the creator picked in the builder, transferred by bare name (`hawki-rag-web-search-tool`). Settings for these come from the model's own arguments.
+2. **Attached tools** (`ai_tools`) — concrete tool rows the creator picked in the builder, transferred by bare name (`web_search`). Settings for these come from the model's own arguments.
 3. **Ambient grants** — transfer strings injected by active agent tools (below), of the form `name:{"…settings…"}`. The settings are merged server-side over the model's arguments and win — the model never sees or chooses them.
 
 ## The agent-tool system (ambient capabilities)
