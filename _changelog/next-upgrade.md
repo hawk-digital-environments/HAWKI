@@ -26,6 +26,16 @@ HAWKI_SPA_AUTH=true
 
 Then refresh Laravel's configuration cache.
 
+### 3. Re-sync the AI models (only if you upgraded to 2.5.x before)
+
+Installations that upgraded from 2.4 to 2.5.x may have been left with partially synced
+AI models (e.g. `gemma-4-31b-it` offered by several providers), but are marked as
+synced anyway. Run the config sync once after upgrading:
+
+```bash
+php artisan ai:config:sync --force
+```
+
 ## Notes
 
 - Visitors with a still-open legacy tab during the switch may complete a
