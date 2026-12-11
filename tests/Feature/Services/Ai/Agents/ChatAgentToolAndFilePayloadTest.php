@@ -231,7 +231,7 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
         // The only test_tool sits on an offline MCP server.
-        $offlineTool = $this->makeTool(online: false);
+        $offlineTool = $this->makeTool(online: false, type: ToolType::MCP);
         $this->mockProviderInfrastructure();
 
         // `capability:...:auto` filters for online servers …
@@ -492,7 +492,8 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
      * A function-type AiTool bound to the TestTool implementation, optionally
      * on an offline MCP server (capability resolution rejects those).
      */
-    private function makeTool(bool $online = true): AiTool&MockObject
+    /** @param ToolType $type an MCP tool is the only kind an offline server can take down */
+    private function makeTool(bool $online = true, ToolType $type = ToolType::FUNCTION): AiTool&MockObject
     {
         $server = $this->createMock(McpServer::class);
         $server->method('__get')->willReturnCallback(
@@ -507,7 +508,7 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
         $tool->method('__get')->willReturnCallback(
             static fn (string $key): mixed => match ($key) {
                 'name' => 'test_tool',
-                'type' => ToolType::FUNCTION,
+                'type' => $type,
                 'class_name' => TestTool::class,
                 'capability' => 'web_search',
                 'mapped_capability' => null,
