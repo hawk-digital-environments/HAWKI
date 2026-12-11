@@ -34,7 +34,7 @@ let denialReason = $derived(
 );
 
 // The review triggers and the "start review" hint only apply to release paths
-// that actually kick off a review (exclusive / organisational / federated).
+// that actually kick off a review (shared / organisational / federated).
 let requiresReview = $derived(releaseRequiresReview(assistant.releaseStage));
 
 </script>

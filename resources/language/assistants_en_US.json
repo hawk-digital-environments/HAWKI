@@ -116,7 +116,7 @@
         },
         "release_stage": {
             "private": "Private",
-            "exclusive": "Exclusive",
+            "shared": "Shared",
             "organizational": "University-internal",
             "federated": "Federated",
             "draft": "Draft"
@@ -155,7 +155,7 @@
             "publish": "Publish",
             "release_draft": "Draft",
             "release_private": "Private",
-            "release_exclusive": "Exclusive",
+            "release_shared": "Shared",
             "release_organizational": "University-wide",
             "release_federated": "Federated",
             "release_pending": "In review",
@@ -362,8 +362,8 @@
                     "draft_description": "Continue editing later; nothing gets published.",
                     "private_label": "Save as private assistant",
                     "private_description": "Visible only to you, no approval needed.",
-                    "exclusive_label": "Share exclusively",
-                    "exclusive_description": "Only the people you pick can use it. Not listed in the store. Needs approval.",
+                    "shared_label": "Share with selected people",
+                    "shared_description": "Only the people you pick can use it. Not listed in the store. Needs approval.",
                     "organizational_label": "Share within your university",
                     "organizational_description": "For release within your university.",
                     "federated_label": "Share across the federation",
@@ -372,7 +372,7 @@
                 "status": {
                     "draft": "Draft",
                     "private": "Private",
-                    "exclusive": "In review",
+                    "shared": "In review",
                     "organizational": "In review",
                     "federated": "In review",
                     "denied": "Denied",
@@ -381,7 +381,7 @@
                 "status_hint": {
                     "draft": "Not published yet",
                     "private": "Visible only to you",
-                    "exclusive": "Reviewed, then shared with selected people",
+                    "shared": "Reviewed, then shared with selected people",
                     "organizational": "Reviewed by your university",
                     "federated": "Reviewed across the federation",
                     "denied": "Contact your administrator",
@@ -581,14 +581,14 @@
             "save_failed": "The change could not be saved.",
             "remove": "Remove :name",
             "empty": "Nobody added yet.",
-            "audience_title": "People with access",
-            "audience_hint": "They can use the assistant once the review approves it, but cannot edit it.",
-            "co_authors_toggle": "Add co-authors",
-            "co_authors_description": "Co-authors can edit this assistant with you. Publishing stays with you.",
-            "co_authors_title": "Co-authors",
-            "audience_empty": "Add at least one person to share the assistant exclusively.",
-            "co_author_badge": "Co-author",
-            "co_authors_hint": "They see and edit the same assistant; changes are saved for everyone."
+            "viewers_title": "People with access",
+            "viewers_hint": "They can use the assistant once the review approves it, but cannot edit it.",
+            "co_creators_toggle": "Add co-creators",
+            "co_creators_description": "Co-creators can edit this assistant with you. Publishing stays with you.",
+            "co_creators_title": "Co-creators",
+            "viewers_empty": "Add at least one person to share the assistant with.",
+            "co_creator_badge": "Co-creator",
+            "co_creators_hint": "They see and edit the same assistant; changes are saved for everyone."
         }
     }
 }

@@ -711,12 +711,12 @@ class AssistantIndexTest extends TestCase
 
         $shared = Assistant::factory()->create([
             'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::EXCLUSIVE,
+            'release_stage' => AssistantReleaseStage::SHARED,
             'name' => 'Shared with me',
         ]);
         $shared->sharedUsers()->sync([$user->id]);
 
-        // A private assistant's audience waits for the exclusive approval.
+        // A private assistant's viewers wait for the shared approval.
         Assistant::factory()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE,

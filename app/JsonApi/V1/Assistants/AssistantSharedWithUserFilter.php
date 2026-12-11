@@ -11,8 +11,8 @@ use LaravelJsonApi\Eloquent\Filters\Concerns\DeserializesValue;
 use LaravelJsonApi\Eloquent\Filters\Concerns\IsSingular;
 
 /**
- * Filters down to assistants shared with the current user: co-authored
- * ones, and approved exclusive ones whose audience they are in.
+ * Filters down to assistants shared with the current user: co-created
+ * ones, and approved shared ones that list them as viewers.
  */
 class AssistantSharedWithUserFilter implements Filter
 {

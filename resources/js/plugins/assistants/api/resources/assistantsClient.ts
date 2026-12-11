@@ -395,9 +395,9 @@ export async function toggleAssistantFavorite(assistant: Assistant, active: bool
 
 /**
  * The two people lists of an assistant, each with its own action: the
- * exclusive-stage audience (use only) and the co-authors (edit).
+ * viewers of the shared stage (use only) and the co-creators (edit).
  */
-export type AssistantShareList = 'audience' | 'co-authors';
+export type AssistantShareList = 'viewers' | 'co-creators';
 
 /** One person on a share list. */
 export interface AssistantShareEntry {
@@ -440,7 +440,7 @@ const SharesResponseSchema = z.object({
     };
 });
 
-/** One share list of the assistant — creator-only (`actionPermissions.listAudience` / `listCoAuthors`). */
+/** One share list of the assistant — creator-only (`actionPermissions.listViewers` / `listCoCreators`). */
 export async function listAssistantShares(
     id: string,
     list: AssistantShareList,
@@ -459,7 +459,7 @@ export async function listAssistantShares(
 
 /**
  * Replaces one share list wholesale and answers with the resulting list.
- * The other list is left alone; co-authors never land in the audience.
+ * The other list is left alone; co-creators never land among the viewers.
  */
 export async function syncAssistantShares(
     id: string,

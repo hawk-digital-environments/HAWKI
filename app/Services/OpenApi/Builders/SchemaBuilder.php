@@ -48,7 +48,7 @@ class SchemaBuilder
      */
     private const DB_ENUMS = [
         'assistants' => [
-            'release_stage' => ['draft', 'private', 'exclusive', 'organizational', 'federated'],
+            'release_stage' => ['draft', 'private', 'shared', 'organizational', 'federated'],
         ],
         'ai-tools' => [
             'type' => ['mcp', 'function'],

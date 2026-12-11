@@ -51,7 +51,7 @@ class AssistantPolicy implements DefinesSensitiveIncludes
     }
 
     /**
-     * Editing an assistant sits with its creator and its co-authors. Org
+     * Editing an assistant sits with its creator and its co-creators. Org
      * admins stay out: their tier decides reviews and rollbacks, not content edits.
      */
     public function update(User $user, Assistant $assistant): bool
@@ -99,30 +99,30 @@ class AssistantPolicy implements DefinesSensitiveIncludes
     }
 
     /**
-     * Managing the audience and co-author lists is a creator-only concern:
-     * co-authors edit the assistant but never re-distribute it.
+     * Managing the viewer and co-creator lists is a creator-only concern:
+     * co-creators edit the assistant but never re-distribute it.
      */
     public function manageShares(User $user, Assistant $assistant): bool
     {
         return $user->id === $assistant->creator_id;
     }
 
-    public function listAudience(User $user, Assistant $assistant): bool
+    public function listViewers(User $user, Assistant $assistant): bool
     {
         return $this->manageShares($user, $assistant);
     }
 
-    public function syncAudience(User $user, Assistant $assistant): bool
+    public function syncViewers(User $user, Assistant $assistant): bool
     {
         return $this->manageShares($user, $assistant);
     }
 
-    public function listCoAuthors(User $user, Assistant $assistant): bool
+    public function listCoCreators(User $user, Assistant $assistant): bool
     {
         return $this->manageShares($user, $assistant);
     }
 
-    public function syncCoAuthors(User $user, Assistant $assistant): bool
+    public function syncCoCreators(User $user, Assistant $assistant): bool
     {
         return $this->manageShares($user, $assistant);
     }

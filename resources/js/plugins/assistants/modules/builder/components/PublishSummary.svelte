@@ -47,7 +47,7 @@
     const releaseIcons: Record<ReleaseMode, IconComponent> = {
         [ReleaseMode.DRAFT]: TaskEdit01Icon,
         [ReleaseMode.PRIVATE]: SquareLock02Icon,
-        [ReleaseMode.EXCLUSIVE]: UserGroupIcon,
+        [ReleaseMode.SHARED]: UserGroupIcon,
         [ReleaseMode.ORGANIZATIONAL]: CheckmarkBadge01Icon,
         [ReleaseMode.FEDERATED]: GlobeIcon,
     };

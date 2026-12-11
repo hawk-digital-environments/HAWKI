@@ -16,7 +16,7 @@
     const builder = useBuilderContext();
 
     let currentValue = $derived(builder.draft.releaseStage);
-    const canManageAudience = $derived(builder.draft.actionPermissions?.listAudience === true);
+    const canManageViewers = $derived(builder.draft.actionPermissions?.listViewers === true);
 
     function update(value: string) {
         builder.set('releaseStage', value as ReleaseMode);
@@ -38,10 +38,10 @@
                      label={__('assistants.builder.publish.release_stage.private_label')}
                      description={__('assistants.builder.publish.release_stage.private_description')} />
 
-        <RadioOption value={ReleaseMode.EXCLUSIVE}
+        <RadioOption value={ReleaseMode.SHARED}
                      icon={UserGroupIcon}
-                     label={__('assistants.builder.publish.release_stage.exclusive_label')}
-                     description={__('assistants.builder.publish.release_stage.exclusive_description')} />
+                     label={__('assistants.builder.publish.release_stage.shared_label')}
+                     description={__('assistants.builder.publish.release_stage.shared_description')} />
 
         <RadioOption value={ReleaseMode.ORGANIZATIONAL}
                      icon={CheckmarkBadge01Icon}
@@ -54,14 +54,14 @@
                      description={__('assistants.builder.publish.release_stage.federated_description')} />
     </RadioSwitch>
 
-    {#if currentValue === ReleaseMode.EXCLUSIVE && canManageAudience}
+    {#if currentValue === ReleaseMode.SHARED && canManageViewers}
         <SharePanel
-            list="audience"
-            title={__('assistants.share.audience_title')}
-            hint={__('assistants.share.audience_hint')}
-            emptyText={__('assistants.share.audience_empty')}
-            lockedList="co-authors"
-            lockedLabel={__('assistants.share.co_author_badge')}
+            list="viewers"
+            title={__('assistants.share.viewers_title')}
+            hint={__('assistants.share.viewers_hint')}
+            emptyText={__('assistants.share.viewers_empty')}
+            lockedList="co-creators"
+            lockedLabel={__('assistants.share.co_creator_badge')}
         />
     {/if}
 </div>

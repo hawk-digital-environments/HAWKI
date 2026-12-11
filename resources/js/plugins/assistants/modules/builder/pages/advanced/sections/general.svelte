@@ -76,13 +76,13 @@
                 label={__('assistants.builder.general.input_tags')}
                 hint={__('assistants.builder.general.input_tags_hint')}/>
 
-        {#if builder.draft.actionPermissions?.listCoAuthors === true}
+        {#if builder.draft.actionPermissions?.listCoCreators === true}
             <SharePanel
-                    list="co-authors"
-                    toggleLabel={__('assistants.share.co_authors_toggle')}
-                    toggleDescription={__('assistants.share.co_authors_description')}
-                    title={__('assistants.share.co_authors_title')}
-                    hint={__('assistants.share.co_authors_hint')}
+                    list="co-creators"
+                    toggleLabel={__('assistants.share.co_creators_toggle')}
+                    toggleDescription={__('assistants.share.co_creators_description')}
+                    title={__('assistants.share.co_creators_title')}
+                    hint={__('assistants.share.co_creators_hint')}
                     emptyText={__('assistants.share.empty')}/>
         {/if}
     </div>

@@ -1,6 +1,6 @@
 <!--
-  @component One of the assistant's people lists (exclusive audience or
-  co-authors) in the builder. Loads the list once and saves every add or
+  @component One of the assistant's people lists (viewers or
+  co-creators) in the builder. Loads the list once and saves every add or
   remove straight away: the lists are not content, so they never ride the
   draft's autosave or the review's frozen version. With `toggleLabel` the
   picker sits behind a switch, and switching it off clears the list.

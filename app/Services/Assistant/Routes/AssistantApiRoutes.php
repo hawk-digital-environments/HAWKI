@@ -80,10 +80,10 @@ final class AssistantApiRoutes
                 $actions->withId()->post('actions/rollback', 'rollback');
                 $actions->withId()->post('actions/favorite', 'addFavorite');
                 $actions->withId()->delete('actions/favorite', 'removeFavorite');
-                $actions->withId()->get('actions/audience', 'listAudience');
-                $actions->withId()->post('actions/audience', 'syncAudience');
-                $actions->withId()->get('actions/co-authors', 'listCoAuthors');
-                $actions->withId()->post('actions/co-authors', 'syncCoAuthors');
+                $actions->withId()->get('actions/viewers', 'listViewers');
+                $actions->withId()->post('actions/viewers', 'syncViewers');
+                $actions->withId()->get('actions/co-creators', 'listCoCreators');
+                $actions->withId()->post('actions/co-creators', 'syncCoCreators');
                 $actions->withId()->post('actions/attachment', 'uploadAttachment');
                 $actions->withId()->delete('actions/attachment', 'deleteAttachment');
             });

@@ -45,8 +45,8 @@
         list.setFilter({
             name: searchQuery,
             assistant_category: [...activeFilters],
-            // Exclusive ones are mine too and never listed in the store.
-            release_stage: [ReleaseMode.PRIVATE, ReleaseMode.EXCLUSIVE],
+            // Shared ones are mine too and never listed in the store.
+            release_stage: [ReleaseMode.PRIVATE, ReleaseMode.SHARED],
             // Assistants others shared with me live on the "shared" page instead.
             is_creator: true
         });

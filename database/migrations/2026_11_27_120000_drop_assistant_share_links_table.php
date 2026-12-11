@@ -6,7 +6,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Share links were replaced by the exclusive release stage and co-authors;
+ * Share links were replaced by the shared release stage and co-creators;
  * installs that already ran the original create migration drop the table here.
  */
 return new class() extends Migration {

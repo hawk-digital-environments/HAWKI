@@ -8,7 +8,7 @@ enum AssistantReleaseStage: string
 {
     case DRAFT = 'draft';
     case PRIVATE = 'private';
-    case EXCLUSIVE = 'exclusive';
+    case SHARED = 'shared';
     case ORGANIZATIONAL = 'organizational';
     case FEDERATED = 'federated';
 
@@ -37,7 +37,7 @@ enum AssistantReleaseStage: string
     }
 
     /**
-     * Visibility ladder ordering: draft < private < exclusive < organizational < federated.
+     * Visibility ladder ordering: draft < private < shared < organizational < federated.
      *
      * A higher value means broader visibility. Used to classify release
      * transitions as upward (requires review approval) or downward (free).
@@ -47,19 +47,19 @@ enum AssistantReleaseStage: string
         return match ($this) {
             self::DRAFT => 0,
             self::PRIVATE => 1,
-            self::EXCLUSIVE => 2,
+            self::SHARED => 2,
             self::ORGANIZATIONAL => 3,
             self::FEDERATED => 4,
         };
     }
 
     /**
-     * Stages that reach people beyond the creator and co-authors, and
+     * Stages that reach people beyond the creator and co-creators, and
      * therefore need a review approval before an assistant may enter them.
-     * Exclusive reaches only its audience, yet is reviewed all the same.
+     * Shared reaches only its viewers, yet is reviewed all the same.
      */
     public function requiresReview(): bool
     {
-        return self::EXCLUSIVE === $this || self::ORGANIZATIONAL === $this || self::FEDERATED === $this;
+        return self::SHARED === $this || self::ORGANIZATIONAL === $this || self::FEDERATED === $this;
     }
 }

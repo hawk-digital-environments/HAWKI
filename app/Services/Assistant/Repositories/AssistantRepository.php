@@ -71,8 +71,8 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * Assistants another user shared with the given one: those they co-author
-     * at any stage, and approved exclusive ones whose audience they are in.
+     * Assistants another user shared with the given one: those they co-create
+     * at any stage, and approved shared ones that list them as viewers.
      */
     public function filterSharedWithUser(Builder $query, User $user): Builder
     {
@@ -88,14 +88,14 @@ class AssistantRepository extends AbstractRepository
         return $query
             ->whereHas('sharedUserPivots', static fn (Builder $q) => $q->where('user_id', $user->id)->where('can_edit', true))
             ->orWhere(static function (Builder $q) use ($user): void {
-                $q->where('release_stage', AssistantReleaseStage::EXCLUSIVE->value)
+                $q->where('release_stage', AssistantReleaseStage::SHARED->value)
                     ->whereHas('sharedUserPivots', static fn (Builder $pq) => $pq->where('user_id', $user->id));
             });
     }
 
     /**
-     * Co-authors see the assistant at every stage; its audience only once the
-     * exclusive stage is approved (until then it waits as private).
+     * Co-creators see the assistant at every stage; its viewers only once the
+     * shared stage is approved (until then it waits as private).
      */
     private function isSharedWith(Assistant $assistant, User $user): bool
     {
@@ -107,7 +107,7 @@ class AssistantRepository extends AbstractRepository
             return false;
         }
 
-        return $pivot->can_edit || AssistantReleaseStage::EXCLUSIVE === $assistant->release_stage;
+        return $pivot->can_edit || AssistantReleaseStage::SHARED === $assistant->release_stage;
     }
 
     /**
@@ -137,7 +137,7 @@ class AssistantRepository extends AbstractRepository
 
     /**
      * "Privileged" tier (M): the assistant's creator, an admin of the
-     * assistant's organization, or one of its co-authors. Used for sensitive
+     * assistant's organization, or one of its co-creators. Used for sensitive
      * relationships (assistant_tags, assistant_feedback, assistant_review,
      * assistant_setting_values, ai_tools).
      */
@@ -158,7 +158,7 @@ class AssistantRepository extends AbstractRepository
      * Query scope equivalent of the privileged tier, for scoping collections of
      * assistants (or child resources via whereHas('assistant', ...)) to those the
      * user may manage: assistants they created, that belong to an organization
-     * they administer, or that they co-author.
+     * they administer, or that they co-create.
      */
     public function filterPrivilegedForUser(Builder $query, User $user): Builder
     {
@@ -177,7 +177,7 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * Whether the user is a co-author of the assistant.
+     * Whether the user is a co-creator of the assistant.
      * Uses the schema-eager-loaded pivots when present, else one exists()
      * query (see AssistantSchema::with()).
      */
@@ -223,9 +223,9 @@ class AssistantRepository extends AbstractRepository
 
     /**
      * Replaces one share list with the given users and leaves the other list
-     * alone. A co-author already has every right the audience grants, so
-     * co-authors in an audience payload are skipped; a co-author payload
-     * promotes audience members instead. Returns the resulting list.
+     * alone. A co-creator already has every right a viewer has, so
+     * co-creators in a viewer payload are skipped; a co-creator payload
+     * promotes viewers instead. Returns the resulting list.
      *
      * @param list<int> $userIds
      * @return list<AssistantShare>
@@ -242,10 +242,10 @@ class AssistantRepository extends AbstractRepository
             ->whereNotIn('user_id', $userIds)
             ->delete();
 
-        $coAuthorIds = (clone $pivots)->where('can_edit', true)->pluck('user_id')->all();
+        $coCreatorIds = (clone $pivots)->where('can_edit', true)->pluck('user_id')->all();
 
         foreach ($userIds as $userId) {
-            if (!$role->canEdit() && \in_array($userId, $coAuthorIds, true)) {
+            if (!$role->canEdit() && \in_array($userId, $coCreatorIds, true)) {
                 continue;
             }
 

@@ -295,7 +295,7 @@
     const releaseOptions = [
         { stage: ReleaseMode.DRAFT, icon: TaskEdit01Icon, label: __('assistants.detail.release_draft') },
         { stage: ReleaseMode.PRIVATE, icon: SquareLock02Icon, label: __('assistants.detail.release_private') },
-        { stage: ReleaseMode.EXCLUSIVE, icon: UserGroupIcon, label: __('assistants.detail.release_exclusive') },
+        { stage: ReleaseMode.SHARED, icon: UserGroupIcon, label: __('assistants.detail.release_shared') },
         {
             stage: ReleaseMode.ORGANIZATIONAL,
             icon: CheckmarkBadge01Icon,

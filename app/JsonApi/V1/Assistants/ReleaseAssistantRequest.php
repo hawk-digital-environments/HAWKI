@@ -46,9 +46,9 @@ class ReleaseAssistantRequest extends FormRequest
                         return;
                     }
 
-                    if (AssistantReleaseStage::EXCLUSIVE === $stage
-                        && !app(AssistantRepository::class)->hasShares($assistant, AssistantShareRole::AUDIENCE)) {
-                        $fail('Add at least one person to share the assistant with before sharing it exclusively.');
+                    if (AssistantReleaseStage::SHARED === $stage
+                        && !app(AssistantRepository::class)->hasShares($assistant, AssistantShareRole::VIEWER)) {
+                        $fail('Add at least one viewer before sharing the assistant.');
                     }
                 },
             ],

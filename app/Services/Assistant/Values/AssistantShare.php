@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assistant\Values;
 
 /**
- * One entry of an assistant's audience or co-author list. Read model for
+ * One entry of an assistant's viewer or co-creator list. Read model for
  * the share actions' relationship document (see AssistantController::shareDocument).
  */
 final readonly class AssistantShare

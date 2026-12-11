@@ -20,8 +20,8 @@
     >(
         stage === ReleaseMode.PRIVATE
             ? { label: __('assistants.release_stage.private'), icon: SquareLock02Icon, tone: "info" }
-        : stage === ReleaseMode.EXCLUSIVE
-            ? { label: __('assistants.release_stage.exclusive'), icon: UserGroupIcon, tone: "safe" }
+        : stage === ReleaseMode.SHARED
+            ? { label: __('assistants.release_stage.shared'), icon: UserGroupIcon, tone: "safe" }
         : stage === ReleaseMode.ORGANIZATIONAL
             ? { label: __('assistants.release_stage.organizational'), icon: CheckmarkBadge01Icon, tone: "safe" }
         : stage === ReleaseMode.FEDERATED

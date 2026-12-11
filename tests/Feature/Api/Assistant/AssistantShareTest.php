@@ -54,7 +54,7 @@ class AssistantShareTest extends TestCase
     }
 
     /**
-     * Share writes live on the audience and co-author actions alone: POST/PATCH/DELETE on the
+     * Share writes live on the viewers and co-creator actions alone: POST/PATCH/DELETE on the
      * relationship are not routes (only the read-only GETs remain).
      */
     public function testSharedUsersRelationshipWritesHaveNoRoutes(): void
@@ -78,17 +78,17 @@ class AssistantShareTest extends TestCase
         ]);
     }
 
-    // --- visibility: co-authors always, audience only while exclusive ---
+    // --- visibility: co-creators always, viewers only while shared ---
 
-    public function testCoAuthorCanListAndShowPrivateAssistant(): void
+    public function testCoCreatorCanListAndShowPrivateAssistant(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'private']);
 
-        $coAuthor = User::factory()->create();
-        $assistant->sharedUsers()->sync([$coAuthor->id => ['can_edit' => true]]);
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
 
-        $this->actingAsUser($coAuthor);
+        $this->actingAsUser($coCreator);
 
         $this->jsonApiRaw('get', '/api/hawki/v1/assistants')
             ->assertOk()
@@ -103,31 +103,31 @@ class AssistantShareTest extends TestCase
             ->assertJsonCount(1, 'data');
     }
 
-    public function testCoAuthorCanShowDraftAssistant(): void
+    public function testCoCreatorCanShowDraftAssistant(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'draft']);
 
-        $coAuthor = User::factory()->create();
-        $assistant->sharedUsers()->sync([$coAuthor->id => ['can_edit' => true]]);
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
 
-        $this->actingAsUser($coAuthor);
+        $this->actingAsUser($coCreator);
 
         $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
             ->assertOk();
     }
 
     /**
-     * Until the exclusive stage is approved the assistant waits as private,
-     * and its audience must not reach it yet.
+     * Until the shared stage is approved the assistant waits as private,
+     * and its viewers must not reach it yet.
      */
-    public function testAudienceCannotSeePrivateAssistant(): void
+    public function testViewerCannotSeePrivateAssistant(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create([
             'creator_id' => $owner->id,
             'release_stage' => 'private',
-            'requested_release_stage' => 'exclusive',
+            'requested_release_stage' => 'shared',
         ]);
 
         $member = User::factory()->create();
@@ -143,10 +143,10 @@ class AssistantShareTest extends TestCase
             ->assertForbidden();
     }
 
-    public function testAudienceSeesExclusiveAssistant(): void
+    public function testViewerSeesSharedAssistant(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'exclusive']);
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'shared']);
 
         $member = User::factory()->create();
         $assistant->sharedUsers()->sync([$member->id => ['can_edit' => false]]);
@@ -163,10 +163,10 @@ class AssistantShareTest extends TestCase
             ->assertJsonPath('data.0.id', (string) $assistant->id);
     }
 
-    public function testExclusiveAssistantIsHiddenFromEveryoneElse(): void
+    public function testSharedAssistantIsHiddenFromEveryoneElse(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'exclusive']);
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'shared']);
         $assistant->sharedUsers()->sync([User::factory()->create()->id => ['can_edit' => false]]);
 
         $this->actingAsUser(User::factory()->create());
@@ -179,26 +179,26 @@ class AssistantShareTest extends TestCase
             ->assertForbidden();
     }
 
-    public function testRemovingCoAuthorRevokesVisibility(): void
+    public function testRemovingCoCreatorRevokesVisibility(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'private']);
 
-        $coAuthor = User::factory()->create();
-        $assistant->sharedUsers()->sync([$coAuthor->id => ['can_edit' => true]]);
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors", ['data' => []])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", ['data' => []])
             ->assertSuccessful();
 
-        $this->actingAsUser($coAuthor);
+        $this->actingAsUser($coCreator);
 
         $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
             ->assertForbidden();
     }
 
-    // --- actions/audience + actions/co-authors: list + sync ---
+    // --- actions/viewers + actions/co-creators: list + sync ---
 
     public function testCreatorListsEachShareListSeparately(): void
     {
@@ -214,7 +214,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers")
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJson([
@@ -230,7 +230,7 @@ class AssistantShareTest extends TestCase
                 ]],
             ]);
 
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators")
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', (string) $bob->id);
@@ -241,13 +241,13 @@ class AssistantShareTest extends TestCase
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'organizational']);
 
-        $coAuthor = User::factory()->create();
-        $assistant->sharedUsers()->sync([$coAuthor->id => ['can_edit' => true]]);
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
 
-        foreach ([$coAuthor, User::factory()->create()] as $user) {
+        foreach ([$coCreator, User::factory()->create()] as $user) {
             $this->actingAsUser($user);
 
-            foreach (['audience', 'co-authors'] as $action) {
+            foreach (['viewers', 'co-creators'] as $action) {
                 $uri = "/api/hawki/v1/assistants/{$assistant->id}/actions/{$action}";
                 $this->jsonApiRaw('get', $uri)->assertForbidden();
                 $this->jsonApiRaw('post', $uri, [
@@ -263,12 +263,12 @@ class AssistantShareTest extends TestCase
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
         // The FormRequest gate answers before auth middleware: 403, not 401.
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [['type' => 'users', 'id' => '1']],
         ])->assertForbidden();
     }
 
-    public function testSyncAudienceReplacesTheAudienceOnly(): void
+    public function testSyncViewersReplacesTheViewersOnly(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
@@ -283,7 +283,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [['type' => 'users', 'id' => (string) $carol->id]],
         ])
             ->assertOk()
@@ -296,10 +296,10 @@ class AssistantShareTest extends TestCase
     }
 
     /**
-     * A co-author already has every right the audience grants: listing them
-     * in the audience neither demotes them nor duplicates the row.
+     * A co-creator already has every right a viewer has: listing them
+     * among the viewers neither demotes them nor duplicates the row.
      */
-    public function testSyncAudienceSkipsCoAuthors(): void
+    public function testSyncViewersSkipsCoCreators(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
@@ -309,7 +309,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [['type' => 'users', 'id' => (string) $bob->id]],
         ])
             ->assertOk()
@@ -318,7 +318,7 @@ class AssistantShareTest extends TestCase
         $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $bob->id, 'can_edit' => true]);
     }
 
-    public function testSyncCoAuthorsPromotesAudienceMembers(): void
+    public function testSyncCoCreatorsPromotesViewers(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
@@ -328,7 +328,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", [
             'data' => [['type' => 'users', 'id' => (string) $alice->id]],
         ])
             ->assertOk()
@@ -352,7 +352,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors", ['data' => []])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", ['data' => []])
             ->assertOk()
             ->assertJsonCount(0, 'data')
             ->assertJsonCount(0, 'included');
@@ -372,7 +372,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => ['type' => 'users', 'id' => '1'],
         ])->assertStatus(422);
     }
@@ -384,7 +384,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", [
             'data' => [['type' => 'users', 'id' => (string) $owner->id]],
         ])->assertStatus(422);
 
@@ -403,7 +403,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [['type' => 'users', 'id' => (string) $removed->id]],
         ])->assertStatus(422);
     }
@@ -417,7 +417,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [['type' => 'users', 'id' => (string) $app->id]],
         ])->assertStatus(422);
     }
@@ -431,7 +431,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience", [
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
             'data' => [
                 ['type' => 'users', 'id' => (string) $alice->id],
                 ['type' => 'users', 'id' => (string) $alice->id],
@@ -474,7 +474,7 @@ class AssistantShareTest extends TestCase
         try {
             $this->actingAsUser($owner);
 
-            $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/audience")
+            $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers")
                 ->assertOk()
                 ->assertJson([
                     'data' => [['type' => 'users', 'id' => (string) $stranger->id]],
@@ -510,7 +510,7 @@ class AssistantShareTest extends TestCase
 
         // The very same list twice: sync replaces, it never compounds.
         foreach ([1, 2] as $_) {
-            $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-authors", $payload)
+            $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", $payload)
                 ->assertOk()
                 ->assertJsonCount(2, 'data');
         }
@@ -518,21 +518,21 @@ class AssistantShareTest extends TestCase
         self::assertSame(2, $assistant->sharedUsers()->count());
     }
 
-    // --- exclusive release ---
+    // --- shared release ---
 
-    public function testExclusiveReleaseNeedsAnAudience(): void
+    public function testSharedReleaseNeedsViewers(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'private']);
 
         $this->actingAsUser($owner);
 
-        $this->releaseAs($assistant, 'exclusive')->assertStatus(422);
+        $this->releaseAs($assistant, 'shared')->assertStatus(422);
 
         self::assertNull($assistant->refresh()->requested_release_stage);
     }
 
-    public function testExclusiveReleaseWaitsForReviewAsPrivate(): void
+    public function testSharedReleaseWaitsForReviewAsPrivate(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'draft']);
@@ -540,36 +540,36 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->releaseAs($assistant, 'exclusive')->assertOk();
+        $this->releaseAs($assistant, 'shared')->assertOk();
 
         $assistant->refresh();
         self::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        self::assertSame(AssistantReleaseStage::EXCLUSIVE, $assistant->requested_release_stage);
+        self::assertSame(AssistantReleaseStage::SHARED, $assistant->requested_release_stage);
         $this->assertDatabaseHas('assistant_reviews', [
             'assistant_id' => $assistant->id,
             'status' => AssistantReviewStatus::PENDING->value,
         ]);
     }
 
-    public function testApprovalPromotesToExclusive(): void
+    public function testApprovalPromotesToShared(): void
     {
         $assistant = Assistant::factory()->create([
             'release_stage' => 'private',
-            'requested_release_stage' => 'exclusive',
+            'requested_release_stage' => 'shared',
         ]);
 
         app(AssistantService::class)->promoteRequested($assistant);
 
         $assistant->refresh();
-        self::assertSame(AssistantReleaseStage::EXCLUSIVE, $assistant->release_stage);
+        self::assertSame(AssistantReleaseStage::SHARED, $assistant->release_stage);
         self::assertNull($assistant->requested_release_stage);
     }
 
     /**
-     * Exclusive reaches fewer people than the organization: stepping down
+     * Shared reaches fewer people than the organization: stepping down
      * from organizational needs no fresh review.
      */
-    public function testMovingFromOrganizationalToExclusiveIsFree(): void
+    public function testMovingFromOrganizationalToSharedIsFree(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'organizational']);
@@ -577,9 +577,9 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->releaseAs($assistant, 'exclusive')->assertOk();
+        $this->releaseAs($assistant, 'shared')->assertOk();
 
-        self::assertSame(AssistantReleaseStage::EXCLUSIVE, $assistant->refresh()->release_stage);
+        self::assertSame(AssistantReleaseStage::SHARED, $assistant->refresh()->release_stage);
     }
 
     private function releaseAs(Assistant $assistant, string $stage): TestResponse
@@ -662,7 +662,7 @@ class AssistantShareTest extends TestCase
         $this->assertDatabaseMissing('assistant_shared_users', ['user_id' => $alice->id]);
     }
 
-    // --- co-author policy tier ---
+    // --- co-creator policy tier ---
 
     public function testShareeWithEditGrantCanUpdate(): void
     {

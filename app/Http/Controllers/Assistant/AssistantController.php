@@ -190,36 +190,36 @@ class AssistantController extends Controller
     }
 
     /**
-     * The exclusive audience (`actions/audience`), creator-only.
+     * The viewers (`actions/viewers`), creator-only.
      */
-    public function listAudience(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
+    public function listViewers(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
     {
-        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::AUDIENCE));
+        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::VIEWER));
     }
 
     /**
-     * Replaces the exclusive audience with the request's set and answers with
+     * Replaces the viewers with the request's set and answers with
      * the resulting list, so the client needs no follow-up fetch.
      */
-    public function syncAudience(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
+    public function syncViewers(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
     {
-        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::AUDIENCE, $request->userIds()));
+        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::VIEWER, $request->userIds()));
     }
 
     /**
-     * The co-authors (`actions/co-authors`), creator-only.
+     * The co-creators (`actions/co-creators`), creator-only.
      */
-    public function listCoAuthors(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
+    public function listCoCreators(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
     {
-        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::CO_AUTHOR));
+        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::CO_CREATOR));
     }
 
     /**
-     * Replaces the co-authors with the request's set, like {@see syncAudience()}.
+     * Replaces the co-creators with the request's set, like {@see syncViewers()}.
      */
-    public function syncCoAuthors(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
+    public function syncCoCreators(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
     {
-        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::CO_AUTHOR, $request->userIds()));
+        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::CO_CREATOR, $request->userIds()));
     }
 
     /**

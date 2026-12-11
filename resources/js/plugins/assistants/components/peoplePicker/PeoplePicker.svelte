@@ -27,7 +27,7 @@
         people: ReadonlyArray<ShareUserCandidate>;
         /** Users never offered as matches (e.g. the creator). */
         excludeIds?: ReadonlyArray<number>;
-        /** Listed read-only with `lockedLabel` and never offered as matches (e.g. co-authors). */
+        /** Listed read-only with `lockedLabel` and never offered as matches (e.g. co-creators). */
         locked?: ReadonlyArray<ShareUserCandidate>;
         lockedLabel?: string;
         /** Shown in place of the list while nobody is picked. */
