@@ -10,6 +10,7 @@ use App\Services\Ai\Exceptions\AmbiguousModelIdException;
 use App\Services\Ai\Exceptions\ErrorCodeExceptionInterface;
 use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\UsageAnalyzerService;
+use App\Services\Ai\Values\ClientErrorCode;
 use App\Services\Chat\Events\RoomAiWritingEndedEvent;
 use App\Services\Chat\Events\RoomAiWritingStartedEvent;
 use App\Services\Chat\Message\Handlers\GroupMessageHandler;
@@ -226,11 +227,12 @@ class StreamController extends Controller
         $hawki = $this->userRepository->findHawki();
         $avatar_url = $this->avatarStorage->retrieveAvatar($hawki)?->getUrl();
 
-        $formatError = static fn(string $errorMessage, ?string $code = null) => json_encode([
+        // Every error packet carries a code (`ClientErrorCode`); `content` stays for clients that do not know it.
+        $formatError = static fn(string $errorMessage, ClientErrorCode $code = ClientErrorCode::GenerationFailed) => json_encode([
                 'content' => $errorMessage,
+                'code' => $code->value,
                 'type' => 'error',
                 'isDone' => true,
-                ...($code === null ? [] : ['code' => $code]),
             ], JSON_THROW_ON_ERROR) . "\n";
 
         $formatData = function (
@@ -344,17 +346,19 @@ class StreamController extends Controller
                 'exception' => $e,
                 'response' => $e->response->body()
             ]);
-            yield $formatError('There was an error while sending your request to the AI agent. Please try again later.');
+            $code = ClientErrorCode::fromThrowable($e);
+            yield $formatError($code->fallbackMessage(), $code);
             return;
         } catch (ErrorCodeExceptionInterface $e) {
             // The stream has already started, so the exception's 422 cannot be sent; its code travels in the error packet.
             $this->logger->warning('Error-code exception aborted the streamed agent run', ['exception' => $e]);
             $code = $e->errorCode();
-            yield $formatError($code->fallbackMessage(), $code->value);
+            yield $formatError($code->fallbackMessage(), $code);
             return;
         } catch (\Throwable $e) {
             $this->logger->error('Something went wrong in the stream', ['exception' => $e]);
-            yield $formatError('There was an error while sending your request to the AI agent. Please try again later.');
+            $code = ClientErrorCode::fromThrowable($e);
+            yield $formatError($code->fallbackMessage(), $code);
             return;
         }
 

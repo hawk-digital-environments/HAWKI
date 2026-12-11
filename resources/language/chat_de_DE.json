@@ -332,6 +332,11 @@
         "tools": {
             "accessDenied": "Sie haben keinen Zugriff mehr auf ein ausgewähltes Tool. Prüfen Sie Ihre Auswahl und versuchen Sie es erneut.",
             "unavailable": "Ein ausgewähltes Tool ist für dieses Modell derzeit nicht verfügbar. Prüfen Sie Ihre Auswahl."
+        },
+        "errors": {
+            "providerUnreachable": "Der Anbieter des KI-Modells ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut oder wählen Sie ein anderes Modell.",
+            "providerBusy": "Der Anbieter des KI-Modells ist gerade überlastet oder hat das Anfragelimit erreicht. Bitte versuchen Sie es gleich noch einmal.",
+            "generationFailed": "Die Antwort konnte nicht erstellt werden. Bitte versuchen Sie es später erneut."
         }
     }
 }

@@ -19,6 +19,17 @@ import type { ChatSendDescriptor } from '$plugins/core/modules/chat/hooks/chatSe
  *  (see `ChatTransport.messageHistory`); older ones are dropped from the request. */
 export const MESSAGE_HISTORY_CAP = 20;
 
+/** Translation keys for the error codes a run can fail with — raised by the transport's own
+ *  checks, returned by `/req/streamAI` as an HTTP error body, or sent as an `error` packet. */
+const errorCodeKeys: Record<string, string> = {
+    TOOL_ACCESS_DENIED: 'chat.tools.accessDenied',
+    TOOL_UNAVAILABLE: 'chat.tools.unavailable',
+    MODEL_UNAVAILABLE: 'chat.page.modelNotAvailable',
+    PROVIDER_UNREACHABLE: 'chat.errors.providerUnreachable',
+    PROVIDER_BUSY: 'chat.errors.providerBusy',
+    GENERATION_FAILED: 'chat.errors.generationFailed'
+};
+
 interface ChatTransportOptions {
     onConversationCreated?: (slug: string) => void;
     /** Shows the first message while the server is still creating its conversation. */
@@ -584,12 +595,11 @@ export class ChatTransport implements MessageSenderTransportInterface {
             :   compact || this.app.translator.__('chat.page.newChat');
     }
 
-    /** Translates the known error codes (`TOOL_*`, `MODEL_UNAVAILABLE`); anything else keeps its raw message. */
+    /** Translates the known error codes (`errorCodeKeys`); anything else keeps its raw message. */
     private errorMessage(error: unknown): string {
         const code = error instanceof Error ? error.message : null;
-        if (code === 'TOOL_ACCESS_DENIED') return this.app.translator.__('chat.tools.accessDenied');
-        if (code === 'TOOL_UNAVAILABLE') return this.app.translator.__('chat.tools.unavailable');
-        if (code === 'MODEL_UNAVAILABLE') return this.app.translator.__('chat.page.modelNotAvailable');
+        const key = code !== null ? errorCodeKeys[code] : undefined;
+        if (key) return this.app.translator.__(key);
         return error instanceof Error ? error.message : this.app.translator.__('chat.page.sendError');
     }
 }

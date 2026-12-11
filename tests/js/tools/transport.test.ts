@@ -159,6 +159,14 @@ test('a stream error carrying a model code shows the translated model message', 
     assert.deepEqual(f.errors, ['chat.page.modelNotAvailable']);
 });
 
+test('a stream error carrying a stream code shows the translated message', async () => {
+    const f = fixture();
+    f.setPacket({ type: 'error', isDone: true, code: 'PROVIDER_BUSY', content: 'The AI provider is busy. Please try again in a moment.' });
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+    assert.deepEqual(f.errors, ['chat.errors.providerBusy']);
+});
+
 test('a stream error without a code keeps the server text', async () => {
     const f = fixture();
     f.setPacket({ type: 'error', isDone: true, content: 'Server said no.' });

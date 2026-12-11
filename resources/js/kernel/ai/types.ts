@@ -62,7 +62,13 @@ export type AiStreamPacketType = typeof aiStreamPacketTypes[number];
  * `ChatTransport.errorMessage`); any other `code` on a packet is not a server
  * contract and keeps the server's text.
  */
-export const serverErrorCodes: ReadonlySet<string> = new Set(['TOOL_UNAVAILABLE', 'MODEL_UNAVAILABLE']);
+export const serverErrorCodes: ReadonlySet<string> = new Set([
+    'TOOL_UNAVAILABLE',
+    'MODEL_UNAVAILABLE',
+    'PROVIDER_UNREACHABLE',
+    'PROVIDER_BUSY',
+    'GENERATION_FAILED'
+]);
 
 export type AiStreamPacket = AiStreamPacketBase & {
     type: AiStreamPacketType;
