@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Schema;
  * Converts all stored model references to the provider-qualified identifier `<provider_id>/<model_id>`
  * (see {@see \App\Services\Ai\Models\Identifiers\Values\AiModelIdentifier}), so it is the only format inside HAWKI.
  *
- * This runs before the config sync can create the same `model_id` for a second provider, so every plain
- * `model_id` still belongs to exactly one model. Should a `model_id` already exist for several providers,
- * the model that was created first is used, because only that one existed when the reference was stored.
+ * `ai_models.model_id` is unique per provider since 2026_03_02_180835, so the config sync may already have
+ * created the same `model_id` for several providers (e.g. `gemma-4-31b-it` on GWDG and Google). A plain
+ * `model_id` is then mapped to the model that was created first, the same rule the system model sync uses.
  * References to models that no longer exist are left untouched.
  *
  * `system_models` references its model by `ai_model_id`, so its plain `model_id` column is dropped.
