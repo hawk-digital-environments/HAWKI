@@ -85,9 +85,6 @@ class LaravelToolResolver
     ): Tool
     {
         $hawkiTool = $context->model->tools->firstWhere(function (AiTool $tool) use ($capabilityKey) {
-            // TODO: the server-status check assumes MCP tools — function tools
-            // (the builtin WebSearchTool of PR #515) have none and crash here;
-            // its guard must merge with (or before) the first of them.
             return $tool->getEffectiveCapability() === $capabilityKey
                 && ($tool->type !== ToolType::MCP || $tool->server?->status === OnlineStatus::ONLINE)
                 && $tool->active;
