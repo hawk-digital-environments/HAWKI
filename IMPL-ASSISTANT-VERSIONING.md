@@ -18,6 +18,7 @@
 8. **Dependency direction:** `AssistantKnowledge → Assistant`. The Assistant slice never imports RAG or AssistantKnowledge classes.
 9. **Authorization:** Do **not** add `authorizable(): false` to assistant schemas. Policy authorization stays active.
 10. **Tooling:** Always use `bin/env` (`bin/env artisan ...`, `bin/env test php stan`, `bin/env test php unit`, `bin/env test php feature`, `bin/env test php all`, `bin/env npm run test:assistants`). **Never run `php-cs-fixer`.**
+11. **No `DB` facade in services:** Wrap database transactions and `afterCommit` hooks via repository methods (`$repository->transaction(...)` / `$repository->afterCommit(...)`).
 
 ---
 
@@ -88,7 +89,7 @@
 ---
 
 ### Stage 1.4 — Draft Lifecycle & File Copies
-- **Status:** `[ ] Not started`
+- **Status:** `[x] Complete`
 - **Design docs to validate:**
   - `04-03-draft-review-and-block-services.md` (Draft lifecycle)
   - `04-04-release-pipeline.md` (File copies)
