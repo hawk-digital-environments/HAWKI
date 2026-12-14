@@ -8,10 +8,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Assistant\AddFavoriteAssistantRequest;
 use App\Http\Requests\Assistant\AssistantHandlesRequest;
 use App\Http\Requests\Assistant\DeleteAssistantAttachmentRequest;
-use App\Http\Requests\Assistant\ListSharesAssistantRequest;
 use App\Http\Requests\Assistant\RemixAssistantRequest;
 use App\Http\Requests\Assistant\RemoveFavoriteAssistantRequest;
-use App\Http\Requests\Assistant\SyncSharesAssistantRequest;
 use App\Http\Requests\Assistant\UploadAssistantAttachmentRequest;
 use App\JsonApi\V1\Assistants\AssistantQuery;
 use App\JsonApi\V1\Assistants\AssistantRequest;
@@ -25,8 +23,6 @@ use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantReleaseStage;
-use App\Services\Assistant\Values\AssistantShare;
-use App\Services\Assistant\Values\AssistantShareRole;
 use App\Services\Storage\Values\FileReference;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
@@ -187,64 +183,6 @@ class AssistantController extends Controller
         AssistantRepository $repository,
     ): JsonResponse {
         return response()->json(['data' => $repository->findExistingHandles($request->handles())]);
-    }
-
-    /**
-     * The viewers (`actions/viewers`), creator-only.
-     */
-    public function listViewers(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
-    {
-        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::VIEWER));
-    }
-
-    /**
-     * Replaces the viewers with the request's set and answers with
-     * the resulting list, so the client needs no follow-up fetch.
-     */
-    public function syncViewers(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
-    {
-        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::VIEWER, $request->userIds()));
-    }
-
-    /**
-     * The co-creators (`actions/co-creators`), creator-only.
-     */
-    public function listCoCreators(ListSharesAssistantRequest $request, Assistant $assistant): JsonResponse
-    {
-        return $this->shareDocument($this->assistantService->listShares($assistant, AssistantShareRole::CO_CREATOR));
-    }
-
-    /**
-     * Replaces the co-creators with the request's set, like {@see syncViewers()}.
-     */
-    public function syncCoCreators(SyncSharesAssistantRequest $request, Assistant $assistant): JsonResponse
-    {
-        return $this->shareDocument($this->assistantService->syncShares($assistant, AssistantShareRole::CO_CREATOR, $request->userIds()));
-    }
-
-    /**
-     * Renders a share list as a JSON:API relationship document: linkage in
-     * `data`, the user stubs in `included`.
-     *
-     * @param list<AssistantShare> $shares
-     */
-    private function shareDocument(array $shares): JsonResponse
-    {
-        return response()->json([
-            'data' => array_map(static fn (AssistantShare $share): array => [
-                'type' => 'users',
-                'id' => (string) $share->userId,
-            ], $shares),
-            'included' => array_map(static fn (AssistantShare $share): array => [
-                'type' => 'users',
-                'id' => (string) $share->userId,
-                'attributes' => [
-                    'display_name' => $share->displayName,
-                    'username' => $share->username,
-                    'avatar' => $share->avatar,
-                ],
-            ], $shares),
-        ]);
     }
 
     /**

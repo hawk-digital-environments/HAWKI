@@ -15,6 +15,8 @@ import {
     ASSISTANT_SETTING_KEY_MAP
 } from '$plugins/assistants/api/schemas/resources/assistants.schema.js';
 import type { JsonApiResourceBody } from '$plugins/assistants/api/schemas/wireFragments.js';
+import type { AssistantShare, AssistantShareRole } from '$plugins/assistants/api/schemas/resources/assistant-shares.schema.js';
+import type { ShareUserCandidate } from '$plugins/assistants/api/resources/usersClient';
 import { assistantOptionsStore } from '$plugins/assistants/stores/AssistantOptionsStore.svelte.js';
 
 const ASSISTANTS = 'assistants';
@@ -393,89 +395,65 @@ export async function toggleAssistantFavorite(assistant: Assistant, active: bool
 
 // ─── Sharing ────────────────────────────────────────────────────────────────
 
+const ASSISTANT_SHARES = 'assistant-shares';
+
 /**
- * The two people lists of an assistant, each with its own action: the
- * viewers of the shared stage (use only) and the co-creators (edit).
+ * Every share of the assistant, newest first, optionally narrowed to one
+ * role — creator-only (`actionPermissions.viewAssistantShares`).
  */
-export type AssistantShareList = 'viewers' | 'co-creators';
-
-/** One person on a share list. */
-export interface AssistantShareEntry {
-    userId: number;
-    displayName: string;
-    username: string;
-    avatar: string | null;
-}
-
-// The share actions answer a JSON:API relationship document: linkage plus
-// `included` user stubs. Joining them yields flat share entries.
-const SharesResponseSchema = z.object({
-    data: z.array(z.object({type: z.literal('users'), id: z.string()})),
-    included: z.array(
-        z.object({
-            type: z.literal('users'),
-            id: z.string(),
-            attributes: z.object({
-                display_name: z.string(),
-                username: z.string(),
-                avatar: z.string().nullable()
-            })
-        })
-    )
-}).transform((wire): {data: AssistantShareEntry[]} => {
-    const attributesById = new Map(wire.included.map((user) => [user.id, user.attributes]));
-
-    return {
-        data: wire.data.flatMap((identifier) => {
-            const attributes = attributesById.get(identifier.id);
-            if (!attributes) return [];
-
-            return [{
-                userId: Number(identifier.id),
-                displayName: attributes.display_name,
-                username: attributes.username,
-                avatar: attributes.avatar
-            }];
-        })
-    };
-});
-
-/** One share list of the assistant — creator-only (`actionPermissions.listViewers` / `listCoCreators`). */
 export async function listAssistantShares(
-    id: string,
-    list: AssistantShareList,
+    assistantId: string,
+    role?: AssistantShareRole,
     signal?: AbortSignal
-): Promise<AssistantShareEntry[]> {
+): Promise<AssistantShare[]> {
     try {
-        const response = await useApp().restApi.getFromResourceAction(ASSISTANTS, `${id}/actions/${list}`, {
-            schema: SharesResponseSchema,
+        const collection = await useApp().restApi.getResourceCollection(ASSISTANT_SHARES, {
+            query: {
+                filter: { assistant: assistantId, ...(role ? { role } : {}) },
+                include: 'user'
+            },
             signal
         });
-        return response.data;
+        return Array.from(collection as unknown as AssistantShare[]);
     } catch (err) {
-        throw logApiError('listAssistantShares', err, { id, list });
+        throw logApiError('listAssistantShares', err, { assistantId, role });
     }
 }
 
-/**
- * Replaces one share list wholesale and answers with the resulting list.
- * The other list is left alone; co-creators never land among the viewers.
- */
-export async function syncAssistantShares(
-    id: string,
-    list: AssistantShareList,
-    userIds: ReadonlyArray<number>
-): Promise<AssistantShareEntry[]> {
+/** Shares the assistant with one more person; 422 if they already have a share. */
+export async function createAssistantShare(
+    assistantId: string,
+    user: ShareUserCandidate,
+    role: AssistantShareRole
+): Promise<AssistantShare> {
     try {
-        const response = await useApp().restApi.postToResourceAction(
-            ASSISTANTS,
-            `${id}/actions/${list}`,
-            { data: userIds.map((userId) => ({ type: 'users', id: String(userId) })) },
-            { schema: SharesResponseSchema }
-        );
-        return response.data;
+        const share: AssistantShare = await useApp().restApi.createResource(ASSISTANT_SHARES, { role }, {
+            relationships: {
+                assistant: { data: { type: 'assistants', id: assistantId } },
+                user: { data: { type: 'users', id: String(user.userId) } }
+            }
+        });
+        return { ...share, user };
     } catch (err) {
-        throw logApiError('syncAssistantShares', err, { id, list, count: userIds.length });
+        throw logApiError('createAssistantShare', err, { assistantId, userId: user.userId, role });
+    }
+}
+
+/** Moves an existing share to the other list (viewer ↔ co-creator). */
+export async function updateAssistantShareRole(share: AssistantShare, role: AssistantShareRole): Promise<AssistantShare> {
+    try {
+        const updated: AssistantShare = await useApp().restApi.updateResource(ASSISTANT_SHARES, share.id, { role });
+        return { ...updated, user: share.user };
+    } catch (err) {
+        throw logApiError('updateAssistantShareRole', err, { shareId: share.id, role });
+    }
+}
+
+export async function deleteAssistantShare(shareId: string): Promise<void> {
+    try {
+        await useApp().restApi.deleteResource(ASSISTANT_SHARES, shareId);
+    } catch (err) {
+        throw logApiError('deleteAssistantShare', err, { shareId });
     }
 }
 

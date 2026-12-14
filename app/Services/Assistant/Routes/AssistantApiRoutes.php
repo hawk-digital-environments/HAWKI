@@ -12,6 +12,7 @@ use App\Http\Controllers\Assistant\AssistantGuideTurnController;
 use App\Http\Controllers\Assistant\AssistantReviewController;
 use App\Http\Controllers\Assistant\AssistantSettingController;
 use App\Http\Controllers\Assistant\AssistantSettingValueController;
+use App\Http\Controllers\Assistant\AssistantShareController;
 use App\Http\Controllers\Assistant\AssistantTagController;
 use App\Http\Controllers\Assistant\AssistantUserPromptController;
 use App\Http\Controllers\ClientSchemaController;
@@ -67,7 +68,7 @@ final class AssistantApiRoutes
                 $relationships->hasOne('assistant_review')->readOnly();
                 $relationships->hasMany('assistant_tags');
                 $relationships->hasMany('assistant_feedback')->readOnly();
-                $relationships->hasMany('shared_users')->readOnly();
+                $relationships->hasMany('assistant_shares')->readOnly();
                 $relationships->hasMany('assistant_attachments')->readOnly();
             })
             ->actions(static function (ActionRegistrar $actions): void {
@@ -80,10 +81,6 @@ final class AssistantApiRoutes
                 $actions->withId()->post('actions/rollback', 'rollback');
                 $actions->withId()->post('actions/favorite', 'addFavorite');
                 $actions->withId()->delete('actions/favorite', 'removeFavorite');
-                $actions->withId()->get('actions/viewers', 'listViewers');
-                $actions->withId()->post('actions/viewers', 'syncViewers');
-                $actions->withId()->get('actions/co-creators', 'listCoCreators');
-                $actions->withId()->post('actions/co-creators', 'syncCoCreators');
                 $actions->withId()->post('actions/attachment', 'uploadAttachment');
                 $actions->withId()->delete('actions/attachment', 'deleteAttachment');
             });
@@ -119,6 +116,10 @@ final class AssistantApiRoutes
             ->relationships(static function (Relationships $relationships): void {
                 $relationships->hasMany('values')->readOnly();
             });
+
+        // The viewer and co-creator lists, one resource per person; creator-only.
+        $server->resource('assistant-shares', AssistantShareController::class)
+            ->only('index', 'store', 'update', 'destroy');
 
         $server->resource('assistant-setting-values', AssistantSettingValueController::class)
             ->only('index', 'show', 'store', 'update', 'destroy')

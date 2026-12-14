@@ -15,8 +15,6 @@ use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
-use App\Services\Assistant\Values\AssistantShare;
-use App\Services\Assistant\Values\AssistantShareRole;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\FileReference;
 use App\Services\Storage\Values\StoredFileCategory;
@@ -77,23 +75,6 @@ readonly class AssistantService
     public function setFavorite(Assistant $assistant, User $user, bool $isFavorite): void
     {
         $this->repository->setFavorite($assistant, $user, $isFavorite);
-    }
-
-    /**
-     * @return list<AssistantShare>
-     */
-    public function listShares(Assistant $assistant, AssistantShareRole $role): array
-    {
-        return $this->repository->listShares($assistant, $role);
-    }
-
-    /**
-     * @param list<int> $userIds
-     * @return list<AssistantShare>
-     */
-    public function syncShares(Assistant $assistant, AssistantShareRole $role, array $userIds): array
-    {
-        return $this->repository->syncShares($assistant, $role, $userIds);
     }
 
     public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null): Assistant

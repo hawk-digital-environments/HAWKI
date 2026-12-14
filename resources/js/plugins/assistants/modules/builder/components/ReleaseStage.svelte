@@ -16,7 +16,7 @@
     const builder = useBuilderContext();
 
     let currentValue = $derived(builder.draft.releaseStage);
-    const canManageViewers = $derived(builder.draft.actionPermissions?.listViewers === true);
+    const canManageViewers = $derived(builder.draft.actionPermissions?.viewAssistantShares === true);
 
     function update(value: string) {
         builder.set('releaseStage', value as ReleaseMode);
@@ -56,11 +56,11 @@
 
     {#if currentValue === ReleaseMode.SHARED && canManageViewers}
         <SharePanel
-            list="viewers"
+            role="viewer"
             title={__('assistants.share.viewers_title')}
             hint={__('assistants.share.viewers_hint')}
             emptyText={__('assistants.share.viewers_empty')}
-            lockedList="co-creators"
+            lockedRole="co_creator"
             lockedLabel={__('assistants.share.co_creator_badge')}
         />
     {/if}

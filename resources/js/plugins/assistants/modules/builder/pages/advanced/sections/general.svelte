@@ -76,9 +76,9 @@
                 label={__('assistants.builder.general.input_tags')}
                 hint={__('assistants.builder.general.input_tags_hint')}/>
 
-        {#if builder.draft.actionPermissions?.listCoCreators === true}
+        {#if builder.draft.actionPermissions?.viewAssistantShares === true}
             <SharePanel
-                    list="co-creators"
+                    role="co_creator"
                     toggleLabel={__('assistants.share.co_creators_toggle')}
                     toggleDescription={__('assistants.share.co_creators_description')}
                     title={__('assistants.share.co_creators_title')}

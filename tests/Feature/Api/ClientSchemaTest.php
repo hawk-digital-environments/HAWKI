@@ -403,7 +403,7 @@ class ClientSchemaTest extends TestCase
         $expected = [
             'assistant_category', 'assistant_avatar', 'assistant_setting_values', 'assistant_user_prompts', 'ai_tools',
             'assistant_tags', 'creator', 'remix_creator', 'remixed_assistant',
-            'assistant_versions', 'organization', 'assistant_review', 'assistant_feedback', 'shared_users', 'assistant_attachments',
+            'assistant_versions', 'organization', 'assistant_review', 'assistant_feedback', 'assistant_shares', 'assistant_attachments',
         ];
 
         foreach ($expected as $rel) {

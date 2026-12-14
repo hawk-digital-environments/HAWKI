@@ -33,8 +33,8 @@ class AssistantActionLinksTest extends TestCase
                 'data' => [
                     'links' => [
                         // Distinct per-relation links must coexist (no collision).
-                        'viewSharedUsers' => [
-                            'href' => "{$base}/relationships/shared-users",
+                        'viewAssistantShares' => [
+                            'href' => "{$base}/relationships/assistant-shares",
                             'meta' => ['message' => 'ALLOWED'],
                         ],
                         'detachAssistantTags' => [
@@ -83,8 +83,8 @@ class AssistantActionLinksTest extends TestCase
             ->assertJson([
                 'data' => [
                     'links' => [
-                        'viewSharedUsers' => [
-                            'href' => "{$base}/relationships/shared-users",
+                        'viewAssistantShares' => [
+                            'href' => "{$base}/relationships/assistant-shares",
                             'meta' => ['message' => 'DENIED'],
                         ],
                         'attachAiTools' => [

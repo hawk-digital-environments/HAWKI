@@ -8,24 +8,15 @@ use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantSharedUser;
 use App\Models\Organization;
 use App\Models\User;
-use App\Services\Assistant\Exceptions\UnshareableUserException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
-use App\Services\Assistant\Values\AssistantShare;
 use App\Services\Assistant\Values\AssistantShareRole;
-use App\Services\Storage\Values\StoredFileIdentifier;
 use App\Services\System\Database\Eloquent\Repositories\AbstractRepository;
 use App\Services\System\Database\Eloquent\Repositories\Attributes\UseModel;
-use App\Services\Users\Repositories\UserRepository;
 use Illuminate\Database\Eloquent\Builder;
 
 #[UseModel(Assistant::class)]
 class AssistantRepository extends AbstractRepository
 {
-    public function __construct(
-        private readonly UserRepository $users,
-    ) {
-    }
-
     public function filterByCategoryText(Builder $query, string $text): Builder
     {
         return $query->whereHas('assistantCategory', static function ($q) use ($text): void {
@@ -193,93 +184,6 @@ class AssistantRepository extends AbstractRepository
             ->where('user_id', $user->id)
             ->where('can_edit', true)
             ->exists();
-    }
-
-    /**
-     * One of the assistant's share lists, newest share first.
-     *
-     * Deliberately without the User model's global scopes: the `access`
-     * scope would hide freshly shared strangers from the very list that
-     * shared them.
-     *
-     * @return list<AssistantShare>
-     */
-    public function listShares(Assistant $assistant, AssistantShareRole $role): array
-    {
-        return $assistant->sharedUsers()
-            ->withoutGlobalScopes()
-            ->wherePivot('can_edit', $role->canEdit())
-            ->orderByPivot('created_at', 'desc')
-            ->orderByPivot('user_id')
-            ->get()
-            ->map(static fn (User $user) => new AssistantShare(
-                userId: $user->id,
-                displayName: $user->name ?: $user->username,
-                username: $user->username,
-                avatar: StoredFileIdentifier::tryFromUserAvatar($user)?->__toString(),
-            ))
-            ->all();
-    }
-
-    /**
-     * Replaces one share list with the given users and leaves the other list
-     * alone. A co-creator already has every right a viewer has, so
-     * co-creators in a viewer payload are skipped; a co-creator payload
-     * promotes viewers instead. Returns the resulting list.
-     *
-     * @param list<int> $userIds
-     * @return list<AssistantShare>
-     * @throws UnshareableUserException when a target cannot be shared with
-     */
-    public function syncShares(Assistant $assistant, AssistantShareRole $role, array $userIds): array
-    {
-        $this->assertShareableTargets($assistant, $userIds);
-
-        $pivots = AssistantSharedUser::query()->where('assistant_id', $assistant->id);
-
-        (clone $pivots)
-            ->where('can_edit', $role->canEdit())
-            ->whereNotIn('user_id', $userIds)
-            ->delete();
-
-        $coCreatorIds = (clone $pivots)->where('can_edit', true)->pluck('user_id')->all();
-
-        foreach ($userIds as $userId) {
-            if (!$role->canEdit() && \in_array($userId, $coCreatorIds, true)) {
-                continue;
-            }
-
-            AssistantSharedUser::query()->updateOrCreate(
-                ['assistant_id' => $assistant->id, 'user_id' => $userId],
-                ['can_edit' => $role->canEdit()],
-            );
-        }
-
-        return $this->listShares($assistant, $role);
-    }
-
-    /**
-     * Every target must be a real human user (not removed, not a system/app
-     * account) and not the creator, who already owns the assistant.
-     *
-     * @param list<int> $userIds
-     */
-    private function assertShareableTargets(Assistant $assistant, array $userIds): void
-    {
-        if ([] === $userIds) {
-            return;
-        }
-
-        $validIds = $this->users->findShareableIds($userIds);
-
-        $invalid = array_values(array_diff($userIds, $validIds));
-        if (\in_array($assistant->creator_id, $userIds, true)) {
-            $invalid[] = $assistant->creator_id;
-        }
-
-        if ([] !== $invalid) {
-            throw UnshareableUserException::forIds($invalid);
-        }
     }
 
     public function clone(Assistant $source, int $creatorId, ?int $organizationId = null): Assistant

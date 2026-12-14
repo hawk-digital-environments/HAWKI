@@ -742,7 +742,7 @@ class ClientSchemaGenerator
 
     /**
      * Return the relationship URI names (kebab-case) that expose a GET related
-     * route for the given resource type, e.g. GET /assistants/{id}/shared-users.
+     * route for the given resource type, e.g. GET /assistants/{id}/assistant-shares.
      *
      * Built by scanning registered routes, mirroring {@see discoverNestedWrites()}.
      * Write-only relationships (no related route) are absent from the result, so

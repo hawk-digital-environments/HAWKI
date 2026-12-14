@@ -63,7 +63,7 @@ class AssistantIncludeTest extends TestCase
             'organization' => ['organization', 'organizations'],
             'review' => ['assistant_review', 'assistant-reviews'],
             'feedback' => ['assistant_feedback', 'assistant-feedback'],
-            'shared_users' => ['shared_users', 'users'],
+            'assistant_shares' => ['assistant_shares', 'assistant-shares'],
             'attachments' => ['assistant_attachments', 'assistant-attachments'],
         ];
     }

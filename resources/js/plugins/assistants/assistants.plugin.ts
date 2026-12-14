@@ -31,6 +31,7 @@ import AssistantFeedbackSchema from '$plugins/assistants/api/schemas/resources/a
 import AssistantCategoriesSchema from '$plugins/assistants/api/schemas/resources/assistant-categories.schema';
 import AssistantTagsSchema from '$plugins/assistants/api/schemas/resources/assistant-tags.schema';
 import AssistantSettingsSchema from '$plugins/assistants/api/schemas/resources/assistant-settings.schema';
+import AssistantSharesSchema from '$plugins/assistants/api/schemas/resources/assistant-shares.schema';
 import { isBuilderStepLocked, isPublishStepUnavailable } from '$plugins/assistants/modules/builder/contexts/builderProgress.svelte.js';
 import { BuilderModule } from '$plugins/assistants/modules/builder/BuilderModule';
 import { AssistantAdminModule } from '$plugins/assistants/admin/AssistantAdminModule';
@@ -218,6 +219,7 @@ export default class AssistantsPlugin implements HawkiPlugin {
         registrar.add('assistant-categories', AssistantCategoriesSchema);
         registrar.add('assistant-tags', AssistantTagsSchema);
         registrar.add('assistant-settings', AssistantSettingsSchema);
+        registrar.add('assistant-shares', AssistantSharesSchema);
         registrar.add('assistant-reviews', AssistantReviewWireSchema);
     }
     public modules({ add }: ModuleRegistrar): void | Promise<void> {

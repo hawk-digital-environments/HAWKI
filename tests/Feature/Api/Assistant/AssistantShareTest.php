@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantSharedUser;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\AssistantService;
@@ -23,59 +24,63 @@ class AssistantShareTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function testOwnerCanListSharedUsers(): void
+    // --- the assistant's assistant_shares relationship (read-only) ---
+
+    public function testOwnerCanReadSharesViaAssistantRelationship(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
         $alice = User::factory()->create();
-        $assistant->sharedUsers()->sync([$alice->id]);
+        $bob = User::factory()->create();
+        $assistant->sharedUsers()->sync([
+            $alice->id => ['can_edit' => false],
+            $bob->id => ['can_edit' => true],
+        ]);
 
         $this->actingAsUser($owner);
 
-        $response = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/relationships/shared-users")
-            ->assertSuccessful();
-
-        $ids = collect($response->json('data'))->pluck('id');
-        self::assertContains((string) $alice->id, $ids);
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/assistant-shares?filter[role]=viewer&include=user")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.type', 'assistant-shares')
+            ->assertJsonPath('data.0.attributes.role', 'viewer')
+            ->assertJsonPath('data.0.relationships.user.data.id', (string) $alice->id);
     }
 
-    public function testNonOwnerCannotListSharedUsers(): void
+    public function testNonOwnerCannotReadSharesViaAssistantRelationship(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $assistant->sharedUsers()->sync([User::factory()->create()->id]);
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'organizational']);
 
-        $other = User::factory()->create();
-        $this->actingAsUser($other);
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
 
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/relationships/shared-users")
-            ->assertForbidden();
+        foreach ([$coCreator, User::factory()->create()] as $user) {
+            $this->actingAsUser($user);
+
+            $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/assistant-shares")
+                ->assertForbidden();
+        }
     }
 
     /**
-     * Share writes live on the viewers and co-creator actions alone: POST/PATCH/DELETE on the
-     * relationship are not routes (only the read-only GETs remain).
+     * Shares are written through the assistant-shares resource alone: the
+     * assistant's relationship offers no write routes.
      */
-    public function testSharedUsersRelationshipWritesHaveNoRoutes(): void
+    public function testAssistantSharesRelationshipWritesHaveNoRoutes(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $target = User::factory()->create();
 
         $this->actingAsUser($owner);
 
-        $uri = "/api/hawki/v1/assistants/{$assistant->id}/relationships/shared-users";
-        $payload = ['data' => [['type' => 'users', 'id' => (string) $target->id]]];
+        $uri = "/api/hawki/v1/assistants/{$assistant->id}/relationships/assistant-shares";
+        $payload = ['data' => [['type' => 'assistant-shares', 'id' => '1']]];
 
         $this->jsonApiRaw('post', $uri, $payload)->assertStatus(405);
         $this->jsonApiRaw('patch', $uri, $payload)->assertStatus(405);
         $this->jsonApiRaw('delete', $uri, $payload)->assertStatus(405);
-
-        $this->assertDatabaseMissing('assistant_shared_users', [
-            'assistant_id' => $assistant->id,
-            'user_id' => $target->id,
-        ]);
     }
 
     // --- visibility: co-creators always, viewers only while shared ---
@@ -179,28 +184,9 @@ class AssistantShareTest extends TestCase
             ->assertForbidden();
     }
 
-    public function testRemovingCoCreatorRevokesVisibility(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'private']);
+    // --- assistant-shares resource: index + store + update + destroy ---
 
-        $coCreator = User::factory()->create();
-        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", ['data' => []])
-            ->assertSuccessful();
-
-        $this->actingAsUser($coCreator);
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
-            ->assertForbidden();
-    }
-
-    // --- actions/viewers + actions/co-creators: list + sync ---
-
-    public function testCreatorListsEachShareListSeparately(): void
+    public function testCreatorListsSharesFilteredByRole(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
@@ -214,234 +200,208 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-shares?filter[assistant]={$assistant->id}&filter[role]=viewer&include=user")
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJson([
-                'data' => [['type' => 'users', 'id' => (string) $alice->id]],
-                'included' => [[
-                    'type' => 'users',
-                    'id' => (string) $alice->id,
-                    'attributes' => [
-                        'display_name' => 'Alice',
-                        'username' => $alice->username,
-                        'avatar' => null,
-                    ],
-                ]],
-            ]);
+            ->assertJsonPath('data.0.attributes.role', 'viewer')
+            ->assertJsonPath('data.0.relationships.user.data.id', (string) $alice->id)
+            ->assertJsonPath('included.0.attributes.display_name', 'Alice')
+            ->assertJsonPath('included.0.attributes.username', $alice->username);
 
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-shares?filter[assistant]={$assistant->id}&filter[role]=co_creator&include=user")
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', (string) $bob->id);
+            ->assertJsonPath('data.0.attributes.role', 'co_creator')
+            ->assertJsonPath('data.0.relationships.user.data.id', (string) $bob->id);
     }
 
-    public function testOnlyTheCreatorManagesShareLists(): void
+    public function testIndexListsOnlySharesOfOwnAssistants(): void
+    {
+        $owner = User::factory()->create();
+        $mine = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $theirs = Assistant::factory()->create(['creator_id' => User::factory()->create()->id]);
+
+        $mine->sharedUsers()->sync([User::factory()->create()->id]);
+        // Being a co-creator of someone else's assistant does not reveal its list.
+        $theirs->sharedUsers()->sync([$owner->id => ['can_edit' => true], User::factory()->create()->id]);
+
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-shares')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
+    public function testCreatorAddsAViewer(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $alice = User::factory()->create();
+
+        $this->actingAsUser($owner);
+
+        $this->createShare($assistant, $alice, 'viewer')
+            ->assertCreated()
+            ->assertJsonPath('data.attributes.role', 'viewer');
+
+        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $alice->id, 'can_edit' => false]);
+    }
+
+    /**
+     * (assistant, user) is unique: a second share for the same person is a
+     * 422, whichever role it asks for; changing the role is a PATCH.
+     */
+    public function testCreateRejectsAnAlreadySharedUser(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $alice = User::factory()->create();
+        $assistant->sharedUsers()->sync([$alice->id => ['can_edit' => false]]);
+
+        $this->actingAsUser($owner);
+
+        $this->createShare($assistant, $alice, 'viewer')->assertStatus(422);
+        $this->createShare($assistant, $alice, 'co_creator')->assertStatus(422);
+
+        self::assertSame(1, $assistant->sharedUsers()->count());
+    }
+
+    public function testUpdateChangesTheRole(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $alice = User::factory()->create();
+        $assistant->sharedUsers()->sync([$alice->id => ['can_edit' => false]]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $assistant->id)->sole();
+
+        $this->actingAsUser($owner);
+
+        $this->updateShare($share, ['role' => 'co_creator'])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.role', 'co_creator');
+        self::assertTrue($share->refresh()->can_edit);
+
+        $this->updateShare($share, ['role' => 'viewer'])->assertOk();
+        self::assertFalse($share->refresh()->can_edit);
+    }
+
+    public function testUpdateKeepsAssistantAndUser(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $other = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $alice = User::factory()->create();
+        $assistant->sharedUsers()->sync([$alice->id]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $assistant->id)->sole();
+
+        $this->actingAsUser($owner);
+
+        $this->updateShare($share, ['role' => 'viewer'], [
+            'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $other->id]],
+            'user' => ['data' => ['type' => 'users', 'id' => (string) $owner->id]],
+        ]);
+
+        $share->refresh();
+        self::assertSame($assistant->id, $share->assistant_id);
+        self::assertSame($alice->id, $share->user_id);
+    }
+
+    public function testUpdateRejectsAnUnknownRole(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant->sharedUsers()->sync([User::factory()->create()->id]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $assistant->id)->sole();
+
+        $this->actingAsUser($owner);
+
+        $this->updateShare($share, ['role' => 'owner'])->assertStatus(422);
+    }
+
+    public function testDeleteRemovesTheShareAndRevokesVisibility(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'private']);
+
+        $coCreator = User::factory()->create();
+        $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $assistant->id)->sole();
+
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('delete', "/api/hawki/v1/assistant-shares/{$share->id}")->assertNoContent();
+        $this->assertDatabaseMissing('assistant_shared_users', ['id' => $share->id]);
+
+        $this->actingAsUser($coCreator);
+
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
+            ->assertForbidden();
+    }
+
+    /**
+     * Co-creators edit the assistant but never re-distribute it; strangers
+     * cannot touch its list either.
+     */
+    public function testOnlyTheCreatorManagesShares(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'release_stage' => 'organizational']);
 
         $coCreator = User::factory()->create();
         $assistant->sharedUsers()->sync([$coCreator->id => ['can_edit' => true]]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $assistant->id)->sole();
 
         foreach ([$coCreator, User::factory()->create()] as $user) {
             $this->actingAsUser($user);
 
-            foreach (['viewers', 'co-creators'] as $action) {
-                $uri = "/api/hawki/v1/assistants/{$assistant->id}/actions/{$action}";
-                $this->jsonApiRaw('get', $uri)->assertForbidden();
-                $this->jsonApiRaw('post', $uri, [
-                    'data' => [['type' => 'users', 'id' => (string) User::factory()->create()->id]],
-                ])->assertForbidden();
-            }
+            $this->createShare($assistant, User::factory()->create(), 'viewer')->assertForbidden();
+            $this->updateShare($share, ['role' => 'viewer'])->assertForbidden();
+            $this->jsonApiRaw('delete', "/api/hawki/v1/assistant-shares/{$share->id}")->assertForbidden();
         }
+
+        self::assertTrue($share->refresh()->can_edit);
     }
 
-    public function testGuestCannotSyncShares(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        // The FormRequest gate answers before auth middleware: 403, not 401.
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [['type' => 'users', 'id' => '1']],
-        ])->assertForbidden();
-    }
-
-    public function testSyncViewersReplacesTheViewersOnly(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        $alice = User::factory()->create();
-        $bob = User::factory()->create();
-        $carol = User::factory()->create();
-        $assistant->sharedUsers()->sync([
-            $alice->id => ['can_edit' => false],
-            $bob->id => ['can_edit' => true],
-        ]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [['type' => 'users', 'id' => (string) $carol->id]],
-        ])
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', (string) $carol->id);
-
-        $this->assertDatabaseMissing('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $alice->id]);
-        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $carol->id, 'can_edit' => false]);
-        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $bob->id, 'can_edit' => true]);
-    }
-
-    /**
-     * A co-creator already has every right a viewer has: listing them
-     * among the viewers neither demotes them nor duplicates the row.
-     */
-    public function testSyncViewersSkipsCoCreators(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        $bob = User::factory()->create();
-        $assistant->sharedUsers()->sync([$bob->id => ['can_edit' => true]]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [['type' => 'users', 'id' => (string) $bob->id]],
-        ])
-            ->assertOk()
-            ->assertJsonCount(0, 'data');
-
-        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $bob->id, 'can_edit' => true]);
-    }
-
-    public function testSyncCoCreatorsPromotesViewers(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        $alice = User::factory()->create();
-        $assistant->sharedUsers()->sync([$alice->id => ['can_edit' => false]]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", [
-            'data' => [['type' => 'users', 'id' => (string) $alice->id]],
-        ])
-            ->assertOk()
-            ->assertJsonCount(1, 'data');
-
-        self::assertSame(1, $assistant->sharedUsers()->count());
-        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $alice->id, 'can_edit' => true]);
-    }
-
-    public function testSyncWithEmptyListDetachesOnlyThatList(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        $alice = User::factory()->create();
-        $bob = User::factory()->create();
-        $assistant->sharedUsers()->sync([
-            $alice->id => ['can_edit' => false],
-            $bob->id => ['can_edit' => true],
-        ]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", ['data' => []])
-            ->assertOk()
-            ->assertJsonCount(0, 'data')
-            ->assertJsonCount(0, 'included');
-
-        $this->assertDatabaseMissing('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $bob->id]);
-        $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $alice->id]);
-    }
-
-    /**
-     * The relationship document expects data as an array of identifiers; a
-     * single object is a validation error.
-     */
-    public function testSyncRequiresDataArray(): void
+    public function testCreateRejectsCreatorAsTarget(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => ['type' => 'users', 'id' => '1'],
-        ])->assertStatus(422);
+        $this->createShare($assistant, $owner, 'co_creator')->assertStatus(422);
+
+        $this->assertDatabaseMissing('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $owner->id]);
     }
 
-    public function testSyncRejectsCreatorAsTarget(): void
+    public function testCreateRejectsRemovedUserAsTarget(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", [
-            'data' => [['type' => 'users', 'id' => (string) $owner->id]],
-        ])->assertStatus(422);
-
-        $this->assertDatabaseMissing('assistant_shared_users', [
-            'assistant_id' => $assistant->id,
-            'user_id' => $owner->id,
-        ]);
+        $this->createShare($assistant, User::factory()->create(['isRemoved' => true]), 'viewer')->assertStatus(422);
     }
 
-    public function testSyncRejectsRemovedUserAsTarget(): void
+    public function testCreateRejectsAppAccountAsTarget(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
-        $removed = User::factory()->create(['isRemoved' => true]);
-
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [['type' => 'users', 'id' => (string) $removed->id]],
-        ])->assertStatus(422);
+        $this->createShare($assistant, User::factory()->create(['employeetype' => 'app']), 'viewer')->assertStatus(422);
     }
 
-    public function testSyncRejectsAppAccountAsTarget(): void
+    public function testCreateRejectsAnUnknownRole(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
 
-        $app = User::factory()->create(['employeetype' => 'app']);
-
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [['type' => 'users', 'id' => (string) $app->id]],
-        ])->assertStatus(422);
-    }
-
-    public function testSyncRejectsDuplicateUserIds(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-
-        $alice = User::factory()->create();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers", [
-            'data' => [
-                ['type' => 'users', 'id' => (string) $alice->id],
-                ['type' => 'users', 'id' => (string) $alice->id],
-            ],
-        ])->assertStatus(422);
-
-        $this->assertDatabaseMissing('assistant_shared_users', [
-            'assistant_id' => $assistant->id,
-            'user_id' => $alice->id,
-        ]);
+        $this->createShare($assistant, User::factory()->create(), 'owner')->assertStatus(422);
     }
 
     /**
@@ -449,9 +409,9 @@ class AssistantShareTest extends TestCase
      * KnownUsersAccessScope cannot be armed in the test harness (it needs the
      * booted system-context middleware), so this simulates its effect — a
      * global scope hiding everyone but self and the HAWKI user — and expects
-     * the sharee to be listed anyway.
+     * the sharee to be included anyway.
      */
-    public function testListSharesIgnoresUserAccessScopes(): void
+    public function testIncludedUserIgnoresUserAccessScopes(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
@@ -474,48 +434,44 @@ class AssistantShareTest extends TestCase
         try {
             $this->actingAsUser($owner);
 
-            $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/actions/viewers")
+            $this->jsonApiRaw('get', "/api/hawki/v1/assistant-shares?filter[assistant]={$assistant->id}&include=user")
                 ->assertOk()
-                ->assertJson([
-                    'data' => [['type' => 'users', 'id' => (string) $stranger->id]],
-                    'included' => [[
-                        'type' => 'users',
-                        'id' => (string) $stranger->id,
-                        'attributes' => [
-                            'display_name' => 'Stranger',
-                            'username' => $stranger->username,
-                            'avatar' => null,
-                        ],
-                    ]],
-                ]);
+                ->assertJsonPath('data.0.relationships.user.data.id', (string) $stranger->id)
+                ->assertJsonPath('included.0.id', (string) $stranger->id)
+                ->assertJsonPath('included.0.attributes.display_name', 'Stranger');
         } finally {
             $state['armed'] = false;
         }
     }
 
-    public function testSyncIsIdempotent(): void
+    private function createShare(Assistant $assistant, User $user, string $role): TestResponse
     {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        return $this->jsonApiRaw('post', '/api/hawki/v1/assistant-shares', [
+            'data' => [
+                'type' => 'assistant-shares',
+                'attributes' => ['role' => $role],
+                'relationships' => [
+                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'user' => ['data' => ['type' => 'users', 'id' => (string) $user->id]],
+                ],
+            ],
+        ]);
+    }
 
-        $alice = User::factory()->create();
-        $bob = User::factory()->create();
-
-        $this->actingAsUser($owner);
-
-        $payload = ['data' => [
-            ['type' => 'users', 'id' => (string) $alice->id],
-            ['type' => 'users', 'id' => (string) $bob->id],
-        ]];
-
-        // The very same list twice: sync replaces, it never compounds.
-        foreach ([1, 2] as $_) {
-            $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/co-creators", $payload)
-                ->assertOk()
-                ->assertJsonCount(2, 'data');
-        }
-
-        self::assertSame(2, $assistant->sharedUsers()->count());
+    /**
+     * @param array<string, mixed> $attributes
+     * @param array<string, mixed> $relationships
+     */
+    private function updateShare(AssistantSharedUser $share, array $attributes, array $relationships = []): TestResponse
+    {
+        return $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-shares/{$share->id}", [
+            'data' => array_filter([
+                'type' => 'assistant-shares',
+                'id' => (string) $share->id,
+                'attributes' => $attributes,
+                'relationships' => $relationships,
+            ]),
+        ]);
     }
 
     // --- shared release ---
@@ -593,11 +549,11 @@ class AssistantShareTest extends TestCase
         ]);
     }
 
-    // --- write-path regressions: shares are action-writable only ---
+    // --- write-path regressions: shares are written via assistant-shares only ---
 
     /**
-     * The resource update hydrates no shares: an editor may rename, but a
-     * `shared_users` relationship in the payload must not rewrite the list.
+     * The resource update hydrates no shares: an editor may rename, but an
+     * `assistant_shares` relationship in the payload must not rewrite the list.
      */
     public function testEditorCannotRewriteSharesViaResourceUpdate(): void
     {
@@ -619,7 +575,7 @@ class AssistantShareTest extends TestCase
                 'id' => (string) $assistant->id,
                 'attributes' => ['name' => 'Renamed by sharee'],
                 'relationships' => [
-                    'shared_users' => ['data' => []],
+                    'assistant_shares' => ['data' => []],
                 ],
             ],
         ])->assertSuccessful();
@@ -632,11 +588,11 @@ class AssistantShareTest extends TestCase
     }
 
     /**
-     * The resource create hydrates no shares: a `shared_users` relationship
-     * in the payload is either rejected at the document layer (404, when the
-     * identifier does not resolve) or ignored (201) — never a pivot row.
+     * The resource create hydrates no shares: an `assistant_shares`
+     * relationship in the payload is either rejected at the document layer
+     * or ignored — it never moves another assistant's share.
      */
-    public function testCreateRejectsSharedUsersRelationship(): void
+    public function testCreateRejectsAssistantSharesRelationship(): void
     {
         Event::fake(AssistantCreatedEvent::class);
 
@@ -644,7 +600,9 @@ class AssistantShareTest extends TestCase
         $org = Organization::create(['name' => 'Test Org']);
         $org->users()->attach($owner);
 
-        $alice = User::factory()->create();
+        $other = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $other->sharedUsers()->sync([User::factory()->create()->id]);
+        $share = AssistantSharedUser::query()->where('assistant_id', $other->id)->sole();
 
         $this->actingAsUser($owner);
 
@@ -652,14 +610,14 @@ class AssistantShareTest extends TestCase
             'data' => [
                 'type' => 'assistants',
                 'relationships' => [
-                    'shared_users' => ['data' => [['type' => 'users', 'id' => (string) $alice->id]]],
+                    'assistant_shares' => ['data' => [['type' => 'assistant-shares', 'id' => (string) $share->id]]],
                 ],
             ],
         ]);
 
-        self::assertContains($response->status(), [201, 404]);
+        self::assertContains($response->status(), [201, 400, 404, 422]);
 
-        $this->assertDatabaseMissing('assistant_shared_users', ['user_id' => $alice->id]);
+        self::assertSame($other->id, $share->refresh()->assistant_id);
     }
 
     // --- co-creator policy tier ---

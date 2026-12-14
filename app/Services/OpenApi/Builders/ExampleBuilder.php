@@ -126,6 +126,7 @@ class ExampleBuilder
         'assistant-categories' => ['text' => 'programming'],
         'assistant-settings' => ['key' => 'formality', 'label' => 'Formality', 'ui_type' => 'select'],
         'assistant-setting-values' => ['value' => 'neutral'],
+        'assistant-shares' => ['role' => 'viewer'],
         'assistant-tags' => ['text' => 'php'],
         'assistant-user-prompts' => ['text' => 'First prompt'],
         'assistant-feedback' => ['text' => 'Great assistant!'],

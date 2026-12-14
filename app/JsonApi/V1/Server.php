@@ -19,6 +19,7 @@ use App\JsonApi\V1\AssistantAttachments\AssistantAttachmentSchema;
 use App\JsonApi\V1\Assistants\AssistantSchema;
 use App\JsonApi\V1\AssistantSettings\AssistantSettingSchema;
 use App\JsonApi\V1\AssistantSettingValues\AssistantSettingValueSchema;
+use App\JsonApi\V1\AssistantShares\AssistantShareSchema;
 use App\JsonApi\V1\AssistantCategories\AssistantCategorySchema;
 use App\JsonApi\V1\AssistantFeedback\AssistantFeedbackSchema;
 use App\JsonApi\V1\AssistantReviews\AssistantReviewSchema;
@@ -79,6 +80,7 @@ class Server extends BaseServer
             AssistantAvatarSchema::class,
             AssistantSettingSchema::class,
             AssistantSettingValueSchema::class,
+            AssistantShareSchema::class,
             AssistantCategorySchema::class,
             AssistantFeedbackSchema::class,
             AssistantReviewSchema::class,

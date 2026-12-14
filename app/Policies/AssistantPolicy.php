@@ -35,6 +35,7 @@ class AssistantPolicy implements DefinesSensitiveIncludes
         'assistant_review',
         'assistant_attachments',
         'ai_tools',
+        'assistant_shares',
     ];
 
     /**
@@ -105,26 +106,6 @@ class AssistantPolicy implements DefinesSensitiveIncludes
     public function manageShares(User $user, Assistant $assistant): bool
     {
         return $user->id === $assistant->creator_id;
-    }
-
-    public function listViewers(User $user, Assistant $assistant): bool
-    {
-        return $this->manageShares($user, $assistant);
-    }
-
-    public function syncViewers(User $user, Assistant $assistant): bool
-    {
-        return $this->manageShares($user, $assistant);
-    }
-
-    public function listCoCreators(User $user, Assistant $assistant): bool
-    {
-        return $this->manageShares($user, $assistant);
-    }
-
-    public function syncCoCreators(User $user, Assistant $assistant): bool
-    {
-        return $this->manageShares($user, $assistant);
     }
 
     /**
@@ -235,9 +216,9 @@ class AssistantPolicy implements DefinesSensitiveIncludes
         return $this->canViewAssistant($user, $assistant);
     }
 
-    public function viewSharedUsers(User $user, Assistant $assistant): bool
+    public function viewAssistantShares(User $user, Assistant $assistant): bool
     {
-        return $user->id === $assistant->creator_id;
+        return $this->manageShares($user, $assistant);
     }
 
     public function viewAiTools(User $user, Assistant $assistant): bool
