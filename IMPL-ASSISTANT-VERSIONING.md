@@ -55,7 +55,7 @@
 ---
 
 ### Stage 1.2 — Standalone State Machine Component
-- **Status:** `[ ] Not started`
+- **Status:** `[x] Complete`
 - **Design docs to validate:**
   - `04-02-state-machines.md`
   - `04-02-state-machines.example.md`
