@@ -125,7 +125,9 @@ class StorageProxyController extends Controller
             abort(400, 'Invalid request, attachment is not linked to an assistant');
         }
 
-        Gate::authorize('view', $assistantAttachment->assistant);
+        // Knowledge files belong to a content row: only the tier that may read
+        // the row (creator, edit sharee, org admin) streams its files.
+        Gate::authorize('view', $assistantAttachment->assistantVersion);
 
         return $this->createStreamResponse(
             $request,

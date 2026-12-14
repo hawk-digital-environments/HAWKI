@@ -32,15 +32,30 @@ return new class() extends Migration {
             return;
         }
 
-        $this->createOrRefillBackups();
-        $this->rebuildAssistantVersions();
-        $this->rebuildAssistantReviews();
-        $this->slimAssistants();
-        $this->repointChildren();
-        $this->resetAttachmentRagState();
-        $this->createNewTables();
-        $this->ensureDefaults();
-        $this->assertAndCleanup();
+        // SQLite rebuilds `assistants` when it loses its content columns, and
+        // an enforced foreign key would cascade that rebuild's row delete
+        // into the freshly filled content rows. MySQL alters in place.
+        $sqlite = 'sqlite' === DB::connection()->getDriverName();
+
+        if ($sqlite) {
+            Schema::disableForeignKeyConstraints();
+        }
+
+        try {
+            $this->createOrRefillBackups();
+            $this->rebuildAssistantVersions();
+            $this->rebuildAssistantReviews();
+            $this->slimAssistants();
+            $this->repointChildren();
+            $this->resetAttachmentRagState();
+            $this->createNewTables();
+            $this->ensureDefaults();
+            $this->assertAndCleanup();
+        } finally {
+            if ($sqlite) {
+                Schema::enableForeignKeyConstraints();
+            }
+        }
     }
 
     public function down(): void

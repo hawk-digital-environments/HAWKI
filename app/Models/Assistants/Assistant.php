@@ -15,15 +15,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property null|\Illuminate\Support\Carbon $created_at
  * @property null|int                        $creator_id
  * @property null|AssistantVersion           $draft
+ * @property bool                            $draft_locked
  * @property null|string                     $handle
  * @property int                             $id
  * @property bool                            $is_favorite
+ * @property null|string                     $lock_reason
  * @property null|int                        $organization_id
  * @property null|AssistantVersion           $pendingRelease
  * @property null|AssistantVersion           $release
@@ -40,6 +43,15 @@ class Assistant extends Model
     protected $fillable = [
         'handle',
     ];
+
+    /**
+     * @return HasOneThrough<AssistantCategory, AssistantVersion, $this>
+     */
+    public function assistantCategory(): HasOneThrough
+    {
+        return $this->hasOneThrough(AssistantCategory::class, AssistantVersion::class, 'assistant_id', 'id', 'id', 'category_id')
+            ->where('assistant_versions.release_state', AssistantReleaseState::RELEASE->value);
+    }
 
     /**
      * @return BelongsTo<Organization, $this>
@@ -63,7 +75,13 @@ class Assistant extends Model
     public function draft(): HasOne
     {
         return $this->hasOne(AssistantVersion::class)
-            ->where('release_state', AssistantReleaseState::DRAFT->value);
+            ->where('release_state', AssistantReleaseState::DRAFT->value)
+            // The draft row's `draftLocked` mirrors the derived lock; the
+            // counts ride along on every load of this relation.
+            ->withCount([
+                'lockReviews as lock_review_count',
+                'approvedSiblings as approved_row_count',
+            ]);
     }
 
     /**
@@ -195,5 +213,27 @@ class Assistant extends Model
     public function getIsFavoriteAttribute(): bool
     {
         return isset($this->attributes['is_favorite']) && (bool) $this->attributes['is_favorite'];
+    }
+
+    /**
+     * Resolves only when the lock counts were hydrated (AssistantSchema's
+     * indexQuery / loaderFor hooks).
+     */
+    public function getLockReasonAttribute(): ?string
+    {
+        if ((int) ($this->attributes['open_review_count'] ?? 0) > 0) {
+            return 'review_pending';
+        }
+
+        if ((int) ($this->attributes['approved_row_count'] ?? 0) > 0) {
+            return 'release_in_preparation';
+        }
+
+        return null;
+    }
+
+    public function getDraftLockedAttribute(): bool
+    {
+        return null !== $this->lock_reason;
     }
 }

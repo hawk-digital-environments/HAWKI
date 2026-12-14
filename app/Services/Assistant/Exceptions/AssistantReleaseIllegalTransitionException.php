@@ -4,33 +4,27 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
-
-final class AssistantReleaseIllegalTransitionException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantReleaseIllegalTransitionException extends AssistantUnprocessableException
 {
-    /**
-     * @param list<string> $allowed
-     */
     public function __construct(
         public readonly string $transition,
         public readonly string $currentState,
+        /** @var list<string> */
         public readonly array $allowed,
         string $message = '',
     ) {
         parent::__construct($message);
     }
 
-    /**
-     * @param list<string> $allowed
-     */
-    public static function forIllegalTransition(string $transition, string $currentState, array $allowed): static
+    /** @param list<string> $allowed */
+    public static function forIllegalTransition(string $transition, string $currentState, array $allowed): self
     {
-        return new static(
+        return new self(
             $transition,
             $currentState,
             $allowed,
             \sprintf(
-                'Release transition "%s" is illegal from release_state "%s". Allowed transitions: %s.',
+                'Release transition "%s" is illegal from state "%s". Allowed transitions: %s.',
                 $transition,
                 $currentState,
                 [] === $allowed ? 'none' : implode(', ', $allowed),

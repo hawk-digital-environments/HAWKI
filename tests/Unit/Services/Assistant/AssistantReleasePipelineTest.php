@@ -34,7 +34,7 @@ class AssistantReleasePipelineTest extends TestCase
         Event::fake([AssistantReleasePipelineStartedEvent::class]);
 
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+        $assistant = Assistant::factory()->bare()->create(['creator_id' => $user->id]);
         $draft = AssistantFactory::createContentRow($assistant, AssistantReleaseState::DRAFT, AssistantReleaseStage::DRAFT, ['version' => 2]);
         $draft->assistantAttachments()->create([
             'user_id' => $user->id, 'uuid' => 'draft-file', 'name' => 'a.pdf', 'type' => 'document', 'mime' => 'application/pdf',
@@ -58,7 +58,7 @@ class AssistantReleasePipelineTest extends TestCase
     {
         Event::fake([AssistantReleasePublishedEvent::class]);
 
-        $assistant = Assistant::factory()->create();
+        $assistant = Assistant::factory()->bare()->create();
         $oldRelease = AssistantFactory::createContentRow($assistant, AssistantReleaseState::RELEASE, AssistantReleaseStage::PRIVATE, ['version' => 4]);
         $oldRelease->assistantAttachments()->create([
             'user_id' => 1, 'uuid' => 'old-file', 'name' => 'old.pdf', 'type' => 'document', 'mime' => 'application/pdf',
@@ -101,7 +101,7 @@ class AssistantReleasePipelineTest extends TestCase
 
     public function testStartClonesTagsSettingsAndPromptsIntoApprovedRow(): void
     {
-        $assistant = Assistant::factory()->create();
+        $assistant = Assistant::factory()->bare()->create();
         $draft = AssistantFactory::createContentRow($assistant, AssistantReleaseState::DRAFT, AssistantReleaseStage::DRAFT);
         $tag = AssistantTag::firstOrCreate(['text' => 'pipeline-tag']);
         $draft->assistantTags()->attach($tag->id);

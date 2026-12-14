@@ -116,9 +116,40 @@ class AssistantRepository extends AbstractRepository
             ->update(['version' => $version]);
     }
 
+    /**
+     * The count constraints that hydrate the derived draft lock on the
+     * identity (lock reason: review_pending | release_in_preparation).
+     *
+     * @return array<string, callable(\Illuminate\Database\Eloquent\Builder): \Illuminate\Database\Eloquent\Builder>
+     */
+    public function draftLockCountConstraints(): array
+    {
+        return [
+            'reviews as open_review_count' => static fn ($q): Builder => $q->whereIn(
+                'status',
+                [
+                    AssistantReviewStatus::OPEN->value,
+                    AssistantReviewStatus::IN_PROGRESS->value,
+                ],
+            ),
+            'assistantVersions as approved_row_count' => static fn ($q): Builder => $q->where(
+                'release_state',
+                AssistantReleaseState::APPROVED->value,
+            ),
+        ];
+    }
+
+    public function filterByAssistantCategory(Builder $query, array $categoryIds): Builder
+    {
+        return $query->whereHas('assistantCategory', static fn ($q): Builder => $q->whereIn(
+            'assistant_categories.id',
+            $categoryIds,
+        ));
+    }
+
     public function filterByCategoryText(Builder $query, string $text): Builder
     {
-        return $query->whereHas('release.assistantCategory', static function ($q) use ($text): void {
+        return $query->whereHas('assistantCategory', static function ($q) use ($text): void {
             $q->where('text', $text);
         });
     }
@@ -130,6 +161,44 @@ class AssistantRepository extends AbstractRepository
         return $query->whereHas('assistantVersions', static function ($q) use ($needle): void {
             $q->whereRaw('LOWER(name) LIKE ?', [$needle]);
         });
+    }
+
+    /**
+     * Identities whose release row sits in one of the given stages.
+     *
+     * @param list<AssistantReleaseStage> $stages
+     */
+    public function filterByReleaseStage(Builder $query, array $stages): Builder
+    {
+        return $query->whereHas('release', static fn ($q): Builder => $q->whereIn(
+            'release_stage',
+            array_map(static fn (AssistantReleaseStage $stage): string => $stage->value, $stages),
+        ));
+    }
+
+    /**
+     * Identities that own a review in one of the given statuses.
+     *
+     * @param list<AssistantReviewStatus> $statuses
+     */
+    public function filterByReviewStatus(Builder $query, array $statuses): Builder
+    {
+        return $query->whereHas('reviews', static fn ($q): Builder => $q->whereIn(
+            'status',
+            array_map(static fn (AssistantReviewStatus $status): string => $status->value, $statuses),
+        ));
+    }
+
+    /**
+     * Identities whose release row uses a model that is (not) offered any more.
+     *
+     * @param list<string> $offeredModelIds
+     */
+    public function filterByModelAvailable(Builder $query, bool $available, array $offeredModelIds): Builder
+    {
+        return $query->whereHas('release', static fn ($q): Builder => $available
+            ? $q->whereIn('model', $offeredModelIds)
+            : $q->whereNotIn('model', $offeredModelIds));
     }
 
     public function filterVisibleForUser(Builder $query, User $user): Builder

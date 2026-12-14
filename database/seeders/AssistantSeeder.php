@@ -140,7 +140,7 @@ class AssistantSeeder extends Seeder
             $stage = $assistantData['release_stage'] ?? self::DEFAULT_RELEASE_STAGE;
             $categoryId = $categories->random()->id;
 
-            $assistant = Assistant::factory()->create([
+            $assistant = Assistant::factory()->bare()->create([
                 'handle' => $assistantData['handle'],
                 'creator_id' => self::CREATOR_ID,
                 'remixed_creator_id' => null,

@@ -9,7 +9,7 @@ use App\Services\Announcements\Values\AnnouncementType;
 use App\Models\User;
 use Database\Seeders\DemoAnnouncementsSeeder;
 use Illuminate\Filesystem\Filesystem;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 
@@ -21,7 +21,7 @@ use Tests\TestCase;
 #[CoversClass(DemoAnnouncementsSeeder::class)]
 class DemoAnnouncementsSeederTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
     private const array DEMO_VIEWS = [
         'maintenance-window',
         'new-usage-policy',

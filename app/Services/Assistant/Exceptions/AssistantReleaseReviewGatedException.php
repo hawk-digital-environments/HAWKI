@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
-
-final class AssistantReleaseReviewGatedException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantReleaseReviewGatedException extends AssistantUnprocessableException
 {
-    public static function forAssistant(int $assistantId): static
+    public static function forAssistant(int $assistantId): self
     {
-        return new static(\sprintf(
+        return new self(\sprintf(
             'Assistant %d release is gated by an approved review; use the review abort transition instead.',
             $assistantId,
         ));

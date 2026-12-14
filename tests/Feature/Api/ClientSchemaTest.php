@@ -12,7 +12,7 @@ use App\Models\Assistants\AssistantSetting;
 use App\Models\Assistants\AssistantSettingValue;
 use App\Models\Assistants\AssistantTag;
 use App\Models\User;
-use App\Services\Assistant\Values\AssistantReleaseStage;
+use LaravelJsonApi\Contracts\Schema\Schema as SchemaContract;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
@@ -54,30 +54,39 @@ class ClientSchemaTest extends TestCase
             ],
         ]);
 
-        $this->assistant = Assistant::factory()->create([
+        // The schema generator introspects every schema; the ServiceLocator
+        // refuses container fallback under PHPUnit unless asked (see
+        // ServiceLocatorTrait), so enable it for the schemas resolved here.
+        $this->app->afterResolving(SchemaContract::class, static function (object $schema): void {
+            if (method_exists($schema, 'useServiceContainerFallback')) {
+                $schema->useServiceContainerFallback(true);
+            }
+        });
+
+        $this->assistant = Assistant::factory()->withDraft([
             'name' => 'Schema Test Assistant',
-            'handle' => 'schema-test',
             'system_prompt' => 'You are a test assistant.',
             'greeting' => 'Hello from the schema test!',
             'description' => 'An assistant for testing client schema generation.',
             'detail_description' => 'Detailed description for schema test.',
             'allow_remix' => true,
             'allow_model_select' => false,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
             'model' => 'gpt-4',
             'max_tokens' => 2048,
             'temp' => 0.7,
             'top_p' => 0.95,
-            'creator_id' => $this->user->id,
             'category_id' => $this->category->id,
+        ])->create([
+            'handle' => 'schema-test',
+            'creator_id' => $this->user->id,
         ]);
 
         $this->tag1 = AssistantTag::create(['text' => 'php']);
         $this->tag2 = AssistantTag::create(['text' => 'javascript']);
-        $this->assistant->assistantTags()->attach([$this->tag1->id, $this->tag2->id]);
+        $this->assistant->draft()->first()->assistantTags()->attach([$this->tag1->id, $this->tag2->id]);
 
         AssistantSettingValue::forceCreate([
-            'assistant_id' => $this->assistant->id,
+            'assistant_version_id' => $this->assistant->draft()->value('id'),
             'setting_id' => $this->settingLang->id,
             'value' => 'en',
         ]);
@@ -88,11 +97,11 @@ class ClientSchemaTest extends TestCase
             'text' => 'Great assistant!',
         ]);
 
-        AssistantReview::forceCreate([
+        AssistantReview::unguarded(fn () => AssistantReview::query()->create([
             'assistant_id' => $this->assistant->id,
             'status' => 'approved',
-            'reason' => null,
-        ]);
+            'message' => null,
+        ]));
     }
 
     public function testSchemaRequiresAuthentication(): void
@@ -117,6 +126,7 @@ class ClientSchemaTest extends TestCase
             'assistant-tags', 'assistant-user-prompts', 'ai-tools', 'mcp-servers',
             'ai-models', 'ai-providers',
             'assistant-reviews', 'assistant-versions', 'organizations', 'assistant-feedback',
+            'assistant-submission-blocks',
         ];
 
         foreach ($expectedTypes as $type) {
@@ -192,19 +202,15 @@ class ClientSchemaTest extends TestCase
         $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
         $attrs = $response->json('resources.assistants.attributes');
 
-        $expectedFields = [
-            'name', 'handle', 'system_prompt', 'greeting', 'description',
-            'detail_description', 'allow_remix', 'allow_model_select',
-            'release_stage', 'model', 'max_tokens', 'temp', 'top_p',
-            'created_at', 'updated_at', 'is_favorite',
-        ];
-
-        foreach ($expectedFields as $field) {
+        // The identity carries its handle, timestamps, and the computed lock.
+        foreach (['handle', 'created_at', 'updated_at', 'is_favorite', 'draft_locked', 'lock_reason'] as $field) {
             self::assertArrayHasKey($field, $attrs, "Missing attribute: {$field}");
         }
 
-        // version_text must NOT appear (hidden field)
-        self::assertArrayNotHasKey('version_text', $attrs, 'Hidden field version_text must not appear');
+        // Content lives on the content rows, never on the identity.
+        foreach (['name', 'system_prompt', 'release_stage', 'requested_release_stage', 'model'] as $field) {
+            self::assertArrayNotHasKey($field, $attrs, "Content attribute {$field} must not appear on the identity");
+        }
 
         // Every attribute must have a type
         foreach ($attrs as $name => $attr) {
@@ -212,58 +218,98 @@ class ClientSchemaTest extends TestCase
         }
     }
 
+    public function testContentRowAttributesExist(): void
+    {
+        $this->actingAsUser($this->user);
+
+        $attrs = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.attributes');
+
+        foreach ([
+            'name', 'system_prompt', 'greeting', 'description', 'detail_description',
+            'allow_remix', 'allow_model_select', 'model', 'max_tokens', 'temp', 'top_p',
+            'release_state', 'version', 'release_stage', 'release_note', 'warning',
+            'published_at', 'draft_locked', 'created_at', 'updated_at',
+        ] as $field) {
+            self::assertArrayHasKey($field, $attrs, "Missing attribute: {$field}");
+        }
+
+        // The change-log concepts died with the snapshot rows.
+        foreach (['text', 'changed_keys', 'payload'] as $field) {
+            self::assertArrayNotHasKey($field, $attrs, "Removed attribute {$field} must not appear");
+        }
+    }
+
+
     public function testAttributeTypes(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $identity = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.attributes');
+
+        self::assertSame('string', $identity['handle']['type']);
+        self::assertSame('boolean', $identity['draft_locked']['type']);
+        self::assertSame('boolean', $identity['is_favorite']['type']);
+        self::assertSame('datetime', $identity['created_at']['type']);
+        self::assertSame('datetime', $identity['updated_at']['type']);
+
+        $attrs = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.attributes');
 
         self::assertSame('string', $attrs['name']['type']);
-        self::assertSame('string', $attrs['handle']['type']);
         self::assertSame('string', $attrs['system_prompt']['type']);
         self::assertSame('boolean', $attrs['allow_remix']['type']);
         self::assertSame('boolean', $attrs['allow_model_select']['type']);
+        self::assertSame('enum', $attrs['release_state']['type']);
         self::assertSame('enum', $attrs['release_stage']['type']);
         self::assertSame('number', $attrs['max_tokens']['type']);
         self::assertSame('number', $attrs['temp']['type']);
         self::assertSame('number', $attrs['top_p']['type']);
-        self::assertSame('datetime', $attrs['created_at']['type']);
-        self::assertSame('datetime', $attrs['updated_at']['type']);
-        self::assertSame('boolean', $attrs['is_favorite']['type']);
+        self::assertSame('number', $attrs['version']['type']);
+        self::assertSame('boolean', $attrs['draft_locked']['type']);
+        self::assertSame('datetime', $attrs['published_at']['type']);
     }
+
 
     public function testReadonlyAttributes(): void
     {
         $this->actingAsUser($this->user);
 
         $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $identity = $response->json('resources.assistants.attributes');
+        $attrs = $response->json('resources.assistant-versions.attributes');
 
-        self::assertTrue($attrs['created_at']['readOnly']);
-        self::assertTrue($attrs['updated_at']['readOnly']);
-        self::assertTrue($attrs['is_favorite']['readOnly']);
-        self::assertTrue($attrs['release_stage']['readOnly']);
+        foreach (['created_at', 'updated_at', 'is_favorite', 'draft_locked', 'lock_reason'] as $field) {
+            self::assertTrue($identity[$field]['readOnly'], "{$field} must be readOnly");
+        }
+
+        foreach (['release_state', 'version', 'release_stage', 'release_note', 'published_at', 'draft_locked'] as $field) {
+            self::assertTrue($attrs[$field]['readOnly'], "{$field} must be readOnly");
+        }
 
         // Writable fields must NOT be readOnly
+        self::assertArrayNotHasKey('readOnly', $identity['handle']);
         self::assertArrayNotHasKey('readOnly', $attrs['name']);
         self::assertArrayNotHasKey('readOnly', $attrs['system_prompt']);
+        self::assertArrayNotHasKey('readOnly', $attrs['warning']);
     }
+
 
     public function testAttributeConstraints(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $attrs = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.attributes');
 
         // String constraint
         self::assertSame(255, $attrs['name']['constraints']['maxLength']);
 
-        // Enum constraint
+        // Enum constraints
         self::assertSame(
             ['draft', 'private', 'organizational', 'federated'],
             $attrs['release_stage']['constraints']['values'],
+        );
+        self::assertSame(
+            ['draft', 'approved', 'release'],
+            $attrs['release_state']['constraints']['values'],
         );
 
         // Numeric constraints
@@ -277,12 +323,12 @@ class ClientSchemaTest extends TestCase
         self::assertSame(1, $attrs['top_p']['constraints']['maximum']);
     }
 
+
     public function testResourceJsonSchemaBlock(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $schema = $response->json('resources.assistants.schema');
+        $schema = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.schema');
 
         self::assertSame('object', $schema['type']);
 
@@ -310,60 +356,60 @@ class ClientSchemaTest extends TestCase
         self::assertArrayNotHasKey('assistant_category', $properties);
         self::assertArrayNotHasKey('ai_tools', $properties);
 
-        // Assistant attributes are all optional, so no required list is emitted.
+        // Content-row attributes are all optional, so no required list is emitted.
         self::assertArrayNotHasKey('required', $schema);
     }
+
 
     public function testAttributeDefaults(): void
     {
         $this->actingAsUser($this->user);
 
         $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
-        $schema = $response->json('resources.assistants.schema');
+        $attrs = $response->json('resources.assistant-versions.attributes');
+        $schema = $response->json('resources.assistant-versions.schema');
 
         // Defaults come from the model's declared attribute defaults.
         self::assertSame('', $attrs['name']['default']);
         self::assertFalse($attrs['allow_remix']['default']);
-        self::assertSame(AssistantReleaseStage::DRAFT->value, $attrs['release_stage']['default']);
+        self::assertSame('draft', $attrs['release_state']['default']);
+        self::assertSame('draft', $attrs['release_stage']['default']);
         self::assertSame(0, $attrs['max_tokens']['default']);
+        self::assertSame(0, $attrs['version']['default']);
 
         // Fields without a model default carry no default key.
-        self::assertArrayNotHasKey('default', $attrs['handle']);
+        self::assertArrayNotHasKey('default', $attrs['warning']);
 
         // The JSON-Schema block mirrors the defaults.
         self::assertSame('', $schema['properties']['name']['default']);
         self::assertSame(0, $schema['properties']['max_tokens']['default']);
     }
 
+
     public function testWritableOnResourceAttributes(): void
     {
         $this->actingAsUser($this->user);
 
         $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $identity = $response->json('resources.assistants.attributes');
+        $attrs = $response->json('resources.assistant-versions.attributes');
 
-        // Writable via main resource endpoint
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['name']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['handle']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['system_prompt']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['greeting']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['description']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['detail_description']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['allow_remix']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['allow_model_select']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['model']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['max_tokens']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['temp']['writable_on']);
-        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $attrs['top_p']['writable_on']);
+        // The identity's single writable attribute.
+        self::assertSame([['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']], $identity['handle']['writable_on']);
+
+        // Content is written on the content row.
+        $row = [['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}']];
+        foreach (['name', 'system_prompt', 'greeting', 'description', 'detail_description', 'allow_remix', 'allow_model_select', 'model', 'max_tokens', 'temp', 'top_p', 'warning'] as $field) {
+            self::assertSame($row, $attrs[$field]['writable_on'], "{$field} must be writable on the content row");
+        }
     }
+
 
     public function testWritableOnActionOnlyAttributes(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $attrs = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.attributes');
 
         // is_favorite is computed (readOnly), managed via self-service actions.
         self::assertSame(
@@ -374,133 +420,146 @@ class ClientSchemaTest extends TestCase
             $attrs['is_favorite']['writable_on'],
         );
 
-        // release_stage is readOnly on the resource and only changeable via the
-        // dedicated release action (not via PATCH).
-        self::assertSame(
-            [['method' => 'POST', 'path' => '/api/hawki/v1/assistants/{id}/actions/release']],
-            $attrs['release_stage']['writable_on'],
-        );
+        // The derived lock is read-only state with no write path at all.
+        self::assertArrayNotHasKey('writable_on', $attrs['draft_locked']);
+        self::assertArrayNotHasKey('writable_on', $attrs['lock_reason']);
     }
+
 
     public function testReadonlyAttributesHaveNoWritableOn(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $attrs = $response->json('resources.assistants.attributes');
+        $attrs = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.attributes');
 
-        self::assertArrayNotHasKey('writable_on', $attrs['created_at']);
-        self::assertArrayNotHasKey('writable_on', $attrs['updated_at']);
+        foreach (['created_at', 'updated_at', 'release_state', 'version', 'release_stage', 'release_note', 'published_at', 'draft_locked'] as $field) {
+            self::assertArrayNotHasKey('writable_on', $attrs[$field], "{$field} must not be writable");
+        }
     }
+
 
     public function testRelationshipsExist(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $rels = $response->json('resources.assistants.relationships');
+        $rels = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.relationships');
 
         $expected = [
-            'assistant_category', 'assistant_avatar', 'assistant_setting_values', 'assistant_user_prompts', 'ai_tools',
-            'assistant_tags', 'creator', 'remix_creator', 'remixed_assistant',
-            'assistant_versions', 'organization', 'assistant_review', 'assistant_feedback', 'shared_users', 'assistant_attachments',
+            'draft', 'release', 'pending_release', 'reviews', 'assistant_category',
+            'creator', 'remix_creator', 'remixed_assistant', 'organization', 'shared_users', 'assistant_feedback',
         ];
 
         foreach ($expected as $rel) {
             self::assertArrayHasKey($rel, $rels, "Missing relationship: {$rel}");
         }
 
-        self::assertCount(15, $rels);
+        self::assertCount(\count($expected), $rels, 'identity relationships');
     }
+
+    public function testContentRowRelationshipsExist(): void
+    {
+        $this->actingAsUser($this->user);
+
+        $rels = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions.relationships');
+
+        $expected = [
+            'assistant_category', 'assistant_avatar', 'assistant_setting_values', 'assistant_user_prompts',
+            'ai_tools', 'assistant_tags', 'assistant_attachments', 'reviews', 'assistant',
+        ];
+
+        foreach ($expected as $rel) {
+            self::assertArrayHasKey($rel, $rels, "Missing relationship: {$rel}");
+        }
+
+        self::assertCount(\count($expected), $rels, 'content-row relationships');
+    }
+
 
     public function testRelationshipCardinality(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $rels = $response->json('resources.assistants.relationships');
+        $rels = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.relationships');
 
         self::assertSame('toOne', $rels['assistant_category']['cardinality']);
-        self::assertSame('toOne', $rels['assistant_avatar']['cardinality']);
+        self::assertSame('toOne', $rels['draft']['cardinality']);
+        self::assertSame('toOne', $rels['release']['cardinality']);
+        self::assertSame('toOne', $rels['pending_release']['cardinality']);
         self::assertSame('toOne', $rels['creator']['cardinality']);
-        self::assertSame('toOne', $rels['assistant_review']['cardinality']);
-        self::assertSame('toMany', $rels['assistant_tags']['cardinality']);
-        self::assertSame('toMany', $rels['assistant_versions']['cardinality']);
+        self::assertSame('toMany', $rels['reviews']['cardinality']);
         self::assertSame('toMany', $rels['assistant_feedback']['cardinality']);
-        self::assertSame('toMany', $rels['assistant_setting_values']['cardinality']);
+        self::assertSame('toMany', $rels['shared_users']['cardinality']);
     }
+
 
     public function testRelationshipTypes(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $rels = $response->json('resources.assistants.relationships');
+        $rels = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.relationships');
 
         self::assertSame('assistant-categories', $rels['assistant_category']['type']);
-        self::assertSame('assistant-avatars', $rels['assistant_avatar']['type']);
-        self::assertSame('assistant-setting-values', $rels['assistant_setting_values']['type']);
+        self::assertSame('assistant-versions', $rels['draft']['type']);
+        self::assertSame('assistant-versions', $rels['release']['type']);
+        self::assertSame('assistant-versions', $rels['pending_release']['type']);
+        self::assertSame('assistant-reviews', $rels['reviews']['type']);
         self::assertSame('users', $rels['creator']['type']);
-        self::assertSame('assistant-tags', $rels['assistant_tags']['type']);
-        self::assertSame('assistant-reviews', $rels['assistant_review']['type']);
     }
+
 
     public function testRelationshipWritableOn(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $rels = $response->json('resources.assistants.relationships');
+        $resources = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources');
 
-        $patch = [['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}']];
+        // No identity relationship is writable.
+        foreach ($resources['assistants']['relationships'] as $name => $rel) {
+            self::assertArrayNotHasKey('writable_on', $rel, "identity relationship '{$name}' must be readOnly");
+        }
 
-        // Writable via main resource endpoint
-        // Writable via main resource endpoint + relationship endpoint (to-one: PATCH only)
-        self::assertSame([
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}'],
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}/relationships/assistant-category'],
-        ], $rels['assistant_category']['writable_on']);
+        $rows = $resources['assistant-versions']['relationships'];
 
         self::assertSame([
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}'],
-            ['method' => 'POST', 'path' => '/api/hawki/v1/assistants/{id}/relationships/ai-tools'],
-            ['method' => 'DELETE', 'path' => '/api/hawki/v1/assistants/{id}/relationships/ai-tools'],
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}/relationships/ai-tools'],
-        ], $rels['ai_tools']['writable_on']);
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}'],
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/assistant-category'],
+        ], $rows['assistant_category']['writable_on']);
 
         self::assertSame([
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}'],
-            ['method' => 'POST', 'path' => '/api/hawki/v1/assistants/{id}/relationships/assistant-tags'],
-            ['method' => 'DELETE', 'path' => '/api/hawki/v1/assistants/{id}/relationships/assistant-tags'],
-            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistants/{id}/relationships/assistant-tags'],
-        ], $rels['assistant_tags']['writable_on']);
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}'],
+            ['method' => 'POST', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/ai-tools'],
+            ['method' => 'DELETE', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/ai-tools'],
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/ai-tools'],
+        ], $rows['ai_tools']['writable_on']);
 
-        // ReadOnly relationships should NOT have writable_on
-        self::assertArrayNotHasKey('writable_on', $rels['creator']);
-        self::assertArrayNotHasKey('writable_on', $rels['assistant_versions']);
-        self::assertArrayNotHasKey('writable_on', $rels['organization']);
-        self::assertArrayNotHasKey('writable_on', $rels['remix_creator']);
-        self::assertArrayNotHasKey('writable_on', $rels['remixed_assistant']);
-        self::assertArrayNotHasKey('writable_on', $rels['assistant_user_prompts']);
-        self::assertArrayNotHasKey('writable_on', $rels['assistant_feedback']);
-        self::assertArrayNotHasKey('writable_on', $rels['assistant_setting_values']);
-        self::assertArrayNotHasKey('writable_on', $rels['assistant_review']);
+        self::assertSame([
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}'],
+            ['method' => 'POST', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/assistant-tags'],
+            ['method' => 'DELETE', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/assistant-tags'],
+            ['method' => 'PATCH', 'path' => '/api/hawki/v1/assistant-versions/{id}/relationships/assistant-tags'],
+        ], $rows['assistant_tags']['writable_on']);
+
+        // Content children ride the row's document only.
+        foreach (['assistant_avatar', 'assistant_setting_values', 'assistant_user_prompts', 'assistant_attachments', 'reviews', 'assistant'] as $name) {
+            self::assertArrayNotHasKey('writable_on', $rows[$name], "relationship '{$name}' must be readOnly");
+        }
     }
+
 
     public function testRelationshipEndpoints(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $rels = $response->json('resources.assistants.relationships');
+        $rels = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.relationships');
 
         // Every relationship must have a fetch endpoint
         foreach ($rels as $name => $rel) {
             self::assertArrayHasKey('fetch', $rel['endpoints'], "Relationship '{$name}' missing fetch endpoint");
             self::assertSame('GET', $rel['endpoints']['fetch']['method']);
-            self::assertStringContainsString("{id}/{$name}", $rel['endpoints']['fetch']['url']);
+            self::assertStringContainsString('{id}/' . str_replace('_', '-', $name), str_replace('_', '-', $rel['endpoints']['fetch']['url']));
         }
     }
+
 
     public function testWriteOnlyResourcesDoNotAdvertiseRelationshipFetch(): void
     {
@@ -514,24 +573,44 @@ class ClientSchemaTest extends TestCase
         self::assertArrayNotHasKey('endpoints', $feedbackRels['assistant']);
         self::assertArrayNotHasKey('endpoints', $feedbackRels['user']);
 
-        // assistant-user-prompts likewise exposes assistant only for writes.
+        // assistant-user-prompts likewise exposes its content row only for writes.
         $promptRels = $response->json('resources.assistant-user-prompts.relationships');
-        self::assertArrayNotHasKey('endpoints', $promptRels['assistant']);
+        self::assertArrayNotHasKey('endpoints', $promptRels['assistant_version']);
     }
 
     public function testActionsExist(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $actions = $response->json('resources.assistants.actions');
+        $actions = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.actions');
 
-        $expectedActions = ['remix', 'favorite', 'attachment'];
-
-        foreach ($expectedActions as $name) {
+        foreach (['remix', 'favorite', 'attachment', 'release', 'unpublish', 'abort-release'] as $name) {
             self::assertArrayHasKey($name, $actions, "Missing action: {$name}");
         }
+
+        // Rollback died with the version snapshots.
+        self::assertArrayNotHasKey('rollback', $actions);
     }
+
+    public function testReviewTransitionActionsExist(): void
+    {
+        $this->actingAsUser($this->user);
+
+        $transitions = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-reviews.transitions');
+
+        self::assertSame(
+            ['open', 'approve', 'deny', 'cancel', 'abort'],
+            array_column($transitions, 'name'),
+        );
+        self::assertSame('POST', $transitions[0]['method']);
+        self::assertSame('/api/hawki/v1/assistant-reviews/{id}/transitions/open', $transitions[0]['url']);
+
+        // Only review decisions are state-machine transitions on the wire.
+        $assistants = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants');
+        self::assertArrayNotHasKey('transitions', $assistants);
+        self::assertArrayNotHasKey('transitions', $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistant-versions'));
+    }
+
 
     public function testActionStructure(): void
     {
@@ -553,27 +632,30 @@ class ClientSchemaTest extends TestCase
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $actions = $response->json('resources.assistants.actions');
+        $actions = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.actions');
 
         self::assertSame('/api/hawki/v1/assistants/{id}/actions/remix', $actions['remix']['url']);
         self::assertSame('/api/hawki/v1/assistants/{id}/actions/favorite', $actions['favorite']['url']);
         self::assertSame('/api/hawki/v1/assistants/{id}/actions/attachment', $actions['attachment']['url']);
+        self::assertSame('/api/hawki/v1/assistants/{id}/actions/release', $actions['release']['url']);
+        self::assertSame('/api/hawki/v1/assistants/{id}/actions/unpublish', $actions['unpublish']['url']);
+        self::assertSame('/api/hawki/v1/assistants/{id}/actions/abort-release', $actions['abort-release']['url']);
     }
+
 
     public function testActionInputSchemas(): void
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $actions = $response->json('resources.assistants.actions');
+        $actions = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.actions');
 
-        // remix has no FormRequest → no input schema
-        self::assertArrayNotHasKey('input', $actions['remix']);
+        // The release action takes the target stage and an optional note.
+        self::assertArrayHasKey('input', $actions['release']);
 
-        // attachment has no FormRequest → no input schema
-        self::assertArrayNotHasKey('input', $actions['attachment']);
+        // Aborting a private release carries no body.
+        self::assertArrayNotHasKey('input', $actions['abort-release']);
     }
+
 
     public function testFilters(): void
     {
@@ -608,17 +690,22 @@ class ClientSchemaTest extends TestCase
     {
         $this->actingAsUser($this->user);
 
-        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
-        $includable = $response->json('resources.assistants.includable');
+        $includable = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema')->json('resources.assistants.includable');
 
         self::assertContains('assistant_category', $includable);
-        self::assertContains('assistant_tags', $includable);
         self::assertContains('creator', $includable);
-        self::assertContains('assistant_versions', $includable);
-        self::assertContains('assistant_setting_values', $includable);
-        self::assertContains('assistant_review', $includable);
+        self::assertContains('draft', $includable);
+        self::assertContains('release', $includable);
+        self::assertContains('pending_release', $includable);
+        self::assertContains('reviews', $includable);
         self::assertContains('assistant_feedback', $includable);
+
+        // The content children moved to the content row.
+        self::assertNotContains('assistant_tags', $includable);
+        self::assertNotContains('assistant_versions', $includable);
+        self::assertNotContains('assistant_review', $includable);
     }
+
 
     public function testAuthenticatedEndpointAllowed(): void
     {
@@ -662,7 +749,7 @@ class ClientSchemaTest extends TestCase
         $resources = $response->json('resources');
 
         // Resources without standalone CRUD routes (relationship-only).
-        $relationOnly = ['assistant-versions', 'ai-conv-messages', 'organizations', 'attachments', 'assistant-attachments'];
+        $relationOnly = ['ai-conv-messages', 'organizations', 'attachments', 'assistant-attachments'];
 
         foreach ($resources as $type => $resource) {
             self::assertArrayHasKey('type', $resource, "Type '{$type}' missing type field");
@@ -688,7 +775,7 @@ class ClientSchemaTest extends TestCase
         $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants/schema');
         $resources = $response->json('resources');
 
-        $relationOnly = ['assistant-versions', 'ai-conv-messages', 'organizations', 'attachments', 'assistant-attachments'];
+        $relationOnly = ['ai-conv-messages', 'organizations', 'attachments', 'assistant-attachments'];
 
         foreach ($relationOnly as $type) {
             self::assertArrayHasKey($type, $resources, "Missing resource: {$type}");

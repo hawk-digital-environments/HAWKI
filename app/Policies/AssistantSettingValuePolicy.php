@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantSettingValue;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Policies\Traits\AuthorizesCreationAgainstRelatedTrait;
 use App\Policies\Traits\AuthorizeViewAnyForUserTrait;
@@ -14,31 +14,36 @@ use Illuminate\Auth\Access\HandlesAuthorization;
 class AssistantSettingValuePolicy
 {
     use HandlesAuthorization;
-    use AuthorizeViewAnyForUserTrait;
     use AuthorizesCreationAgainstRelatedTrait;
+    use AuthorizeViewAnyForUserTrait;
 
     public function view(User $user, AssistantSettingValue $value): bool
     {
-        return $this->assistant()->view($user, $value->assistant);
+        return $this->versions()->view($user, $value->assistantVersion);
+    }
+
+    public function viewAssistantVersion(User $user, AssistantSettingValue $value): bool
+    {
+        return $this->view($user, $value);
     }
 
     public function create(User $user): bool
     {
-        return $this->authorizeCreationAgainstRelated('assistant', Assistant::class, 'update');
+        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'update');
     }
 
     public function update(User $user, AssistantSettingValue $value): bool
     {
-        return $this->assistant()->update($user, $value->assistant);
+        return $this->versions()->updateDraft($user, $value->assistantVersion);
     }
 
     public function delete(User $user, AssistantSettingValue $value): bool
     {
-        return $this->assistant()->update($user, $value->assistant);
+        return $this->update($user, $value);
     }
 
-    private function assistant(): AssistantPolicy
+    private function versions(): AssistantVersionPolicy
     {
-        return app(AssistantPolicy::class);
+        return app(AssistantVersionPolicy::class);
     }
 }

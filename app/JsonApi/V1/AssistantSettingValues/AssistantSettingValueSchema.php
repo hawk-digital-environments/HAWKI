@@ -39,7 +39,7 @@ class AssistantSettingValueSchema extends Schema
             Str::make('value'),
             DateTime::make('created_at')->readOnly(),
             DateTime::make('updated_at')->readOnly(),
-            BelongsTo::make('assistant')->type('assistants'),
+            BelongsTo::make('assistant_version', 'assistantVersion')->type('assistant-versions'),
             BelongsTo::make('setting')->type('assistant-settings'),
         ];
     }
@@ -57,6 +57,6 @@ class AssistantSettingValueSchema extends Schema
             return $query;
         }
 
-        return $query->whereHas('assistant', fn (Builder $assistantQuery) => $this->repository->filterPrivilegedForUser($assistantQuery, $user));
+        return $query->whereHas('assistantVersion.assistant', fn (Builder $assistantQuery) => $this->repository->filterPrivilegedForUser($assistantQuery, $user));
     }
 }

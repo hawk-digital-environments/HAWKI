@@ -32,7 +32,7 @@ use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\FileType;
 use App\Services\Storage\Values\StoredFile;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Laravel\Ai\Gateway\OpenAi\OpenAiGateway;
 use Laravel\Ai\Messages\UserMessage;
@@ -59,7 +59,7 @@ use Tests\TestCase;
 #[CoversClass(ChatAgentFromLegacyRequestFactory::class)]
 class ChatAgentToolAndFilePayloadTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     private const string PROVIDER_ID = 'fake-openai';
     private const string MODEL_ID = 'regen-target-model';

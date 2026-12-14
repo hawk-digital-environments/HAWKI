@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace App\Models\Assistants;
 
 use App\Models\Ai\AiTool;
+use App\Models\Organization;
+use App\Models\User;
 use App\Policies\AssistantVersionPolicy;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
+use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
@@ -21,11 +25,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property bool                            $allow_remix
  * @property Assistant                       $assistant
  * @property int                             $assistant_id
+ * @property null|AssistantCategory          $assistantCategory
  * @property null|list<string>               $capabilities
  * @property null|int                        $category_id
- * @property null|\Illuminate\Support\Carbon $created_at
+ * @property null|\Carbon\CarbonInterface    $created_at
  * @property string                          $description
  * @property string                          $detail_description
+ * @property bool                            $draft_locked
  * @property string                          $greeting
  * @property int                             $id
  * @property int                             $max_tokens
@@ -150,6 +156,55 @@ class AssistantVersion extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(AssistantReview::class, 'assistant_version_id');
+    }
+
+    /**
+     * The identity's reviews that lock the draft (open or in progress).
+     *
+     * @return HasManyThrough<AssistantReview, Assistant, $this>
+     */
+    public function lockReviews(): HasManyThrough
+    {
+        return $this->hasManyThrough(AssistantReview::class, Assistant::class, 'id', 'assistant_id', 'assistant_id', 'id')
+            ->whereIn('assistant_reviews.status', [
+                AssistantReviewStatus::OPEN->value,
+                AssistantReviewStatus::IN_PROGRESS->value,
+            ]);
+    }
+
+    /**
+     * The identity's content rows currently in the release pipeline.
+     *
+     * @return HasMany<self, $this>
+     */
+    public function approvedSiblings(): HasMany
+    {
+        return $this->hasMany(self::class, 'assistant_id', 'assistant_id')
+            ->where('release_state', AssistantReleaseState::APPROVED->value);
+    }
+
+    /**
+     * Resolves only when the lock counts were hydrated (the identity's draft
+     * relation or the version schema's loaderFor hook).
+     */
+    public function getDraftLockedAttribute(): bool
+    {
+        if (AssistantReleaseState::DRAFT !== $this->release_state) {
+            return false;
+        }
+
+        return (int) ($this->attributes['lock_review_count'] ?? 0) > 0
+            || (int) ($this->attributes['approved_row_count'] ?? 0) > 0;
+    }
+
+    /**
+     * A blank warning is no warning.
+     */
+    protected function warning(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
+            set: static fn (?string $value): ?string => null !== $value && '' !== trim($value) ? $value : null,
+        );
     }
 
     protected function casts(): array

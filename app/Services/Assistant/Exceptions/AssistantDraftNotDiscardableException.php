@@ -5,13 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Assistant\Exceptions;
 
 use App\Services\Assistant\Values\AssistantReleaseState;
-use RuntimeException;
 
-final class AssistantDraftNotDiscardableException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantDraftNotDiscardableException extends AssistantUnprocessableException
 {
-    public static function forState(AssistantReleaseState $state): static
+    public static function forState(AssistantReleaseState $state): self
     {
-        return new static(\sprintf(
+        return new self(\sprintf(
             'Only draft content rows can be discarded; got release_state "%s".',
             $state->value,
         ));

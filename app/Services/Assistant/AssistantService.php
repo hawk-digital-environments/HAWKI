@@ -70,7 +70,7 @@ readonly class AssistantService
             $cloneDraft = $this->repository->draftRow($clone->id);
 
             if (null !== $sourceRelease && null !== $cloneDraft) {
-                $this->draftRepository->cloneChildren($sourceRelease, $cloneDraft, includeAttachments: false);
+                $this->draftRepository->cloneChildren($sourceRelease, $cloneDraft, includeAttachments: false, includeTools: false);
 
                 // Tools and capabilities travel with the remix only when the
                 // remixing user shares an organization with the source creator.
@@ -243,6 +243,26 @@ readonly class AssistantService
 
             $this->pipeline->abort($approved, $actor);
         });
+    }
+
+    /**
+     * Deletes one knowledge file of the identity's draft row (the only
+     * editable surface) — guarded by the derived draft lock.
+     */
+    public function deleteAttachment(Assistant $assistant, string $uuid): void
+    {
+        $lockReason = $this->repository->draftLockReason($assistant->id);
+        if (null !== $lockReason) {
+            throw AssistantDraftLockedException::forReason($lockReason);
+        }
+
+        $draft = $this->repository->draftRow($assistant->id);
+        if (null === $draft) {
+            throw AssistantDraftMissingException::forAssistant($assistant->id);
+        }
+
+        $attachment = $draft->assistantAttachments()->where('uuid', $uuid)->firstOrFail();
+        $attachment->delete();
     }
 
     /**

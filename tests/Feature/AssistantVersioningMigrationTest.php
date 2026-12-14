@@ -6,10 +6,16 @@ namespace Tests\Feature;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
 
+/**
+ * The schema surgery needs foreign keys switchable, which SQLite refuses
+ * inside a transaction; {@see tearDown()} restores the fully migrated schema
+ * the following tests rely on.
+ */
 #[CoversNothing]
 class AssistantVersioningMigrationTest extends TestCase
 {
@@ -27,6 +33,23 @@ class AssistantVersioningMigrationTest extends TestCase
         'assistant_review_flags',
         'assistant_review_flag_comments',
     ];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dropAllTables();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->dropAllTables();
+        $exit = $this->artisan('migrate', ['--force' => true])->run();
+        self::assertSame(0, $exit, 'The shared test schema must be restored for the following tests.');
+        $this->app[Kernel::class]->setArtisan(null);
+
+        parent::tearDown();
+    }
 
     public function testFreshInstallIsNoOp(): void
     {
@@ -585,9 +608,11 @@ class AssistantVersioningMigrationTest extends TestCase
     private function dropAllTables(): void
     {
         Schema::disableForeignKeyConstraints();
+
         foreach (Schema::getTableListing() as $table) {
             Schema::dropIfExists($table);
         }
+
         Schema::enableForeignKeyConstraints();
     }
 }

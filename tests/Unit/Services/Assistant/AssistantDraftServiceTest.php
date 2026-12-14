@@ -33,7 +33,7 @@ class AssistantDraftServiceTest extends TestCase
         Event::fake([AssistantDraftCreatedEvent::class]);
 
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+        $assistant = Assistant::factory()->bare()->create(['creator_id' => $user->id]);
         $release = AssistantFactory::createContentRow(
             $assistant,
             AssistantReleaseState::RELEASE,

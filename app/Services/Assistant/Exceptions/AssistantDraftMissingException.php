@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
-
-final class AssistantDraftMissingException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantDraftMissingException extends AssistantUnprocessableException
 {
-    public static function forAssistant(int $assistantId): static
+    public static function forAssistant(int $assistantId): self
     {
-        return new static(\sprintf('Assistant %d has no draft content row.', $assistantId));
+        return new self(\sprintf('Assistant %d has no draft content row.', $assistantId));
     }
 }

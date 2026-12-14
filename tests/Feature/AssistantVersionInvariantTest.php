@@ -46,7 +46,7 @@ class AssistantVersionInvariantTest extends TestCase
 
     public function testDraftApprovedAndReleaseRowsCanShareRollingVersionCounter(): void
     {
-        $assistant = Assistant::factory()->create();
+        $assistant = Assistant::factory()->bare()->create();
 
         $draft = AssistantFactory::createContentRow(
             $assistant,

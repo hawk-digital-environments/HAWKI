@@ -82,14 +82,19 @@ class AssistantDraftRepository
     }
 
     /**
-     * Clones all content-row children from $source to $target. Attachments get
-     * fresh UUIDs with all rag_* columns reset to null; returns the source→target
-     * copy map for the after-commit file-copy listener.
+     * Clones the content-row children from $source to $target. Attachments get
+     * fresh UUIDs with all rag_* columns reset to null; the returned source→target
+     * copy map feeds the after-commit file-copy listener. Remix passes
+     * `$includeTools = false`: tools travel only through its organization gate.
      *
      * @return list<array{sourceUuid: string, targetAttachmentId: int, filename: string, userId: int}>
      */
-    public function cloneChildren(AssistantVersion $source, AssistantVersion $target, bool $includeAttachments = true): array
-    {
+    public function cloneChildren(
+        AssistantVersion $source,
+        AssistantVersion $target,
+        bool $includeAttachments = true,
+        bool $includeTools = true,
+    ): array {
         $source->loadMissing([
             'ai_tools',
             'assistantTags',
@@ -99,7 +104,7 @@ class AssistantDraftRepository
             'assistantAttachments',
         ]);
 
-        if ($source->ai_tools->isNotEmpty()) {
+        if ($includeTools && $source->ai_tools->isNotEmpty()) {
             $target->ai_tools()->sync($source->ai_tools->pluck('id')->all());
         }
 

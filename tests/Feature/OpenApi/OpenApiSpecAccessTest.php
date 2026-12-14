@@ -5,18 +5,21 @@ declare(strict_types=1);
 namespace Tests\Feature\OpenApi;
 
 use App\Http\Controllers\OpenApiSpecController;
+use App\Models\User;
 use App\JsonApi\V1\Server;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use LaravelJsonApi\Core\Server\Server as BaseServer;
 use LaravelJsonApi\Core\Support\AppResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Tests\Feature\OpenApi\Fixtures\StubsFileStorageMimeTypes;
 use Tests\Feature\OpenApi\Fixtures\TestServer;
 use Tests\TestCase;
 
 #[CoversClass(OpenApiSpecController::class)]
-class OpenApiSpecIsPublicTest extends TestCase
+class OpenApiSpecAccessTest extends TestCase
 {
     use RefreshDatabase;
+    use StubsFileStorageMimeTypes;
 
     protected function setUp(): void
     {
@@ -28,12 +31,21 @@ class OpenApiSpecIsPublicTest extends TestCase
 
             return $server;
         });
+
+        $this->stubFileStorageMimeTypes();
     }
 
-    public function testItIsAccessibleWithoutAuthentication(): void
+    public function testItRequiresAuthentication(): void
     {
-        $this
-            ->getJson('/api/hawki/v1/openapi.json')
+        // The spec route is registered in the authenticated API group.
+        $this->getJson('/api/hawki/v1/openapi.json')->assertStatus(401);
+    }
+
+    public function testItIsAccessibleForAuthenticatedUsers(): void
+    {
+        $this->actingAsUser(User::factory()->create());
+
+        $this->getJson('/api/hawki/v1/openapi.json')
             ->assertOk()
             ->assertJsonPath('openapi', '3.0.3');
     }

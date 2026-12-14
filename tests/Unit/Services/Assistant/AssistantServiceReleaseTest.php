@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Assistant;
 
-use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
 use App\Models\Assistants\Assistant;
 use App\Services\Assistant\AssistantService;
+use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
+use App\Services\Assistant\Events\AssistantReviewSubmittedEvent;
+use App\Services\Assistant\Exceptions\AssistantDraftMissingException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -19,81 +22,20 @@ class AssistantServiceReleaseTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function testPromoteRequestedPromotesToRequestedStage(): void
-    {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
-
-        app(AssistantService::class)->promoteRequested($assistant);
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-            'requested_release_stage' => null,
-        ]);
-
-        Event::assertDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testPromoteRequestedNoopWhenNoRequestedStage(): void
-    {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => null,
-        ]);
-
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
-
-        app(AssistantService::class)->promoteRequested($assistant);
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => null,
-        ]);
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testPromoteRequestedNoopForNonPublicRequestedStage(): void
-    {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
-
-        app(AssistantService::class)->promoteRequested($assistant);
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testItDemotesToPrivateOnRevokeRelease(): void
+    public function testItDemotesToPrivateOnUnpublish(): void
     {
         $assistant = Assistant::factory()->create([
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-            'requested_release_stage' => AssistantReleaseStage::FEDERATED->value,
         ]);
 
         Event::fake([AssistantReleaseStageChangedEvent::class]);
 
-        app(AssistantService::class)->revokeRelease($assistant);
+        app(AssistantService::class)->unpublish($assistant);
 
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
+        $this->assertDatabaseHas('assistant_versions', [
+            'assistant_id' => $assistant->id,
+            'release_state' => AssistantReleaseState::RELEASE->value,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => null,
         ]);
 
         Event::assertDispatched(AssistantReleaseStageChangedEvent::class);
@@ -101,121 +43,69 @@ class AssistantServiceReleaseTest extends TestCase
 
     public function testReleaseRecordsNoteOnDraftVersion(): void
     {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create();
 
         Event::fake([AssistantReleaseStageChangedEvent::class]);
 
         app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE, 'Fixed the greeting');
 
-        // Every submit freezes the state onto the working-draft row; the note
-        // travels with it.
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        static::assertSame('Fixed the greeting', $version->text);
-        static::assertSame('0.0', $version->version);
+        $draft = $assistant->draft()->firstOrFail();
+        static::assertSame('Fixed the greeting', $draft->release_note);
+
+        $this->assertDatabaseHas('assistant_versions', [
+            'assistant_id' => $assistant->id,
+            'release_state' => AssistantReleaseState::APPROVED->value,
+            'release_stage' => AssistantReleaseStage::PRIVATE->value,
+        ]);
     }
 
-    public function testReleaseRecordsNoteWhileReviewIsPending(): void
+    public function testReleaseRecordsNoteAndOpensReviewForPublicTarget(): void
     {
-        // Private -> organizational without an approval: the stage stays, the
-        // review opens as pending — and the note is still recorded.
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
 
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
+        Event::fake([AssistantReviewSubmittedEvent::class, AssistantReleaseStageChangedEvent::class]);
 
         app(AssistantService::class)->release($assistant, AssistantReleaseStage::ORGANIZATIONAL, 'Ready for the org');
 
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        static::assertSame('Ready for the org', $version->text);
-    }
-
-    public function testItLeavesTheVersionTextUntouchedWhenTheReleaseCarriesNoNote(): void
-    {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
-
-        app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE);
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        static::assertSame('', $version->text);
-    }
-
-    public function testReleaseReopensNeedsRevisionReviewAsPending(): void
-    {
-        $assistant = Assistant::factory()->create([
+        // Live release row stays untouched while the review is open.
+        $this->assertDatabaseHas('assistant_versions', [
+            'assistant_id' => $assistant->id,
+            'release_state' => AssistantReleaseState::RELEASE->value,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $assistant->assistantReview()->create([
-            'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-            'reason' => 'Tighten the prompt',
-        ]);
 
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
-
-        // A needs_revision review does not block resubmission (only DENIED
-        // does): the review reopens as pending, starting a fresh round with
-        // the previous denial reason cleared.
-        app(AssistantService::class)->release($assistant, AssistantReleaseStage::ORGANIZATIONAL);
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
+        $draft = $assistant->draft()->firstOrFail();
+        static::assertSame('Ready for the org', $draft->release_note);
 
         $this->assertDatabaseHas('assistant_reviews', [
             'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-            'reason' => null,
+            'assistant_version_id' => $draft->id,
+            'status' => AssistantReviewStatus::OPEN->value,
+            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
+
+        Event::assertDispatched(AssistantReviewSubmittedEvent::class);
+        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
     }
 
-    public function testReleaseNoteDoesNotOverwriteWhenReviewDenied(): void
+    public function testItLeavesReleaseNoteNullWhenTheReleaseCarriesNoNote(): void
     {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        $assistant->assistantReview()->create([
-            'status' => AssistantReviewStatus::DENIED->value,
-        ]);
-        $assistant->assistantVersions()->latest('version')->first()->forceFill([
-            'text' => 'Previous note',
-        ])->save();
+        $assistant = Assistant::factory()->draftOnly()->create();
 
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
+        app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE);
 
-        app(AssistantService::class)->release($assistant, AssistantReleaseStage::ORGANIZATIONAL, 'Try again');
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        static::assertSame('Previous note', $version->text);
+        $draft = $assistant->draft()->firstOrFail();
+        static::assertNull($draft->release_note);
     }
 
-    public function testReleaseNoteCreatesDraftVersionWhenNoneExists(): void
+    public function testReleaseThrowsWhenNoDraftRowExists(): void
     {
-        $assistant = Assistant::factory()->create([
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $assistant->assistantVersions()->delete();
+        $assistant = Assistant::factory()->bare()->create();
 
-        Event::fake([AssistantReleaseStageChangedEvent::class]);
+        $this->expectException(AssistantDraftMissingException::class);
 
         app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE, 'First publish');
-
-        $versions = $assistant->assistantVersions()->orderBy('version')->get();
-        static::assertCount(1, $versions);
-        static::assertSame('0.0', $versions->first()->version);
-        static::assertSame('First publish', $versions->first()->text);
     }
 }

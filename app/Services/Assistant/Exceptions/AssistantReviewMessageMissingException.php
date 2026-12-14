@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
-
-final class AssistantReviewMessageMissingException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantReviewMessageMissingException extends AssistantUnprocessableException
 {
-    public static function forReview(int $reviewId): static
+    public static function forReview(int $reviewId): self
     {
-        return new static(\sprintf('Review %d cannot be denied without a non-empty message.', $reviewId));
+        return new self(\sprintf('Review %d cannot be denied without a non-empty message.', $reviewId));
     }
 }

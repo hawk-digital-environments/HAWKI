@@ -6,8 +6,8 @@ namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantSetting;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
-use App\Services\Assistant\Values\AssistantReleaseStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
@@ -58,15 +58,16 @@ class AssistantSettingsTest extends TestCase
     public function testOwnerCanCreateSettingValue(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $draft))
             ->assertCreated();
 
         $this->assertDatabaseHas('assistant_setting_values', [
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $draft->id,
             'setting_id' => $this->formality->id,
             'value' => json_encode('professional'),
         ]);
@@ -75,28 +76,30 @@ class AssistantSettingsTest extends TestCase
     public function testCreateRejectsDuplicateSettingPerAssistant(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $assistant->settingValues()->create([
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $draft->settingValues()->create([
             'setting_id' => $this->formality->id,
             'value' => 'casual',
         ]);
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $draft))
             ->assertStatus(422);
 
-        self::assertSame(1, $assistant->settingValues()->where('setting_id', $this->formality->id)->count());
+        self::assertSame(1, $draft->settingValues()->where('setting_id', $this->formality->id)->count());
     }
 
     public function testCreateRejectsInvalidValue(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $this->actingAsUser($owner);
 
-        $response = $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'telepathic', $assistant));
+        $response = $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'telepathic', $draft));
 
         $response->assertStatus(422);
         $response->assertJsonPath('errors.0.source.pointer', '/data/attributes/value');
@@ -105,8 +108,9 @@ class AssistantSettingsTest extends TestCase
     public function testOwnerCanUpdateValue(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $value = $assistant->settingValues()->create([
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $value = $draft->settingValues()->create([
             'setting_id' => $this->formality->id,
             'value' => 'casual',
         ]);
@@ -121,14 +125,15 @@ class AssistantSettingsTest extends TestCase
             ],
         ])->assertOk();
 
-        self::assertSame('professional', $assistant->fresh()->settingValues->firstWhere('setting_id', $this->formality->id)->value);
+        self::assertSame('professional', $draft->fresh()->settingValues->firstWhere('setting_id', $this->formality->id)->value);
     }
 
     public function testUpdateRejectsInvalidValue(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $value = $assistant->settingValues()->create([
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $value = $draft->settingValues()->create([
             'setting_id' => $this->formality->id,
             'value' => 'casual',
         ]);
@@ -147,166 +152,44 @@ class AssistantSettingsTest extends TestCase
     public function testNonOwnerCannotCreate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'release_stage' => 'organizational',
         ]);
+        $draft = $assistant->draft()->first();
 
         $other = User::factory()->create();
         $this->actingAsUser($other);
 
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $draft))
             ->assertForbidden();
 
-        $this->assertDatabaseMissing('assistant_setting_values', ['assistant_id' => $assistant->id]);
+        $this->assertDatabaseMissing('assistant_setting_values', ['assistant_version_id' => $draft->id]);
     }
 
     public function testGuestCannotCreate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $draft))
             ->assertStatus(401);
-    }
-
-    public function testSettingChangeRecordsVersionWhenOrganizational(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
-            ->assertCreated();
-
-        self::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        self::assertEquals(['assistant_setting_values'], $version->changed_keys);
-        self::assertSame('', $version->text);
-    }
-
-    public function testSettingChangeSkipsVersionWhenPrivate(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
-            ->assertCreated();
-
-        self::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-    }
-
-    public function testRapidSettingChangesAreDebouncedIntoOneVersion(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        // Two rapid setting-value creates within the debounce window merge into one version.
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
-            ->assertCreated();
-
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->language, 'de', $assistant))
-            ->assertCreated();
-
-        self::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-        self::assertSame(2, $assistant->fresh()->settingValues()->count());
-    }
-
-    public function testSettingChangeSkipsVersionWhenDraft(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, 'professional', $assistant))
-            ->assertCreated();
-
-        self::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-    }
-
-    public function testUpdateRecordsVersionWhenOrganizational(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $value = $assistant->settingValues()->create([
-            'setting_id' => $this->formality->id,
-            'value' => 'casual',
-        ]);
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-setting-values/{$value->id}", [
-            'data' => [
-                'type' => 'assistant-setting-values',
-                'id' => (string) $value->id,
-                'attributes' => ['value' => 'professional'],
-            ],
-        ])->assertOk();
-
-        self::assertSame('professional', $assistant->fresh()->settingValues->firstWhere('setting_id', $this->formality->id)->value);
-        self::assertEquals(['assistant_setting_values'], $assistant->assistantVersions()->latest('version')->first()->changed_keys);
-    }
-
-    public function testDeleteRecordsVersionWhenOrganizational(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $value = $assistant->settingValues()->create([
-            'setting_id' => $this->formality->id,
-            'value' => 'casual',
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('delete', "/api/hawki/v1/assistant-setting-values/{$value->id}")
-            ->assertNoContent();
-
-        self::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-        self::assertEquals(['assistant_setting_values'], $assistant->assistantVersions()->latest('version')->first()->changed_keys);
     }
 
     public function testOwnerCanStoreEmptyValueForEmptyTolerantSetting(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, '', $assistant))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($this->formality, '', $draft))
             ->assertCreated();
 
         $this->assertDatabaseHas('assistant_setting_values', [
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $draft->id,
             'setting_id' => $this->formality->id,
             'value' => json_encode(''),
         ]);
@@ -315,8 +198,9 @@ class AssistantSettingsTest extends TestCase
     public function testOwnerCanUpdateToEmptyValue(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $value = $assistant->settingValues()->create([
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $value = $draft->settingValues()->create([
             'setting_id' => $this->formality->id,
             'value' => 'casual',
         ]);
@@ -331,13 +215,14 @@ class AssistantSettingsTest extends TestCase
             ],
         ])->assertOk();
 
-        self::assertSame('', $assistant->fresh()->settingValues->firstWhere('setting_id', $this->formality->id)->value);
+        self::assertSame('', $draft->fresh()->settingValues->firstWhere('setting_id', $this->formality->id)->value);
     }
 
     public function testEmptyValueRejectedForSettingWithoutEmptyOption(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $setting = AssistantSetting::factory()->create([
             'ui_options' => [
@@ -348,20 +233,20 @@ class AssistantSettingsTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $response = $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($setting, '', $assistant));
+        $response = $this->jsonApiRaw('post', '/api/hawki/v1/assistant-setting-values', $this->storePayload($setting, '', $draft));
 
         $response->assertStatus(422);
         $response->assertJsonPath('errors.0.source.pointer', '/data/attributes/value');
     }
 
-    private function storePayload(AssistantSetting $setting, mixed $value, Assistant $assistant): array
+    private function storePayload(AssistantSetting $setting, mixed $value, AssistantVersion $version): array
     {
         return [
             'data' => [
                 'type' => 'assistant-setting-values',
                 'attributes' => ['value' => $value],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                     'setting' => ['data' => ['type' => 'assistant-settings', 'id' => (string) $setting->id]],
                 ],
             ],

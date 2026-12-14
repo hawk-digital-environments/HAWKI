@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
-
-final class AssistantDraftLockedException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantDraftLockedException extends AssistantUnprocessableException
 {
     public function __construct(
         public readonly string $reason,
@@ -15,11 +13,9 @@ final class AssistantDraftLockedException extends RuntimeException implements As
         parent::__construct($message);
     }
 
-    public static function forReason(string $reason): static
+    /** @param 'review_pending'|'release_in_preparation' $reason */
+    public static function forReason(string $reason): self
     {
-        return new static(
-            $reason,
-            \sprintf('Assistant draft is locked (%s) and cannot be modified.', $reason),
-        );
+        return new self($reason, \sprintf('Assistant draft is locked (%s) and cannot be modified.', $reason));
     }
 }

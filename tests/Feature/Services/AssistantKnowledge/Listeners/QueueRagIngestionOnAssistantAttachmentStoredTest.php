@@ -7,6 +7,7 @@ namespace Tests\Feature\Services\AssistantKnowledge\Listeners;
 use App\Services\AssistantKnowledge\Jobs\IngestAttachmentToRag;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Assistant\Events\AssistantAttachmentStoredEvent;
 use App\Services\Rag\Contracts\RagIngesterInterface;
@@ -31,23 +32,19 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
     {
         config(['rag.enabled' => true]);
         Queue::fake();
-        $assistant = $this->assistantWithAttachment('rag-listen-1');
+        [$assistant, $version, $attachment] = $this->assistantWithAttachment('rag-listen-1');
 
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('ensureDataset')
             ->once()
-            ->with('assistant_' . $assistant->id)
+            ->with("assistant_{$assistant->id}-{$version->id}")
             ->andReturn(true);
 
-        AssistantAttachmentStoredEvent::dispatch($assistant, $assistant->assistantAttachments()->first(), User::factory()->create());
+        AssistantAttachmentStoredEvent::dispatch($assistant, $attachment, User::factory()->create());
 
-        Queue::assertPushed(IngestAttachmentToRag::class, static function (IngestAttachmentToRag $job) use ($assistant): bool {
-            $attachment = $assistant->assistantAttachments()->first();
-
-            return $job->assistantId === $assistant->id && $job->assistantAttachmentId === $attachment->id;
+        Queue::assertPushed(IngestAttachmentToRag::class, static function (IngestAttachmentToRag $job) use ($version, $attachment): bool {
+            return $job->assistantVersionId === $version->id && $job->assistantAttachmentId === $attachment->id;
         });
-
-        $attachment = $assistant->assistantAttachments()->first();
 
         $this->assertDatabaseHas('assistant_attachments', [
             'id' => $attachment->id,
@@ -61,7 +58,7 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
         static::assertNotNull($batchId);
         $this->assertDatabaseHas('job_batches', [
             'id' => $batchId,
-            'name' => \sprintf('rag-ingestion-assistant-%d-attachment-%d', $assistant->id, $attachment->id),
+            'name' => \sprintf('rag-ingestion-assistant-%d-version-%d-attachment-%d', $assistant->id, $version->id, $attachment->id),
         ]);
     }
 
@@ -70,20 +67,20 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
         config(['rag.enabled' => true]);
         Queue::fake();
         Log::shouldReceive('warning')->once();
-        $assistant = $this->assistantWithAttachment('rag-listen-2');
+        [$assistant, , $attachment] = $this->assistantWithAttachment('rag-listen-2');
 
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('ensureDataset')
             ->once()
             ->andThrow(new \RuntimeException('rag server down'));
 
-        AssistantAttachmentStoredEvent::dispatch($assistant, $assistant->assistantAttachments()->first(), User::factory()->create());
+        AssistantAttachmentStoredEvent::dispatch($assistant, $attachment, User::factory()->create());
 
         // Best-effort: the upload is never blocked, the job retries provisioning.
         Queue::assertPushed(IngestAttachmentToRag::class);
 
         $this->assertDatabaseHas('assistant_attachments', [
-            'id' => $assistant->assistantAttachments()->first()->id,
+            'id' => $attachment->id,
             'rag_status' => 'pending',
         ]);
     }
@@ -93,19 +90,19 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
         config(['rag.enabled' => true]);
         Queue::fake();
         Log::shouldReceive('warning')->once();
-        $assistant = $this->assistantWithAttachment('rag-listen-3');
+        [$assistant, , $attachment] = $this->assistantWithAttachment('rag-listen-3');
 
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('ensureDataset')
             ->once()
             ->andReturn(false);
 
-        AssistantAttachmentStoredEvent::dispatch($assistant, $assistant->assistantAttachments()->first(), User::factory()->create());
+        AssistantAttachmentStoredEvent::dispatch($assistant, $attachment, User::factory()->create());
 
         Queue::assertPushed(IngestAttachmentToRag::class);
 
         $this->assertDatabaseHas('assistant_attachments', [
-            'id' => $assistant->assistantAttachments()->first()->id,
+            'id' => $attachment->id,
             'rag_status' => 'pending',
         ]);
     }
@@ -114,17 +111,17 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
     {
         config(['rag.enabled' => false]);
         Queue::fake();
-        $assistant = $this->assistantWithAttachment('rag-listen-4');
+        [$assistant, , $attachment] = $this->assistantWithAttachment('rag-listen-4');
 
         $this->mock(RagIngesterInterface::class)
             ->shouldNotReceive('ensureDataset');
 
-        AssistantAttachmentStoredEvent::dispatch($assistant, $assistant->assistantAttachments()->first(), User::factory()->create());
+        AssistantAttachmentStoredEvent::dispatch($assistant, $attachment, User::factory()->create());
 
         Queue::assertNothingPushed();
 
         $this->assertDatabaseHas('assistant_attachments', [
-            'id' => $assistant->assistantAttachments()->first()->id,
+            'id' => $attachment->id,
             'rag_status' => null,
         ]);
     }
@@ -140,7 +137,7 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
             ->shouldReceive('ensureDataset')
             ->andReturn(true);
 
-        $assistant = Assistant::factory()->create(['release_stage' => 'organizational']);
+        $assistant = Assistant::factory()->withDraft()->create(['release_stage' => 'organizational']);
         $this->stubFileStorageForUpload();
 
         $this->actingAsUser(User::find($assistant->creator_id));
@@ -159,12 +156,13 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
     }
 
     /**
-     * @return array{0: Assistant, 1: AssistantAttachment}
+     * @return array{0: Assistant, 1: AssistantVersion, 2: AssistantAttachment}
      */
-    private function assistantWithAttachment(string $uuid): Assistant
+    private function assistantWithAttachment(string $uuid): array
     {
         $assistant = Assistant::factory()->create();
-        $assistant->assistantAttachments()->create([
+        $version = $assistant->release()->firstOrFail();
+        $attachment = $version->assistantAttachments()->create([
             'uuid' => $uuid,
             'name' => 'knowledge.pdf',
             'type' => 'document',
@@ -172,7 +170,7 @@ class QueueRagIngestionOnAssistantAttachmentStoredTest extends TestCase
             'user_id' => $assistant->creator_id,
         ]);
 
-        return $assistant->refresh();
+        return [$assistant->refresh(), $version, $attachment];
     }
 
     /**

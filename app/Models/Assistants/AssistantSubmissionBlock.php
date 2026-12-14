@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Models\Assistants;
 
 use App\Models\User;
+use App\Policies\AssistantSubmissionBlockPolicy;
 use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int                             $user_id
  */
 #[Table('assistant_submission_blocks')]
+#[UsePolicy(AssistantSubmissionBlockPolicy::class)]
 class AssistantSubmissionBlock extends Model
 {
     protected $fillable = [

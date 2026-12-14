@@ -11,6 +11,7 @@ use App\Services\Assistant\Events\AssistantDraftCreatedEvent;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\StoredFileCategory;
 use App\Services\Storage\Values\StoredFileIdentifier;
+use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -22,9 +23,8 @@ class CopyAssistantFilesOnDraftCreation implements ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
+    use Queueable;
     use SerializesModels;
-
-    public bool $afterCommit = true;
 
     public int $tries = 5;
 
@@ -36,6 +36,8 @@ class CopyAssistantFilesOnDraftCreation implements ShouldQueue
         private readonly Dispatcher $events,
         private readonly LoggerInterface $logger,
     ) {
+        // File work never runs inside the transaction that cloned the rows.
+        $this->afterCommit = true;
     }
 
     public function handle(AssistantDraftCreatedEvent $event): void

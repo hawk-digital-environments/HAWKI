@@ -11,7 +11,7 @@ use App\Services\Assistant\Agents\AssistantChatAgentFactory;
 use App\Services\Ai\Agents\Implementations\Chat\ChatAgentFromLegacyRequestFactory;
 use App\Services\Ai\AiService;
 use App\Services\Ai\Models\Flags\Values\AiModelFlags;
-use App\Services\Ai\Models\Repositories\AiModelRepository;
+use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\Models\Settings\Values\AiModelSettings;
 use App\Services\Ai\Providers\Adapters\Contracts\ProviderAdapterInterface;
 use App\Services\Ai\Providers\AiProviderProxyResolver;
@@ -361,8 +361,10 @@ class ChatAgentAssistantPayloadTransformationTest extends TestCase
             $mock->shouldReceive('resolveForModel')->andReturn($proxy);
         });
 
-        $this->mock(AiModelRepository::class, fn ($mock) => $mock->shouldReceive('findOneOrFail')
-            ->andReturnUsing(fn (string $modelId): AiModel => $this->makeModel($modelId)));
+        $modelFinder = $this->createMock(ModelFinder::class);
+        $modelFinder->method('findOrFail')
+            ->willReturnCallback(fn (string|int $modelId): AiModel => $this->makeModel((string)$modelId));
+        $this->app->instance(ModelFinder::class, $modelFinder);
     }
 
     private function makeModel(string $modelId = 'inventore-model'): AiModel
@@ -378,7 +380,7 @@ class ChatAgentAssistantPayloadTransformationTest extends TestCase
             static fn (string $key): mixed => match ($key) {
                 'flags' => $flags,
                 'model_id' => $modelId,
-                'settings' => AiModelSettings::fromArray(['tool_calling' => true]),
+                'settings' => AiModelSettings::fromArray(['tool_calling' => true])->useServiceContainerFallback(true),
                 default => null,
             }
         );

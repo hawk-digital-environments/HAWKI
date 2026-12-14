@@ -37,22 +37,16 @@ class AssistantActionLinksTest extends TestCase
                             'href' => "{$base}/relationships/shared-users",
                             'meta' => ['message' => 'ALLOWED'],
                         ],
-                        'detachAssistantTags' => [
-                            'href' => "{$base}/relationships/assistant-tags",
+                        'viewDraft' => [
+                            'href' => "{$base}/relationships/draft",
                             'meta' => ['message' => 'ALLOWED'],
                         ],
-                        'detachAiTools' => [
-                            'href' => "{$base}/relationships/ai-tools",
+                        'viewRelease' => [
+                            'href' => "{$base}/relationships/release",
                             'meta' => ['message' => 'ALLOWED'],
                         ],
-                        // Attach / update verbs resolve to the correct relation too.
-                        'attachAssistantTags' => [
-                            'href' => "{$base}/relationships/assistant-tags",
-                            'meta' => ['message' => 'ALLOWED'],
-                        ],
-                        // Read verb ("show") maps to the "view*" ability.
-                        'viewAiTools' => [
-                            'href' => "{$base}/relationships/ai-tools",
+                        'viewReviews' => [
+                            'href' => "{$base}/relationships/reviews",
                             'meta' => ['message' => 'ALLOWED'],
                         ],
                         // Custom /actions/ routes keep working.
@@ -67,7 +61,7 @@ class AssistantActionLinksTest extends TestCase
     public function testNonOwnerSeesDeniedRelationshipActionLinks(): void
     {
         $owner = User::factory()->create();
-        // organisational => visible to the other user, but writes are owner-only.
+        // organisational => visible to the other user, but privileged links are denied.
         $assistant = Assistant::factory()->create([
             'creator_id' => $owner->id,
             'release_stage' => 'organizational',
@@ -87,8 +81,12 @@ class AssistantActionLinksTest extends TestCase
                             'href' => "{$base}/relationships/shared-users",
                             'meta' => ['message' => 'DENIED'],
                         ],
-                        'attachAiTools' => [
-                            'href' => "{$base}/relationships/ai-tools",
+                        'viewDraft' => [
+                            'href' => "{$base}/relationships/draft",
+                            'meta' => ['message' => 'DENIED'],
+                        ],
+                        'viewReviews' => [
+                            'href' => "{$base}/relationships/reviews",
                             'meta' => ['message' => 'DENIED'],
                         ],
                     ],

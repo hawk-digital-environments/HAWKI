@@ -31,6 +31,20 @@ readonly class AssistantDraftService
     ) {
     }
 
+    /**
+     * The builder's "create draft" entry point: a fresh draft from the
+     * release row when one exists, an empty draft otherwise (an assistant
+     * that never released, or whose only draft was discarded).
+     */
+    public function createDraft(Assistant $identity): AssistantVersion
+    {
+        if (null === $this->assistantRepository->releaseRow($identity->id)) {
+            return $this->createEmpty($identity);
+        }
+
+        return $this->createFromRelease($identity);
+    }
+
     public function createEmpty(Assistant $identity): AssistantVersion
     {
         return $this->draftRepository->transaction(function () use ($identity): AssistantVersion {

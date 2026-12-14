@@ -23,12 +23,12 @@ class AssistantRelationshipRoutesTest extends TestCase
     {
         [$assistant, $users] = $this->stakeholders();
         $tag = AssistantTag::create(['text' => 'php']);
-        $assistant->assistantTags()->attach($tag);
+        $assistant->release()->first()->assistantTags()->attach($tag);
 
-        $url = "/api/hawki/v1/assistants/{$assistant->id}/assistant-tags";
+        $url = "/api/hawki/v1/assistants/{$assistant->id}?include=release.assistant_tags";
 
         // The assistant is public (organizational), so every viewer passes
-        // `view`, and tags are public-tier — everyone gets 200.
+        // `view`, and release tags are public-tier — everyone gets 200.
         foreach ($users as $user) {
             $this->actingAsUser($user);
             $this->jsonApiRaw('get', $url)->assertOk();
@@ -65,17 +65,17 @@ class AssistantRelationshipRoutesTest extends TestCase
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $prompt = $assistant->assistantUserPrompts()->create(['text' => 'hi']);
+        $prompt = $assistant->release()->first()->assistantUserPrompts()->create(['text' => 'hi']);
 
-        // assistant-user-prompts is write-only: the assistant relationship is set
+        // assistant-user-prompts is write-only: the assistant_version relationship is set
         // on create but exposes no read endpoints, so both related and relationship
         // URLs are gone (404) regardless of who is asking.
         $this->actingAsUser($owner);
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}/assistant")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}/assistant-version")
             ->assertNotFound();
 
         $this->actingAsUser(User::factory()->create());
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}/assistant")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}/assistant-version")
             ->assertNotFound();
     }
 
@@ -103,22 +103,20 @@ class AssistantRelationshipRoutesTest extends TestCase
         $this->jsonApiRaw('get', "/api/hawki/v1/assistant-feedback/{$feedback->id}/user")->assertNotFound();
     }
 
-    public function testAssistantShowAdvertisesResolvableTagsRelatedLink(): void
+    public function testAssistantShowAdvertisesResolvableReleaseRelatedLink(): void
     {
         $owner = User::factory()->create();
         $assistant = Assistant::factory()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $tag = AssistantTag::create(['text' => 'php']);
-        $assistant->assistantTags()->attach($tag);
 
         $this->actingAsUser($owner);
 
         $show = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")->assertOk();
-        $related = $show->json('data.relationships.assistant_tags.links.related');
+        $related = $show->json('data.relationships.release.links.related');
 
-        self::assertNotNull($related, 'assistant_tags related link must be advertised');
+        self::assertNotNull($related, 'release related link must be advertised');
         $this->jsonApiRaw('get', $related)->assertOk();
     }
 

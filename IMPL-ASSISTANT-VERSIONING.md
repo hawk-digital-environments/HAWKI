@@ -128,24 +128,56 @@
 ---
 
 ### Stage 1.6 — JSON:API Surface, Policies, OpenAPI & Client Schema
-- **Status:** `[ ] Not started`
-- **Design docs to validate:**
-  - `04-05-json-api-surface.md`
-  - `04-05-json-api-surface.example.md`
+- **Status:** `[x] Complete` — full PHP suite green (PHPStan, unit 2 779, feature 685), MySQL `migrate:fresh --seed` verified, JS 48/48.
+- **Design docs validated:**
+  - `04-05-json-api-surface.md` + `04-05-json-api-surface.example.md`
   - `04-06-content-resolution.md` (OpenAPI & client schema)
   - `01-01-contracts-and-stability.md` (no `authorizable(): false`, error contract)
   - `07-open-questions.md` (P-5)
-- **Scope:**
-  - Rework `AssistantSchema` & requests (identity surface, handle-while-null, `draft`/`release`/`pending_release`/`reviews`, `actions/release`, `actions/unpublish`, `actions/abort-release`; remove `actions/rollback`).
-  - Build `AssistantVersionsController` and rework `AssistantVersionSchema` & requests (`POST`, `GET`, `PATCH` with `updating()` lock guard + `warning` on release, `DELETE` draft).
-  - Rework `AssistantReviewSchema` & `AssistantReviewController` + `POST /assistant-reviews/{id}/transitions/{transition}` (empty body, `where` constraint; remove writable `status`).
-  - Add `assistant-submission-blocks` resource (`GET`, `actions/block`, `actions/unblock`).
-  - Rework `AssistantPolicy`, `AssistantVersionPolicy`, `AssistantReviewPolicy`, add `AssistantSubmissionBlockPolicy`.
-  - Rework OpenAPI `ExampleBuilder` and `ClientSchemaGenerator`.
-- **Tests to create / rewrite:**
-  - **New:** `AssistantDraftTest`, `AssistantUnpublishTest`, `AssistantAbortReleaseTest`, `AssistantWarningTest`, `AssistantSubmissionBlockTest`, `AssistantVersionPublishTest` (regression: release stays live & chattable while draft is edited/reviewed/in-pipeline).
-  - **Rewrite:** `AssistantReleaseTest`, `AssistantReviewTest`, `AssistantUpdateTest`, `AssistantRemixTest`, `AssistantChildResourcePolicyTest`, `AssistantIncludeTest`, `AssistantAttachmentTest`, `AssistantVersioningTest` (drop rollback), OpenAPI hydration tests, and `Fixtures/Assistant.php`.
-- **Verification:** `bin/env test php feature` + `bin/env test php stan`.
+- **Scope delivered:**
+  - `assistants` = identity: `handle` (one write while null), computed `draft_locked` / `lock_reason` / `is_favorite`; relationships `draft`, `release`, `pending_release`, `reviews` (+ identity-level ones). Actions kept, plus `actions/unpublish` and `actions/abort-release`; `actions/rollback` removed.
+  - `assistant-versions` = content rows (`AssistantVersionsController`: show / store / update / destroy + related + `ai_tools`/`assistant_tags` relationship writes). Draft guard runs in `updating()` → 422.
+  - Children (`assistant-avatars`, `assistant-setting-values`, `assistant-user-prompts`) take the relationship **`assistant_version`**.
+  - `assistant-reviews`: only `message` writable; decisions via `POST …/transitions/{open|approve|deny|cancel|abort}`.
+  - New resource `assistant-submission-blocks` (scoped index, `actions/block`, `actions/unblock`).
+  - Policies: `AssistantPolicy`, `AssistantVersionPolicy`, `AssistantReviewPolicy`, `AssistantSubmissionBlockPolicy`, child policies.
+  - Domain exceptions map to HTTP: record conditions → 422 (`AssistantUnprocessableException`), block → 403 with the stored reason.
+  - OpenAPI / client schema: static tables reworked; client schema gained a `transitions` inventory (review transitions).
+  - Tests: `AssistantUpdateTest`, `AssistantReleaseTest`, `AssistantReviewTest`, `AssistantAttachmentTest`, `AssistantIncludeTest` rewritten; new `AssistantDraftTest`, `AssistantVersionPublishTest`, `AssistantUnpublishTest`, `AssistantAbortReleaseTest`, `AssistantWarningTest`, `AssistantSubmissionBlockTest`, `AssistantSeederTest`; `AssistantVersioningTest` (rollback/freeze/version journal) deleted — replaced by the lifecycle suites.
+- **Plan gaps filled (plan-level decisions, revisitable):**
+  1. Child → row relationship is named `assistant_version` (plan showed only the review precedent).
+  2. Computed attributes are snake_case on the wire (`draft_locked`, `lock_reason`), matching every other attribute; the plan spelled them camelCase.
+  3. `POST /assistant-versions` on an identity without a release row creates an **empty** draft (the plan only described "clone the release"), so an identity can never become unreachable after its only draft is discarded.
+  4. `actions/release` answers with the refetched identity + `meta.review` (public) / `meta.pending_release` (private).
+  5. Sending `status` on a review PATCH is an explicit 422 (the field left the schema, so field validation alone would drop it silently).
+  6. A blank `warning` normalizes to `null`.
+- **Bugs the new tests found and fixed:**
+  - `AssistantVersionsController` lacked the `Destroy` / `FetchRelated` / `FetchRelationship` actions (500 on decline and on related GETs); relationship requests validated against the wrong rule set.
+  - Discarding a non-draft row answered 403 from the policy — the "draft only" rule is a record condition (422), evaluated after the tier check.
+  - A `null` handle cleared an already-set handle (the request rule alone did not catch it). Handles are now immutable on the one seam every write passes: `AssistantObserver::updating()`.
+  - Remix copied `ai_tools` across organizations before the organization gate ran.
+  - `POST /assistants?include=draft` answered with a stale null `draft` linkage.
+  - Nested includes bypassed the privileged tier (`release.assistant_attachments`, `release.assistant_setting_values`, `release.ai_tools`, `release.reviews` readable by any viewer). Sensitive segments below a content row are now authorized against that row, and the index narrows for nested sensitive paths.
+  - Blocked users got 403 on unrelated responses (e.g. editing a draft) because the policies **threw** during action-link serialization. Policies now deny (carrying the stored reason); they never throw.
+  - Block index scoping looked for the admin's pivot on the blocked user's membership; it now intersects organizations.
+  - Two content readers were missed in Stage 1.3: `OpenaiResponseRequest` (model policy) and `StorageProxyController` (file streaming now gated by the row's privileged `view`).
+  - Transform migration on SQLite: the `assistants` rebuild cascaded into the freshly filled content rows when foreign keys were enforced; the migration now owns the FK state on SQLite. (MySQL alters in place — unaffected.)
+  - `AssistantSeeder` collided with the factory's default release row.
+- **Out-of-feature fixes required for the green gateway (all red on the base branch):**
+  - `AssistantFactory` routes content attributes into a content row (default: one private release row; `bare()`, `draftOnly()`, `released()`, `withDraft()`).
+  - `ClientSchemaTest`: 32 red → the client-schema endpoint throws under PHPUnit because `ServiceLocator` refuses container fallback in tests; the test now enables it for the resolved schemas.
+  - OpenAPI tests (10 red): spec generation introspects the upload action's rules, which call the file-converter over HTTP — stubbed (`StubsFileStorageMimeTypes`). `/openapi.json` sits in the authenticated route group (since #502); the stale "is public" test was corrected to the real contract.
+  - Five feature classes used `DatabaseTransactions` with `DB_DATABASE=:memory:` forced — every test got a fresh empty database. They use `RefreshDatabase` now.
+  - `RegistrationSchema` and `SpaAuthFlowTest` purged the shared `sqlite` connection, discarding the database for every later test → isolated on their own connections.
+  - `attachments.ai_conv_msg_id` stored generated column compared `'App\\Models\\AiConvMsg'`: MySQL unescapes it, SQLite does not → backslash-free comparison (`REPLACE(attachable_type, CHAR(92), '')`), identical semantics on both engines.
+  - `ChatAgentAssistantPayloadTransformationTest` mocked the obsolete `AiModelRepository::findOneOrFail`; the app resolves through `ModelFinder`.
+  - `AssistantVersioningMigrationTest` restores the shared schema in `tearDown()`.
+- **Carried into Stage 1.7 (frontend):**
+  - Draft id comes from `include=draft` (`data.relationships.draft.data.id`) or the store response.
+  - Autosave → `PATCH /assistant-versions/{draftId}` (content + `assistant_tags` / `ai_tools` inline); handle → `PATCH /assistants/{id}` while null.
+  - Builder states read `draft_locked` / `lock_reason` (`review_pending` | `release_in_preparation`), `reviews[].status`, and the block resource.
+  - Denial = `PATCH {message}` then `POST transitions/deny`; decisions are in the client schema under `resources.assistant-reviews.transitions`.
+  - There is **no filter for "draft next to no release"** (`filter[release_stage]=draft` matches nothing by design) — decide in Stage 1.7 whether the drafts page needs one.
 
 ---
 

@@ -18,6 +18,7 @@ use App\JsonApi\V1\AssistantAvatars\AssistantAvatarSchema;
 use App\JsonApi\V1\AssistantAttachments\AssistantAttachmentSchema;
 use App\JsonApi\V1\Assistants\AssistantSchema;
 use App\JsonApi\V1\AssistantSettings\AssistantSettingSchema;
+use App\JsonApi\V1\AssistantSubmissionBlocks\AssistantSubmissionBlockSchema;
 use App\JsonApi\V1\AssistantSettingValues\AssistantSettingValueSchema;
 use App\JsonApi\V1\AssistantCategories\AssistantCategorySchema;
 use App\JsonApi\V1\AssistantFeedback\AssistantFeedbackSchema;
@@ -82,6 +83,7 @@ class Server extends BaseServer
             AssistantCategorySchema::class,
             AssistantFeedbackSchema::class,
             AssistantReviewSchema::class,
+            AssistantSubmissionBlockSchema::class,
             AssistantTagSchema::class,
             AssistantUserPromptSchema::class,
             AssistantVersionSchema::class,

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Exceptions;
 
-use RuntimeException;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
-final class AssistantSubmissionBlockedException extends RuntimeException implements AssistantExceptionInterface
+final class AssistantSubmissionBlockedException extends AccessDeniedHttpException implements AssistantExceptionInterface
 {
     public function __construct(
         public readonly string $reason,
@@ -15,11 +15,8 @@ final class AssistantSubmissionBlockedException extends RuntimeException impleme
         parent::__construct($message);
     }
 
-    public static function forReason(string $reason): static
+    public static function forReason(string $reason): self
     {
-        return new static(
-            $reason,
-            \sprintf('User is blocked from assistant creation and release submission: %s', $reason),
-        );
+        return new self($reason, \sprintf('User is blocked from assistant creation and release submission: %s', $reason));
     }
 }

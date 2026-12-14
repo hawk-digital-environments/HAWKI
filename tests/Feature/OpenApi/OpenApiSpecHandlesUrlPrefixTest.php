@@ -9,6 +9,7 @@ use App\Services\OpenApi\Builders\PathBuilder;
 use LaravelJsonApi\Core\Server\Server as BaseServer;
 use LaravelJsonApi\Core\Support\AppResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
+use Tests\Feature\OpenApi\Fixtures\StubsFileStorageMimeTypes;
 use Tests\Feature\OpenApi\Fixtures\TestServer;
 use Tests\Feature\OpenApi\Fixtures\TestingController;
 use Tests\TestCase;
@@ -16,6 +17,8 @@ use Tests\TestCase;
 #[CoversClass(PathBuilder::class)]
 class OpenApiSpecHandlesUrlPrefixTest extends TestCase
 {
+    use StubsFileStorageMimeTypes;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -27,6 +30,7 @@ class OpenApiSpecHandlesUrlPrefixTest extends TestCase
             return $server;
         });
 
+        $this->stubFileStorageMimeTypes();
         $this->registerPrefixedRoutes();
     }
 
