@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assistant;
 
 use App\Models\Ai\AiTool;
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Assistant\Contracts\AgentTool;
@@ -49,33 +49,33 @@ class AssistantRunComposer
     ) {
     }
 
-    public function compose(Assistant $assistant, ?User $actor = null): ComposedAssistantRun
+    public function compose(AssistantVersion $version, ?User $actor = null): ComposedAssistantRun
     {
-        $assistant->loadMissing(['ai_tools', 'assistantAttachments']);
+        $version->loadMissing(['ai_tools', 'assistantAttachments']);
 
-        $activeAgentTools = $this->activeAgentTools($assistant, $actor);
+        $activeAgentTools = $this->activeAgentTools($version, $actor);
         $activeKeys = array_map(static fn (AgentTool $tool): string => $tool->key(), $activeAgentTools);
-        $usageInstructions = $this->usageInstructions($activeAgentTools, $assistant, $actor);
-        $agentToolStrings = $this->agentToolTransferStrings($activeAgentTools, $assistant, $actor);
+        $usageInstructions = $this->usageInstructions($activeAgentTools, $version, $actor);
+        $agentToolStrings = $this->agentToolTransferStrings($activeAgentTools, $version, $actor);
 
         return new ComposedAssistantRun(
             systemPrompt: $this->promptComposer->compose(
-                $assistant,
+                $version,
                 $actor,
                 knowledgeHandledByAgentTool: in_array(WellKnownCapabilities::KNOWLEDGE_BASE, $activeKeys, true),
                 agentToolInstructions: $usageInstructions,
             ),
-            modelId: $assistant->model,
-            allowModelSelect: $assistant->allow_model_select,
+            modelId: $version->model,
+            allowModelSelect: $version->allow_model_select,
             params: array_filter([
-                'temp' => $assistant->temp,
-                'top_p' => $assistant->top_p,
-                'max_tokens' => $assistant->max_tokens,
+                'temp' => $version->temp,
+                'top_p' => $version->top_p,
+                'max_tokens' => $version->max_tokens,
             ]),
             toolTransferStrings: [
-                ...($assistant->capabilities ?? []),
-                ...$assistant->ai_tools
-                    ->reject(fn (AiTool $tool): bool => $this->isSupersededByGrant($tool, $assistant, $agentToolStrings))
+                ...($version->capabilities ?? []),
+                ...$version->ai_tools
+                    ->reject(fn (AiTool $tool): bool => $this->isSupersededByGrant($tool, $version, $agentToolStrings))
                     ->map(fn (AiTool $tool): string => $tool->name)
                     ->values()
                     ->all(),
@@ -91,12 +91,12 @@ class AssistantRunComposer
      *
      * @return list<AgentTool>
      */
-    private function activeAgentTools(Assistant $assistant, ?User $actor): array
+    private function activeAgentTools(AssistantVersion $version, ?User $actor): array
     {
         $active = [];
 
         foreach ($this->agentTools as $agentTool) {
-            if ($agentTool->isAvailable($assistant, $actor)) {
+            if ($agentTool->isAvailable($version, $actor)) {
                 $active[] = $agentTool;
             }
         }
@@ -113,7 +113,7 @@ class AssistantRunComposer
      *
      * @param list<string> $agentToolStrings
      */
-    private function isSupersededByGrant(AiTool $tool, Assistant $assistant, array $agentToolStrings): bool
+    private function isSupersededByGrant(AiTool $tool, AssistantVersion $version, array $agentToolStrings): bool
     {
         if (!in_array($tool->name, $this->grantedToolNames($agentToolStrings), true)) {
             return false;
@@ -121,7 +121,7 @@ class AssistantRunComposer
 
         $this->logger->warning(
             'Attached ai_tool is superseded by an active agent tool with the same name — the ambient grant wins; rename the attached tool or remove the attachment',
-            ['tool_name' => $tool->name, 'assistant_id' => $assistant->id],
+            ['tool_name' => $tool->name, 'assistant_id' => $version->assistant_id, 'assistant_version_id' => $version->id],
         );
 
         return true;
@@ -158,12 +158,12 @@ class AssistantRunComposer
      *
      * @return list<string>
      */
-    private function agentToolTransferStrings(array $activeAgentTools, Assistant $assistant, ?User $actor): array
+    private function agentToolTransferStrings(array $activeAgentTools, AssistantVersion $version, ?User $actor): array
     {
         $strings = [];
 
         foreach ($activeAgentTools as $agentTool) {
-            $strings = [...$strings, ...$agentTool->toolTransferStrings($assistant, $actor)];
+            $strings = [...$strings, ...$agentTool->toolTransferStrings($version, $actor)];
         }
 
         return $strings;
@@ -178,12 +178,12 @@ class AssistantRunComposer
      *
      * @return list<string>
      */
-    private function usageInstructions(array $activeAgentTools, Assistant $assistant, ?User $actor): array
+    private function usageInstructions(array $activeAgentTools, AssistantVersion $version, ?User $actor): array
     {
         $instructions = [];
 
         foreach ($activeAgentTools as $agentTool) {
-            $module = $agentTool->usageInstructions($assistant, $actor);
+            $module = $agentTool->usageInstructions($version, $actor);
 
             if ($module !== null && $module !== '') {
                 $instructions[] = $module;

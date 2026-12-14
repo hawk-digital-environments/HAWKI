@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\AssistantKnowledge\AgentTools;
 
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Assistant\Contracts\AgentTool;
 use App\Services\AssistantKnowledge\Values\AssistantKnowledgePromptTemplate;
+use App\Services\AssistantKnowledge\Values\RagDatasetId;
 use App\Services\Rag\Config\RagConfig;
 use Illuminate\Container\Attributes\Singleton;
 
@@ -45,15 +46,15 @@ final class RagKnowledgeAgentTool implements AgentTool
         return WellKnownCapabilities::KNOWLEDGE_BASE;
     }
 
-    public function isAvailable(Assistant $assistant, ?User $actor = null): bool
+    public function isAvailable(AssistantVersion $version, ?User $actor = null): bool
     {
-        return $this->config->enabled && $assistant->assistantAttachments->isNotEmpty();
+        return $this->config->enabled && $version->assistantAttachments->isNotEmpty();
     }
 
-    public function toolTransferStrings(Assistant $assistant, ?User $actor = null): array
+    public function toolTransferStrings(AssistantVersion $version, ?User $actor = null): array
     {
         $settings = json_encode(
-            ['dataset_id' => $this->config->datasetPrefix . $assistant->id],
+            ['dataset_id' => RagDatasetId::forVersionRow($this->config, $version->assistant_id, $version->id)],
             JSON_THROW_ON_ERROR,
         );
 
@@ -65,7 +66,7 @@ final class RagKnowledgeAgentTool implements AgentTool
      * this tool is active, referencing the query tool by the name the
      * model sees in its tool list.
      */
-    public function usageInstructions(Assistant $assistant, ?User $actor = null): string
+    public function usageInstructions(AssistantVersion $version, ?User $actor = null): string
     {
         return strtr(AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL, [
             '{{tool_name}}' => $this->config->queryToolName,

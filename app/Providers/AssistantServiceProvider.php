@@ -83,13 +83,31 @@ class AssistantServiceProvider extends ServiceProvider
 
         $this->app->extend(
             HawkiExtensionsRegistry::class,
-            static fn (HawkiExtensionsRegistry $registry): HawkiExtensionsRegistry => $registry->declare(
-                'assistant_handle',
-                [
-                    'payload.hawkiExtensions' => ['nullable', 'string', 'max:255', 'exists:assistants,handle'],
-                    'payload.messages.*.hawkiExtensions' => ['nullable', 'string', 'max:255'],
-                ],
-            ),
+            static fn (HawkiExtensionsRegistry $registry): HawkiExtensionsRegistry => $registry
+                ->declare(
+                    'assistant_handle',
+                    [
+                        'payload.hawkiExtensions' => [
+                            'nullable',
+                            'string',
+                            'max:255',
+                            'exists:assistants,handle',
+                            'prohibits:payload.hawkiExtensions.assistant_version',
+                        ],
+                        'payload.messages.*.hawkiExtensions' => ['nullable', 'string', 'max:255'],
+                    ],
+                )
+                ->declare(
+                    'assistant_version',
+                    [
+                        'payload.hawkiExtensions' => [
+                            'nullable',
+                            'integer',
+                            'exists:assistant_versions,id',
+                            'prohibits:payload.hawkiExtensions.assistant_handle',
+                        ],
+                    ],
+                ),
         );
     }
 }

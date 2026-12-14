@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant;
 
-use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantSetting;
 use App\Models\Assistants\AssistantSettingValue;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Agents\Utils\ExtractTextCollector;
 use App\Services\Assistant\Values\AssistantPromptTemplate;
@@ -32,11 +32,11 @@ class AssistantPromptComposer
      *                                            agent tools, appended before
      *                                            the knowledge-files fragment
      */
-    public function compose(Assistant $assistant, ?User $actor = null, bool $knowledgeHandledByAgentTool = false, array $agentToolInstructions = []): string
+    public function compose(AssistantVersion $version, ?User $actor = null, bool $knowledgeHandledByAgentTool = false, array $agentToolInstructions = []): string
     {
-        $prompt = $assistant->system_prompt ?? '';
+        $prompt = $version->system_prompt ?? '';
 
-        $values = $assistant->settingValues()->with('setting')->get();
+        $values = $version->settingValues()->with('setting')->get();
 
         $effectiveValues = $this->resolveEffectiveValues($values);
 
@@ -56,11 +56,11 @@ class AssistantPromptComposer
         }
 
         // The token-budget module is composed in code rather than read from a
-        // settings row: max_tokens is a plain assistant column, and the module
+        // settings row: max_tokens is a plain content column, and the module
         // must cooperate with the answer_style target captured above. Appended
         // before the knowledge-files fragment, which stays last (see below).
         $lengthFragment = AssistantPromptTemplate::answerLength(
-            (int) ($assistant->max_tokens ?? 0),
+            (int) ($version->max_tokens ?? 0),
             $answerStyle,
         );
 
@@ -78,7 +78,7 @@ class AssistantPromptComposer
             $prompt .= "\n\n" . $module;
         }
 
-        $attachmentFragment = $this->resolveAttachmentFragment($assistant, $actor, $knowledgeHandledByAgentTool);
+        $attachmentFragment = $this->resolveAttachmentFragment($version, $actor, $knowledgeHandledByAgentTool);
 
         if ('' !== $attachmentFragment) {
             $prompt .= "\n\n" . $attachmentFragment;
@@ -106,23 +106,23 @@ class AssistantPromptComposer
      * when an agent tool delivers the knowledge instead, its
      * usage-instruction module takes this fragment's place as the tail.
      */
-    private function resolveAttachmentFragment(Assistant $assistant, ?User $actor, bool $knowledgeHandledByAgentTool): string
+    private function resolveAttachmentFragment(AssistantVersion $version, ?User $actor, bool $knowledgeHandledByAgentTool): string
     {
         if ($knowledgeHandledByAgentTool) {
             return '';
         }
 
-        if (!$this->actorMayUseKnowledge($assistant, $actor)) {
+        if (!$this->actorMayUseKnowledge($version, $actor)) {
             return '';
         }
 
-        if ($assistant->assistantAttachments->isEmpty()) {
+        if ($version->assistantAttachments->isEmpty()) {
             return '';
         }
 
         $blocks = [];
 
-        foreach ($assistant->assistantAttachments as $attachment) {
+        foreach ($version->assistantAttachments as $attachment) {
             $file = $this->fileStorage->retrieve(StoredFileIdentifier::fromAssistantAttachment($attachment));
 
             if (null === $file) {
@@ -155,13 +155,13 @@ class AssistantPromptComposer
      * knowledge files injected: viewers pass the `view` gate; a missing
      * actor only passes for publicly visible assistants.
      */
-    private function actorMayUseKnowledge(Assistant $assistant, ?User $actor): bool
+    private function actorMayUseKnowledge(AssistantVersion $version, ?User $actor): bool
     {
         if (null === $actor) {
-            return \in_array($assistant->release_stage, AssistantReleaseStage::publiclyVisibleCases(), true);
+            return \in_array($version->release_stage, AssistantReleaseStage::publiclyVisibleCases(), true);
         }
 
-        return $this->gate->forUser($actor)->check('view', $assistant);
+        return $this->gate->forUser($actor)->check('view', $version->assistant);
     }
 
     /**

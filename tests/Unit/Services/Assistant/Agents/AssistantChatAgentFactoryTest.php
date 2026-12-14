@@ -4,12 +4,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\Assistant\Agents;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Agents\Contracts\AgentInterface;
 use App\Services\Ai\Agents\Implementations\Chat\ChatAgentFromLegacyRequestFactory;
 use App\Services\Assistant\Agents\AssistantChatAgentFactory;
 use App\Services\Assistant\AssistantRunComposer;
 use App\Services\Assistant\Repositories\AssistantRepository;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\ComposedAssistantRun;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Contracts\Auth\Guard;
@@ -81,20 +83,37 @@ class AssistantChatAgentFactoryTest extends TestCase
 
     private function makeAssistant(array $attributes = []): Assistant
     {
-        return new Assistant(array_merge([
+        $assistant = new Assistant();
+        $assistant->forceFill(array_merge([
+            'id' => 1,
             'handle' => 'math-tutor',
+        ], $attributes));
+
+        return $assistant;
+    }
+
+    private function makeReleaseRow(Assistant $assistant, array $attributes = []): AssistantVersion
+    {
+        $row = new AssistantVersion();
+        $row->forceFill(array_merge([
+            'id' => 900,
+            'assistant_id' => $assistant->id,
             'model' => 'assistant-model',
             'allow_model_select' => false,
+            'release_state' => AssistantReleaseState::RELEASE,
         ], $attributes));
+
+        return $row;
     }
 
     /**
      * Configures the repository/composer collaborators for a successfully
      * resolved, visible assistant with a composed run.
      */
-    private function givenVisibleAssistant(?Assistant $assistant = null, ?ComposedAssistantRun $run = null): Assistant
+    private function givenVisibleAssistant(?Assistant $assistant = null, ?ComposedAssistantRun $run = null, array $releaseOverrides = []): Assistant
     {
         $assistant ??= $this->makeAssistant();
+        $releaseRow = $this->makeReleaseRow($assistant, $releaseOverrides);
 
         $this->assistantRepository
             ->method('findOneByHandle')
@@ -102,12 +121,15 @@ class AssistantChatAgentFactoryTest extends TestCase
         $this->assistantRepository
             ->method('isVisibleTo')
             ->willReturnCallback(fn (Assistant $candidate, User $user): bool => $candidate === $assistant && $user === $this->actor);
+        $this->assistantRepository
+            ->method('releaseRow')
+            ->willReturnCallback(static fn (int $assistantId): ?AssistantVersion => $assistantId === $assistant->id ? $releaseRow : null);
         $this->runComposer
             ->method('compose')
-            ->willReturn($run ?? new ComposedAssistantRun(
+            ->willReturnCallback(fn (): ComposedAssistantRun => $run ?? new ComposedAssistantRun(
                 systemPrompt: 'Composed assistant prompt.',
-                modelId: $assistant->model,
-                allowModelSelect: $assistant->allow_model_select,
+                modelId: 'assistant-model',
+                allowModelSelect: false,
                 params: ['temp' => 0.3],
                 toolTransferStrings: ['assistant_tool'],
             ));
@@ -240,7 +262,7 @@ class AssistantChatAgentFactoryTest extends TestCase
 
     public function testItKeepsTheClientModelWhenTheAssistantAllowsSelection(): void
     {
-        $this->givenVisibleAssistant($this->makeAssistant(['allow_model_select' => true]));
+        $this->givenVisibleAssistant(releaseOverrides: ['allow_model_select' => true]);
         $captured = $this->expectDelegation();
 
         $this->sut->createAgent($this->makeRequest(

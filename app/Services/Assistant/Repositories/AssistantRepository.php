@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace App\Services\Assistant\Repositories;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantSharedUser;
 use App\Models\Assistants\AssistantShareLink;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Exceptions\UnshareableUserException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
+use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Assistant\Values\AssistantShare;
 use App\Services\Assistant\Values\AssistantShareGrant;
 use App\Services\Storage\Values\StoredFileIdentifier;
@@ -22,6 +26,9 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 
+/**
+ * @api
+ */
 #[UseModel(Assistant::class)]
 class AssistantRepository extends AbstractRepository
 {
@@ -31,36 +38,124 @@ class AssistantRepository extends AbstractRepository
     ) {
     }
 
+    public function releaseRow(int $assistantId): ?AssistantVersion
+    {
+        return AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->where('release_state', AssistantReleaseState::RELEASE->value)
+            ->first();
+    }
+
+    public function draftRow(int $assistantId): ?AssistantVersion
+    {
+        return AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->where('release_state', AssistantReleaseState::DRAFT->value)
+            ->first();
+    }
+
+    public function approvedRow(int $assistantId): ?AssistantVersion
+    {
+        return AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->where('release_state', AssistantReleaseState::APPROVED->value)
+            ->first();
+    }
+
+    public function findVersionRow(int $versionId): ?AssistantVersion
+    {
+        return AssistantVersion::query()->with('assistant')->find($versionId);
+    }
+
+    /**
+     * Derived draft lock: locked iff an open/in_progress review exists or an
+     * approved row is currently in the release pipeline.
+     */
+    public function isDraftLocked(int $assistantId): bool
+    {
+        return null !== $this->draftLockReason($assistantId);
+    }
+
+    public function draftLockReason(int $assistantId): ?string
+    {
+        $reviewPending = AssistantReview::query()
+            ->where('assistant_id', $assistantId)
+            ->whereIn('status', [
+                AssistantReviewStatus::OPEN->value,
+                AssistantReviewStatus::IN_PROGRESS->value,
+            ])
+            ->exists();
+
+        if ($reviewPending) {
+            return 'review_pending';
+        }
+
+        $approvedExists = AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->where('release_state', AssistantReleaseState::APPROVED->value)
+            ->exists();
+
+        return $approvedExists ? 'release_in_preparation' : null;
+    }
+
+    public function maxVersion(int $assistantId): int
+    {
+        return (int) (AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->max('version') ?? 0);
+    }
+
+    /**
+     * @param list<AssistantReleaseState> $states
+     */
+    public function syncVersion(int $assistantId, int $version, array $states): void
+    {
+        AssistantVersion::query()
+            ->where('assistant_id', $assistantId)
+            ->whereIn('release_state', array_map(static fn (AssistantReleaseState $s): string => $s->value, $states))
+            ->update(['version' => $version]);
+    }
+
     public function filterByCategoryText(Builder $query, string $text): Builder
     {
-        return $query->whereHas('assistantCategory', static function ($q) use ($text): void {
+        return $query->whereHas('release.assistantCategory', static function ($q) use ($text): void {
             $q->where('text', $text);
         });
     }
 
     public function filterByName(Builder $query, string $name): Builder
     {
-        // Database independent case insensitive filter
-        return $query->whereRaw('LOWER(name) LIKE ?', ['%' . mb_strtolower($name) . '%']);
+        $needle = '%' . mb_strtolower($name) . '%';
+
+        return $query->whereHas('assistantVersions', static function ($q) use ($needle): void {
+            $q->whereRaw('LOWER(name) LIKE ?', [$needle]);
+        });
     }
 
     public function filterVisibleForUser(Builder $query, User $user): Builder
     {
         return $query->where(static function ($q) use ($user): void {
-            $q->whereIn('release_stage', AssistantReleaseStage::publiclyVisibleValues())
+            $q->whereHas('release', static function ($rq): void {
+                $rq->whereIn('release_stage', AssistantReleaseStage::publiclyVisibleValues());
+            })
                 ->orWhere('creator_id', $user->id)
-                ->orWhereHas('sharedUsers', static fn ($sq) => $sq->where('user_id', $user->id));
+                ->orWhereHas('sharedUsers', static fn ($sq) => $sq->where('user_id', $user->id))
+                ->orWhereHas('organization', static function ($orgQuery) use ($user): void {
+                    $orgQuery->whereHas('users', static function ($userQuery) use ($user): void {
+                        $userQuery->where('users.id', $user->id)
+                            ->where('organization_user.role', 'admin');
+                    });
+                });
         });
     }
 
-    /**
-     * Org admins see another user's private or draft assistant only while a
-     * review record exists — deciding or re-deciding needs it; anything
-     * unsubmitted stays the creator's business.
-     */
     public function isVisibleTo(Assistant $assistant, User $user): bool
     {
-        if (\in_array($assistant->release_stage, AssistantReleaseStage::publiclyVisibleCases(), true)) {
+        $release = $assistant->relationLoaded('release')
+            ? $assistant->release
+            : $this->releaseRow($assistant->id);
+
+        if (null !== $release && \in_array($release->release_stage, AssistantReleaseStage::publiclyVisibleCases(), true)) {
             return true;
         }
 
@@ -68,7 +163,7 @@ class AssistantRepository extends AbstractRepository
             return true;
         }
 
-        if ($this->isAdminOf($user, $assistant->organization_id) && null !== $assistant->assistantReview) {
+        if ($this->isAdminOf($user, $assistant->organization_id)) {
             return true;
         }
 
@@ -304,83 +399,80 @@ class AssistantRepository extends AbstractRepository
         }
     }
 
+    /**
+     * Creates a remix clone: a fresh identity plus its draft row cloned from
+     * the source's release row (knowledge files are not remixed).
+     */
     public function clone(Assistant $source, int $creatorId, ?int $organizationId = null): Assistant
     {
-        // Sensitive fields (creator_id, organization_id, remixed_*,
-        // release_stage) are intentionally not mass-assignable on the model;
-        // forceFill bypasses $fillable for this server-driven clone path.
+        $sourceRelease = $this->releaseRow($source->id);
+
         $clone = (new Assistant())->forceFill([
-            'name' => $source->name,
-            'description' => $source->description,
-            'system_prompt' => $source->system_prompt,
-            'greeting' => $source->greeting,
-            'allow_remix' => $source->allow_remix,
-            'allow_model_select' => $source->allow_model_select,
-            'max_tokens' => $source->max_tokens,
-            'temp' => $source->temp,
-            'top_p' => $source->top_p,
-            'model' => $source->model,
-            'detail_description' => $source->detail_description,
-            'category_id' => $source->category_id,
             'creator_id' => $creatorId,
             'remixed_creator_id' => $source->creator_id,
             'remixed_assistant_id' => $source->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
             'organization_id' => $organizationId,
         ]);
         $clone->save();
 
-        foreach ($source->settingValues()->get() as $value) {
-            $clone->settingValues()->create([
-                'setting_id' => $value->setting_id,
-                'value' => $value->value,
+        if (null !== $sourceRelease) {
+            $draft = (new AssistantVersion())->forceFill([
+                'assistant_id' => $clone->id,
+                'release_state' => AssistantReleaseState::DRAFT,
+                'release_stage' => AssistantReleaseStage::DRAFT,
+                'version' => 0,
+                'name' => $sourceRelease->name,
+                'description' => $sourceRelease->description,
+                'system_prompt' => $sourceRelease->system_prompt,
+                'greeting' => $sourceRelease->greeting,
+                'allow_remix' => $sourceRelease->allow_remix,
+                'allow_model_select' => $sourceRelease->allow_model_select,
+                'max_tokens' => $sourceRelease->max_tokens,
+                'temp' => $sourceRelease->temp,
+                'top_p' => $sourceRelease->top_p,
+                'model' => $sourceRelease->model,
+                'detail_description' => $sourceRelease->detail_description,
+                'category_id' => $sourceRelease->category_id,
             ]);
+            $draft->save();
+
+            foreach ($sourceRelease->settingValues()->get() as $value) {
+                $draft->settingValues()->create([
+                    'setting_id' => $value->setting_id,
+                    'value' => $value->value,
+                ]);
+            }
         }
 
         return $clone;
     }
 
-    public function syncTools(Assistant $assistant, array $toolIds): array
+    /**
+     * @param list<int> $toolIds
+     *
+     * @return array<string, mixed>
+     */
+    public function syncTools(AssistantVersion $version, array $toolIds): array
     {
-        return $assistant->ai_tools()->sync($toolIds);
+        return $version->ai_tools()->sync($toolIds);
     }
 
-    /**
-     * Copies the capability transfer strings from one assistant to another —
-     * used by the remix flow, gated the same way as {@see syncTools()}.
-     */
-    public function copyCapabilities(Assistant $target, Assistant $source): void
+    public function copyCapabilities(AssistantVersion $target, AssistantVersion $source): void
     {
         $target->capabilities = $source->capabilities;
         $target->save();
     }
 
-    public function setReleaseStage(Assistant $assistant, AssistantReleaseStage $stage): bool
+    public function setReleaseStage(AssistantVersion $version, AssistantReleaseStage $stage): bool
     {
-        if ($assistant->release_stage === $stage) {
+        if ($version->release_stage === $stage) {
             return false;
         }
 
-        $assistant->release_stage = $stage;
-        $assistant->save();
+        $version->release_stage = $stage;
+        $version->save();
 
         return true;
-    }
-
-    public function setRequestedReleaseStage(Assistant $assistant, AssistantReleaseStage $stage): void
-    {
-        $assistant->requested_release_stage = $stage;
-        $assistant->save();
-    }
-
-    public function clearRequestedReleaseStage(Assistant $assistant): void
-    {
-        if (null === $assistant->requested_release_stage) {
-            return;
-        }
-
-        $assistant->requested_release_stage = null;
-        $assistant->save();
     }
 
     public function loadRelations(Assistant $assistant, array $relations): Assistant
@@ -438,10 +530,9 @@ class AssistantRepository extends AbstractRepository
     {
         $assistants = $this->getQuery()
             ->where('creator_id', $user->id)
-            ->whereIn('release_stage', [
-                AssistantReleaseStage::DRAFT->value,
-                AssistantReleaseStage::PRIVATE->value,
-            ])
+            ->whereDoesntHave('release', static function (Builder $q): void {
+                $q->whereIn('release_stage', AssistantReleaseStage::publiclyVisibleValues());
+            })
             ->get();
 
         $assistants->each(static fn (Assistant $assistant) => $assistant->delete());

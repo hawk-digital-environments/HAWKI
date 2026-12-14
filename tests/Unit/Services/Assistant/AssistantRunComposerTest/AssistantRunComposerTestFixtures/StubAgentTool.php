@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Assistant\AssistantRunComposerTest\AssistantRunComposerTestFixtures;
 
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Assistant\Contracts\AgentTool;
@@ -32,17 +32,17 @@ final class StubAgentTool implements AgentTool
         return $this->key;
     }
 
-    public function isAvailable(Assistant $assistant, ?User $actor = null): bool
+    public function isAvailable(AssistantVersion $version, ?User $actor = null): bool
     {
         return $this->available;
     }
 
-    public function toolTransferStrings(Assistant $assistant, ?User $actor = null): array
+    public function toolTransferStrings(AssistantVersion $version, ?User $actor = null): array
     {
         return $this->transferStrings;
     }
 
-    public function usageInstructions(Assistant $assistant, ?User $actor = null): ?string
+    public function usageInstructions(AssistantVersion $version, ?User $actor = null): ?string
     {
         return $this->usageInstructions;
     }

@@ -71,7 +71,7 @@
 ---
 
 ### Stage 1.3 — Content Resolution Rework
-- **Status:** `[ ] Not started`
+- **Status:** `[x] Complete`
 - **Design docs to validate:**
   - `04-06-content-resolution.md`
   - `01-01-contracts-and-stability.md` (`hawkiExtensions.assistant_handle` / `assistant_version`)
