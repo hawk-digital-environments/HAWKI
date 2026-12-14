@@ -23,7 +23,7 @@ readonly class AssistantAttachmentStoredEvent
     public function __construct(
         public Assistant $assistant,
         public AssistantAttachment $assistantAttachment,
-        public User $uploader,
+        public ?User $uploader = null,
     ) {
     }
 }

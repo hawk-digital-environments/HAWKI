@@ -7,6 +7,7 @@ namespace App\Services\AssistantKnowledge;
 use App\Models\Assistants\AssistantAttachment;
 use App\Services\AssistantKnowledge\Jobs\IngestAttachmentToRag;
 use App\Services\AssistantKnowledge\Repositories\RagIngestionStateRepository;
+use App\Services\AssistantKnowledge\Values\RagDatasetId;
 use App\Services\Rag\Config\RagConfig;
 use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\Rag\Values\RagIngestionStatus;
@@ -59,20 +60,23 @@ final class RagIngestionService
             return;
         }
 
-        $assistantId = (int) $attachment->assistant_id;
-        $datasetId = $this->config->datasetPrefix . $assistantId;
+        $attachment->loadMissing('assistantVersion');
+
+        $versionRowId = (int) $attachment->assistant_version_id;
+        $assistantId = (int) $attachment->assistantVersion->assistant_id;
+        $datasetId = RagDatasetId::forVersionRow($this->config, $assistantId, $versionRowId);
 
         try {
             if (!$this->ingester->ensureDataset($datasetId)) {
                 $this->logger->warning(
                     'Pre-flight RAG dataset provisioning was rejected; the ingestion job will retry',
-                    ['assistant_id' => $assistantId, 'dataset_id' => $datasetId],
+                    ['assistant_id' => $assistantId, 'assistant_version_id' => $versionRowId, 'dataset_id' => $datasetId],
                 );
             }
         } catch (\Throwable $e) {
             $this->logger->warning(
                 'Pre-flight RAG dataset provisioning failed; the ingestion job will retry',
-                ['exception' => $e, 'assistant_id' => $assistantId, 'dataset_id' => $datasetId],
+                ['exception' => $e, 'assistant_id' => $assistantId, 'assistant_version_id' => $versionRowId, 'dataset_id' => $datasetId],
             );
         }
 
@@ -90,11 +94,12 @@ final class RagIngestionService
         // revocation: the job itself still no-ops on a vanished
         // attachment.
         $batch = Bus::batch([
-            new IngestAttachmentToRag($assistantId, $attachment->id),
+            new IngestAttachmentToRag($versionRowId, $attachment->id),
         ])
             ->name(\sprintf(
-                'rag-ingestion-assistant-%d-attachment-%d',
+                'rag-ingestion-assistant-%d-version-%d-attachment-%d',
                 $assistantId,
+                $versionRowId,
                 $attachment->id,
             ))
             ->dispatch();
@@ -120,26 +125,32 @@ final class RagIngestionService
             return;
         }
 
+        $attachment->loadMissing('assistantVersion');
+
         try {
             // Both ingestion modes persist a server-assigned handle in
             // rag_document_id (`adoc_*` for file ingestions, `source_*`
             // for text ones); the uuid fallback only covers legacy text
             // rows ingested before handles were stored.
             $deleted = $this->ingester->deleteDocument(
-                $this->config->datasetPrefix . (string) $attachment->assistant_id,
+                RagDatasetId::forVersionRow(
+                    $this->config,
+                    (int) $attachment->assistantVersion->assistant_id,
+                    (int) $attachment->assistant_version_id,
+                ),
                 $attachment->rag_document_id ?? $attachment->uuid,
             );
 
             if (!$deleted) {
                 $this->logger->warning(
                     'RAG de-ingestion was rejected; orphaned vectors may remain in the dataset',
-                    ['assistant_id' => $attachment->assistant_id, 'attachment_uuid' => $attachment->uuid],
+                    ['assistant_version_id' => $attachment->assistant_version_id, 'attachment_uuid' => $attachment->uuid],
                 );
             }
         } catch (\Throwable $e) {
             $this->logger->warning(
                 'RAG de-ingestion failed; orphaned vectors may remain in the dataset',
-                ['exception' => $e, 'assistant_id' => $attachment->assistant_id, 'attachment_uuid' => $attachment->uuid],
+                ['exception' => $e, 'assistant_version_id' => $attachment->assistant_version_id, 'attachment_uuid' => $attachment->uuid],
             );
         }
     }

@@ -45,7 +45,7 @@ class AssistantDraftServiceTest extends TestCase
         $release->assistantTags()->attach($tag->id);
 
         $setting = AssistantSetting::factory()->create();
-        $release->settingValues()->create(['setting_id' => $setting->id, 'value' => 'de']);
+        $release->settingValues()->create(['setting_id' => $setting->getKey(), 'value' => 'de']);
         $release->assistantAvatar()->create(['name' => '🎓', 'icon_css' => 'color: red']);
         $release->assistantUserPrompts()->create(['text' => 'Starter 1']);
 

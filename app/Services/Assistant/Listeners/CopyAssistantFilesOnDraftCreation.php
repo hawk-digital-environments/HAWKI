@@ -13,12 +13,16 @@ use App\Services\Storage\Values\StoredFileCategory;
 use App\Services\Storage\Values\StoredFileIdentifier;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
 use Psr\Log\LoggerInterface;
 
 class CopyAssistantFilesOnDraftCreation implements ShouldQueue
 {
+    use Dispatchable;
     use InteractsWithQueue;
+    use SerializesModels;
 
     public bool $afterCommit = true;
 
@@ -51,6 +55,7 @@ class CopyAssistantFilesOnDraftCreation implements ShouldQueue
             } catch (\Throwable $e) {
                 $this->logger->error('Failed to copy assistant attachment file for draft creation.', [
                     'assistant_id' => $event->assistant->id,
+                    'assistant_version_id' => $event->draft->id,
                     'source_uuid' => $entry['sourceUuid'],
                     'target_uuid' => $targetAttachment->uuid,
                     'exception' => $e,
@@ -59,14 +64,11 @@ class CopyAssistantFilesOnDraftCreation implements ShouldQueue
                 throw $e;
             }
 
-            $uploader = User::query()->find($entry['userId']);
-            if (null !== $uploader) {
-                $this->events->dispatch(new AssistantAttachmentStoredEvent(
-                    $event->assistant,
-                    $targetAttachment,
-                    $uploader,
-                ));
-            }
+            $this->events->dispatch(new AssistantAttachmentStoredEvent(
+                $event->assistant,
+                $targetAttachment,
+                User::query()->find($entry['userId']),
+            ));
         }
     }
 }

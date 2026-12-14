@@ -107,7 +107,7 @@
 ---
 
 ### Stage 1.5 — Review Lifecycle, Release Pipeline, Unpublish & User Block
-- **Status:** `[ ] Not started`
+- **Status:** `[x] Complete`
 - **Design docs to validate:**
   - `04-03-draft-review-and-block-services.md`
   - `04-04-release-pipeline.md`

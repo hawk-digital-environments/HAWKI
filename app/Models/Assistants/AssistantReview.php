@@ -24,12 +24,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int                             $id
  * @property null|string                     $message
  * @property null|AssistantReleaseStage      $requested_release_stage
- * @property null|\Illuminate\Support\Carbon $reviewed_at
+ * @property null|\Carbon\CarbonInterface    $reviewed_at
  * @property null|User                       $reviewer
  * @property null|int                        $reviewer_id
  * @property AssistantReviewStatus           $status
- * @property null|\Illuminate\Support\Carbon $submitted_at
- * @property null|\Illuminate\Support\Carbon $updated_at
+ * @property null|\Carbon\CarbonInterface    $submitted_at
+ * @property null|\Carbon\CarbonInterface    $updated_at
  */
 #[Table('assistant_reviews')]
 #[UsePolicy(AssistantReviewPolicy::class)]

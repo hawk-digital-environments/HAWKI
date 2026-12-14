@@ -31,14 +31,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int                             $max_tokens
  * @property string                          $model
  * @property string                          $name
- * @property null|\Illuminate\Support\Carbon $published_at
+ * @property null|\Carbon\CarbonInterface    $published_at
  * @property null|string                     $release_note
  * @property AssistantReleaseStage           $release_stage
  * @property AssistantReleaseState           $release_state
  * @property string                          $system_prompt
  * @property float                           $temp
  * @property float                           $top_p
- * @property null|\Illuminate\Support\Carbon $updated_at
+ * @property null|\Carbon\CarbonInterface    $updated_at
  * @property int                             $version
  * @property null|string                     $warning
  */
