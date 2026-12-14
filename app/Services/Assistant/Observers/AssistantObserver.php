@@ -41,12 +41,14 @@ class AssistantObserver
 
     public function deleting(Assistant $assistant): void
     {
-        // Cascade attachment deletion row by row: each AssistantAttachment
-        // delete fires its deleting listeners, removing the on-disk file as
-        // well. The FK cascade is only a safety net — a mass delete would
-        // skip the model events and orphan the stored files.
-        $assistant->assistantAttachments()->get()
-            ->each(static fn (AssistantAttachment $attachment) => $attachment->delete());
+        // Cascade attachment deletion row by row across all content rows so
+        // each AssistantAttachment delete fires its deleting listeners.
+        $assistant->assistantVersions()->with('assistantAttachments')->get()
+            ->each(static function (\App\Models\Assistants\AssistantVersion $version): void {
+                $version->assistantAttachments->each(
+                    static fn (AssistantAttachment $attachment) => $attachment->delete(),
+                );
+            });
     }
 
     private function currentUser(): ?User

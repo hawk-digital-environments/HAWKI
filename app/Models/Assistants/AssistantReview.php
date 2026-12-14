@@ -6,25 +6,30 @@ namespace App\Models\Assistants;
 
 use App\Models\User;
 use App\Policies\AssistantReviewPolicy;
-use App\Services\Assistant\Values\AssistantReviewDecisionEntry;
-use App\Services\Assistant\Values\AssistantReviewHistory;
+use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property Assistant                       $assistant
  * @property int                             $assistant_id
- * @property null|array                      $history
+ * @property null|AssistantVersion           $assistantVersion
+ * @property null|int                        $assistant_version_id
+ * @property null|\Illuminate\Support\Carbon $created_at
  * @property int                             $id
- * @property null|string                     $reason
+ * @property null|string                     $message
+ * @property null|AssistantReleaseStage      $requested_release_stage
  * @property null|\Illuminate\Support\Carbon $reviewed_at
  * @property null|User                       $reviewer
  * @property null|int                        $reviewer_id
  * @property AssistantReviewStatus           $status
+ * @property null|\Illuminate\Support\Carbon $submitted_at
+ * @property null|\Illuminate\Support\Carbon $updated_at
  */
 #[Table('assistant_reviews')]
 #[UsePolicy(AssistantReviewPolicy::class)]
@@ -33,27 +38,17 @@ class AssistantReview extends Model
     use HasFactory;
 
     protected $fillable = [
-        'status',
-        'reason',
+        'message',
     ];
 
     protected function casts(): array
     {
         return [
             'status' => AssistantReviewStatus::class,
+            'requested_release_stage' => AssistantReleaseStage::class,
+            'submitted_at' => 'datetime',
             'reviewed_at' => 'datetime',
-            'history' => 'array',
         ];
-    }
-
-    /**
-     * Appends a decision to the history; see {@see AssistantReviewHistory}.
-     */
-    public function appendDecision(AssistantReviewDecisionEntry $entry): void
-    {
-        $this->history = AssistantReviewHistory::fromRows($this->history)
-            ->appended($entry)
-            ->toRows();
     }
 
     /**
@@ -65,10 +60,34 @@ class AssistantReview extends Model
     }
 
     /**
+     * @return BelongsTo<AssistantVersion, $this>
+     */
+    public function assistantVersion(): BelongsTo
+    {
+        return $this->belongsTo(AssistantVersion::class, 'assistant_version_id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewer_id');
+    }
+
+    /**
+     * @return HasMany<AssistantReviewFlag, $this>
+     */
+    public function createdFlags(): HasMany
+    {
+        return $this->hasMany(AssistantReviewFlag::class, 'created_review_id');
+    }
+
+    /**
+     * @return HasMany<AssistantReviewFlag, $this>
+     */
+    public function resolvedFlags(): HasMany
+    {
+        return $this->hasMany(AssistantReviewFlag::class, 'resolved_review_id');
     }
 }

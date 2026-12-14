@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models\Assistants;
 
-use App\Models\Ai\AiTool;
 use App\Models\Organization;
 use App\Models\User;
 use App\Policies\AssistantPolicy;
-use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,29 +18,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
- * @property bool                            $allow_model_select
- * @property bool                            $allow_remix
- * @property null|int                        $category_id
  * @property null|\Illuminate\Support\Carbon $created_at
  * @property null|int                        $creator_id
- * @property string                          $description
- * @property string                          $detail_description
- * @property string                          $greeting
+ * @property null|AssistantVersion           $draft
  * @property null|string                     $handle
  * @property int                             $id
  * @property bool                            $is_favorite
- * @property int                             $max_tokens
- * @property string                          $model
- * @property string                          $name
  * @property null|int                        $organization_id
- * @property null|list<string>               $capabilities
- * @property AssistantReleaseStage           $release_stage
+ * @property null|AssistantVersion           $pendingRelease
+ * @property null|AssistantVersion           $release
  * @property null|int                        $remixed_assistant_id
  * @property null|int                        $remixed_creator_id
- * @property null|AssistantReleaseStage      $requested_release_stage
- * @property string                          $system_prompt
- * @property float                           $temp
- * @property float                           $top_p
  * @property null|\Illuminate\Support\Carbon $updated_at
  */
 #[Table('assistants')]
@@ -49,52 +36,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Assistant extends Model
 {
     use HasFactory;
-    protected $attributes = [
-        'name' => '',
-        'system_prompt' => '',
-        'greeting' => '',
-        'description' => '',
-        'detail_description' => '',
-        'allow_remix' => false,
-        'allow_model_select' => false,
-        'release_stage' => AssistantReleaseStage::DRAFT,
-        'model' => '',
-        'max_tokens' => 0,
-        'temp' => 0.0,
-        'top_p' => 0.0,
-    ];
+
     protected $fillable = [
-        'name',
         'handle',
-        'system_prompt',
-        'greeting',
-        'description',
-        'detail_description',
-        'allow_remix',
-        'allow_model_select',
-        'category_id',
-        'model',
-        'capabilities',
-        'max_tokens',
-        'temp',
-        'top_p',
     ];
-
-    /**
-     * @return BelongsTo<AssistantCategory, $this>
-     */
-    public function assistantCategory(): BelongsTo
-    {
-        return $this->belongsTo(AssistantCategory::class, 'category_id');
-    }
-
-    /**
-     * @return HasOne<AssistantAvatar, $this>
-     */
-    public function assistantAvatar(): HasOne
-    {
-        return $this->hasOne(AssistantAvatar::class);
-    }
 
     /**
      * @return BelongsTo<Organization, $this>
@@ -102,22 +47,6 @@ class Assistant extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
-    }
-
-    /**
-     * @return HasMany<AssistantSettingValue, $this>
-     */
-    public function settingValues(): HasMany
-    {
-        return $this->hasMany(AssistantSettingValue::class);
-    }
-
-    /**
-     * @return HasMany<AssistantUserPrompt, $this>
-     */
-    public function assistantUserPrompts(): HasMany
-    {
-        return $this->hasMany(AssistantUserPrompt::class);
     }
 
     /**
@@ -129,11 +58,46 @@ class Assistant extends Model
     }
 
     /**
-     * @return BelongsToMany<AssistantTag, $this>
+     * @return HasOne<AssistantVersion, $this>
      */
-    public function assistantTags(): BelongsToMany
+    public function draft(): HasOne
     {
-        return $this->belongsToMany(AssistantTag::class, 'assistant_tag', 'assistant_id', 'tag_id');
+        return $this->hasOne(AssistantVersion::class)
+            ->where('release_state', AssistantReleaseState::DRAFT->value);
+    }
+
+    /**
+     * @return HasOne<AssistantVersion, $this>
+     */
+    public function release(): HasOne
+    {
+        return $this->hasOne(AssistantVersion::class)
+            ->where('release_state', AssistantReleaseState::RELEASE->value);
+    }
+
+    /**
+     * @return HasOne<AssistantVersion, $this>
+     */
+    public function pendingRelease(): HasOne
+    {
+        return $this->hasOne(AssistantVersion::class)
+            ->where('release_state', AssistantReleaseState::APPROVED->value);
+    }
+
+    /**
+     * @return HasMany<AssistantReview, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(AssistantReview::class);
+    }
+
+    /**
+     * @return HasMany<AssistantReviewFlag, $this>
+     */
+    public function reviewFlags(): HasMany
+    {
+        return $this->hasMany(AssistantReviewFlag::class);
     }
 
     /**
@@ -180,35 +144,11 @@ class Assistant extends Model
     }
 
     /**
-     * @return BelongsToMany<AiTool, $this>
-     */
-    public function ai_tools(): BelongsToMany
-    {
-        return $this->belongsToMany(AiTool::class, 'assistant_tools');
-    }
-
-    /**
      * @return HasMany<AssistantFeedback, $this>
      */
     public function assistantFeedback(): HasMany
     {
         return $this->hasMany(AssistantFeedback::class);
-    }
-
-    /**
-     * @return HasMany<AssistantAttachment, $this>
-     */
-    public function assistantAttachments(): HasMany
-    {
-        return $this->hasMany(AssistantAttachment::class);
-    }
-
-    /**
-     * @return HasOne<AssistantReview, $this>
-     */
-    public function assistantReview(): HasOne
-    {
-        return $this->hasOne(AssistantReview::class);
     }
 
     /**
@@ -231,8 +171,7 @@ class Assistant extends Model
     }
 
     /**
-     * Pivot rows of the share list, for eager-loaded edit-grant checks
-     * (see AssistantSchema::with()).
+     * Pivot rows of the share list, for eager-loaded edit-grant checks.
      *
      * @return HasMany<AssistantSharedUser, $this>
      */
@@ -242,24 +181,19 @@ class Assistant extends Model
     }
 
     /**
+     * @return HasMany<AssistantShareLink, $this>
+     */
+    public function shareLinks(): HasMany
+    {
+        return $this->hasMany(AssistantShareLink::class);
+    }
+
+    /**
      * Resolves only when the schema has eagerly loaded the favoritedByUsers
-     * count (aliased as `is_favorite`); see AssistantSchema::indexQuery /
-     * showQuery. Performing a per-row DB query here is forbidden (model is a
-     * data descriptor only).
+     * count (aliased as `is_favorite`).
      */
     public function getIsFavoriteAttribute(): bool
     {
         return isset($this->attributes['is_favorite']) && (bool) $this->attributes['is_favorite'];
-    }
-
-    protected function casts(): array
-    {
-        return [
-            'allow_remix' => 'boolean',
-            'allow_model_select' => 'boolean',
-            'capabilities' => 'array',
-            'release_stage' => AssistantReleaseStage::class,
-            'requested_release_stage' => AssistantReleaseStage::class,
-        ];
     }
 }
