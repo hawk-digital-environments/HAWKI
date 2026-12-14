@@ -1,8 +1,13 @@
 <!--
   @component An assistant's detail view: flat two-tone cover, metadata,
-  description, feedback, change history and the docked test chat. Rendered
-  by the store's full-screen detail modal (AssistantDetailModal) and by the
-  standalone detail route (direct links, reloads).
+  description, the author's warning and review status, feedback and the
+  docked test chat. Rendered by the store's full-screen detail modal
+  (AssistantDetailModal) and by the standalone detail route (direct links,
+  reloads).
+
+  Everything shown is the **live release** — the detail fetch reads the
+  release row. What the creator additionally sees (review history, a release
+  in preparation, the warning editor) rides a privileged second request.
 -->
 <script lang="ts">
     import { untrack } from 'svelte';
@@ -13,8 +18,10 @@
     import FeedbackPanel from '$plugins/assistants/modules/dashboard/components/feedbackPanel/FeedbackPanel.svelte';
     import ReceivedFeedbackList from '$plugins/assistants/modules/dashboard/components/feedbackPanel/ReceivedFeedbackList.svelte';
     import type { AssistantFeedback } from '$plugins/assistants/types/assistant/AssistantFeedback';
-    import VersionTimeline from '$plugins/assistants/modules/dashboard/components/versionTimeline/VersionTimeline.svelte';
-    import VersionCard from '$plugins/assistants/modules/dashboard/components/versionTimeline/VersionCard.svelte';
+    import Button from '$lib/components/ui/button/Button.svelte';
+    import Textarea from '$lib/components/ui/textarea/Textarea.svelte';
+    import PublishDialog from '$plugins/assistants/components/publishDialog/PublishDialog.svelte';
+    import Alert01Icon from '$lib/components/ui/icons/iconset/Alert01Icon.svelte';
     import StatusCard from '$plugins/assistants/components/report/StatusCard.svelte';
     import StatusPill from '$plugins/assistants/components/status/StatusPill.svelte';
     import Alert from '$lib/components/ui/alert/Alert.svelte';
@@ -35,7 +42,9 @@
         ASSISTANT_DETAIL_INCLUDES,
         deleteAssistant,
         getAssistant,
-        requestAssistantRelease
+        requestAssistantRelease,
+        setWarning,
+        unpublishAssistant
     } from '$plugins/assistants/api/resources/assistantsClient';
     import { persistFavourite } from '$plugins/assistants/utils/favouriteToggle';
     import type { Assistant } from '$plugins/assistants/types/assistant/Assistant';
@@ -48,7 +57,6 @@
     import Settings03Icon from '$lib/components/ui/icons/iconset/Settings03Icon.svelte';
     import WindowsOldIcon from '$lib/components/ui/icons/iconset/WindowsOldIcon.svelte';
     import Chatbox from '$plugins/assistants/components/testChat';
-    import { growTransition } from '$lib/utils/transitions/growTransition';
     import ChatDock from '$plugins/assistants/components/testChat/ChatDock.svelte';
     import { createChatStore } from '$plugins/assistants/components/testChat/stream/chatStore.svelte.js';
     import { createChatConfig } from '$plugins/assistants/components/testChat/stream/chatConfig.svelte.js';
@@ -56,14 +64,9 @@
     import FadeText from '$lib/components/ui/text/FadeText.svelte';
     import DropdownMenu from '$lib/components/ui/dropdown-menu/DropdownMenu.svelte';
     import DropdownMenuItem from '$lib/components/ui/dropdown-menu/DropdownMenuItem.svelte';
-    import ArrowDown01Icon from '$lib/components/ui/icons/iconset/ArrowDown01Icon.svelte';
-    import ArrowUp01Icon from '$lib/components/ui/icons/iconset/ArrowUp01Icon.svelte';
     import { useBreakpoint } from '$lib/components/util/breakpoints/useBreakpoint.svelte.js';
     import { useApp } from '$lib/app/hooks/useApp.svelte.js';
     import { formatDate } from '$lib/utils/date';
-    import DropdownMenuSub from '$lib/components/ui/dropdown-menu/DropdownMenuSub.svelte';
-    import DropdownMenuRadioGroup from '$lib/components/ui/dropdown-menu/DropdownMenuRadioGroup.svelte';
-    import DropdownMenuRadioItem from '$lib/components/ui/dropdown-menu/DropdownMenuRadioItem.svelte';
     import DropdownMenuSeparator from '$lib/components/ui/dropdown-menu/DropdownMenuSeparator.svelte';
     import ConfirmDialog from '$lib/components/ui/dialog/ConfirmDialog.svelte';
     import Edit02Icon from '$lib/components/ui/icons/iconset/Edit02Icon.svelte';
@@ -72,9 +75,7 @@
     import Share01Icon from '$lib/components/ui/icons/iconset/Share01Icon.svelte';
     import ShareDialog from '$plugins/assistants/modules/dashboard/components/shareDialog/ShareDialog.svelte';
     import SquareLock02Icon from '$lib/components/ui/icons/iconset/SquareLock02Icon.svelte';
-    import CheckmarkBadge01Icon from '$lib/components/ui/icons/iconset/CheckmarkBadge01Icon.svelte';
     import Loader from '$lib/components/ui/loader/Loader.svelte';
-    import GlobeIcon from '$lib/components/ui/icons/iconset/GlobeIcon.svelte';
     import AssistantAvailabilityStatus from '$plugins/assistants/components/status/AssistantAvailabilityStatus.svelte';
 
     interface Props {
@@ -157,9 +158,9 @@
                 if (result.actionPermissions?.viewAssistantFeedback) {
                     void loadFeedbacks(result.id, controller.signal);
                 }
-                // `assistant_review` is likewise privileged (creator or org
-                // admin only) — it rides its own request too.
-                void loadReview(result.id, controller.signal);
+                // `reviews` and `pending_release` are likewise privileged
+                // (creator or org admin only) — they ride their own request.
+                void loadCreatorState(result.id, controller.signal);
             })
             .catch((err) => {
                 if (!controller.signal.aborted) error = err;
@@ -189,26 +190,39 @@
     }
 
     /**
-     * `assistant_review` is a privileged include (creator or org admin) that
-     * 403s the whole fetch for other viewers — so, like the feedback load, it
-     * rides its own request. A 403 is not an error here: the review section
-     * simply stays hidden for strangers.
+     * `reviews` and `pending_release` are privileged includes (creator or org
+     * admin) that 403 the whole fetch for other viewers — so, like the
+     * feedback load, they ride their own request. A 403 is not an error here:
+     * the review section simply stays hidden for strangers.
      */
-    async function loadReview(assistantId: string | null, signal?: AbortSignal): Promise<void> {
+    async function loadCreatorState(assistantId: string | null, signal?: AbortSignal): Promise<void> {
         if (!assistantId) return;
         try {
-            const withReview = await getAssistant(
+            const withState = await getAssistant(
                 assistantId,
-                { include: ['assistant_review'] },
+                { include: ['reviews', 'pending_release'] },
                 signal
             );
-            if (signal?.aborted) return;
-            if (assistant?.id === assistantId) {
-                assistant.review = withReview.review ?? null;
-            }
+            if (signal?.aborted || assistant?.id !== assistantId) return;
+            assistant.reviews = withState.reviews;
+            assistant.review = withState.review;
+            assistant.pendingRelease = withState.pendingRelease;
         } catch {
             // Not privileged (or transient failure) — no review section.
         }
+    }
+
+    /** The detail after one of its own actions changed it: the public detail
+     *  plus the permission-gated additions. */
+    async function reload(assistantId: string): Promise<void> {
+        const result = await getAssistant(assistantId, {
+            include: [...new Set([...ASSISTANT_DETAIL_INCLUDES])]
+        });
+        assistant = result;
+        if (result.actionPermissions?.viewAssistantFeedback) {
+            void loadFeedbacks(assistantId);
+        }
+        void loadCreatorState(assistantId);
     }
 
     /** Persist the favourite toggle: failures surface as a toast and
@@ -230,16 +244,8 @@
         assistant?.updatedAt ? formatDate(assistant.updatedAt, intlLocale) : '—'
     );
 
-    /** The newest published version number — never the mutable 0.0 draft. */
-    const latestVersionLabel = $derived.by(() => {
-        const published = (assistant?.versions ?? []).filter(version => Number(version.version) > 0);
-
-        if (0 === published.length) {
-            return '—';
-        }
-
-        return Math.max(...published.map(version => Number(version.version))).toFixed(1);
-    });
+    /** The live release's rolling version number; nothing to count before a first release. */
+    const latestVersionLabel = $derived(assistant?.release ? String(assistant.release.version) : '—');
 
     /**
      * `BuilderContext` can only be created during its owning layout's
@@ -283,74 +289,97 @@
         onDeleted?.();
     }
 
-    /** The menu's publish submenu: the release stages, iconed like the
-     *  builder's `ReleaseStage` picker. */
-    const releaseOptions = [
-        { stage: ReleaseMode.PRIVATE, icon: SquareLock02Icon, label: __('assistants.detail.release_private') },
-        {
-            stage: ReleaseMode.ORGANIZATIONAL,
-            icon: CheckmarkBadge01Icon,
-            label: __('assistants.detail.release_organizational')
-        },
-        { stage: ReleaseMode.FEDERATED, icon: GlobeIcon, label: __('assistants.detail.release_federated') }
-    ];
-
-    /** A requested public stage that review hasn't granted yet. */
-    const pendingStage = $derived(
-        assistant?.requested_release_stage && assistant.requested_release_stage !== assistant.releaseStage ?
-            assistant.requested_release_stage
-        :   null
-    );
-
     /**
-     * An approved review only counts as current while the assistant is
-     * public — after falling back to private, it is an outdated record that
-     * never takes effect by itself (publishing needs a fresh review).
+     * Publishing from the detail page is for an assistant that has no live
+     * version: its one draft row is submitted through the shared publish
+     * dialog. A released assistant is re-released from the builder, where
+     * leaving with a draft is itself the decision (see `ConfirmBuilderExit`).
      */
-    const outdatedApproval = $derived(
-        assistant?.review?.status === ReviewStage.APPROVED
-        && (assistant?.releaseStage === ReleaseMode.PRIVATE || assistant?.releaseStage === ReleaseMode.DRAFT)
+    const canPublish = $derived(
+        assistant?.releaseStage === ReleaseMode.DRAFT && assistant.actionPermissions?.release === true
     );
+    let publishDialogOpen = $state(false);
 
-    const releaseValueLabel = $derived(
-        pendingStage ?
-            __('assistants.detail.release_pending')
-        :   assistant?.releaseStage === ReleaseMode.DRAFT ?
-            __('assistants.detail.release_draft')
-        :   releaseOptions.find((option) => option.stage === assistant?.releaseStage)?.label
-    );
-
-    /** Mobile sheet only: whether the publish row's options are unfolded.
-     *  Folds back whenever the menu closes, so it always opens collapsed. */
-    let menuOpen = $state(false);
-    let publishOpen = $state(false);
-    $effect(() => {
-        if (!menuOpen) publishOpen = false;
-    });
-
-    async function onReleaseStageChange(value: string): Promise<void> {
-        if (!assistant?.id || value === assistant.releaseStage) return;
-        const id = assistant.id;
-        const stage = value as ReleaseMode;
+    async function onPublish(stage: ReleaseMode, note: string): Promise<void> {
+        const id = assistant?.id;
+        if (!id) return;
         try {
-            await requestAssistantRelease({ ...assistant, releaseStage: stage });
+            await requestAssistantRelease(id, stage, note);
         } catch (err) {
             toast.error(`${__('assistants.detail.release_failed')} ${ApiError.from(err).userMessage}`);
             return;
         }
-        // The server decides the outcome: a move up to a public stage only
-        // opens a review (stage unchanged, `requested_release_stage` set),
-        // everything else applies right away — so show its answer.
+        publishDialogOpen = false;
         try {
-            assistant = await getAssistant(id, { include: [...ASSISTANT_DETAIL_INCLUDES] });
+            await reload(id);
         } catch (err) {
             console.error('Failed to reload assistant after release:', err);
         }
+        // The server decides the outcome: a public target only opens a
+        // review, a private one starts the release pipeline.
         toast.success(
-            assistant?.requested_release_stage === stage ?
-                __('assistants.detail.release_submitted')
-            :   __('assistants.detail.release_updated')
+            stage === ReleaseMode.PRIVATE ?
+                __('assistants.builder.publish.release_started')
+            :   __('assistants.detail.release_submitted')
         );
+    }
+
+    /** Unpublish: the org admin's demotion of a live release to private. */
+    const canUnpublish = $derived(!!assistant?.release && assistant.actionPermissions?.unpublish === true);
+    let unpublishConfirmOpen = $state(false);
+
+    async function onUnpublishConfirm(): Promise<void> {
+        const id = assistant?.id;
+        if (!id) return;
+        try {
+            await unpublishAssistant(id);
+        } catch (err) {
+            toast.error(`${__('assistants.detail.unpublish_failed')} ${ApiError.from(err).userMessage}`);
+            throw err;
+        }
+        toast.success(__('assistants.detail.unpublished'));
+        try {
+            await reload(id);
+        } catch (err) {
+            console.error('Failed to reload assistant after unpublish:', err);
+        }
+    }
+
+    /**
+     * The author's warning on the live release — shown to everyone who uses
+     * the assistant, editable by its author or an org admin without a review
+     * round. `delete` is the creator-only verdict, so it stands in for "is
+     * the author" here; `unpublish` is the org-admin one.
+     */
+    const canSetWarning = $derived(
+        !!assistant?.release
+        && (assistant.actionPermissions?.delete === true || assistant.actionPermissions?.unpublish === true)
+    );
+    let warningEditing = $state(false);
+    let warningDraft = $state('');
+    let warningSaving = $state(false);
+
+    function editWarning(): void {
+        warningDraft = assistant?.warning ?? '';
+        warningEditing = true;
+    }
+
+    /** A blank warning clears it (the server stores `null`). */
+    async function saveWarning(): Promise<void> {
+        const release = assistant?.release;
+        const id = assistant?.id;
+        if (!release || !id) return;
+        warningSaving = true;
+        try {
+            await setWarning(release.id, warningDraft.trim() || null);
+            warningEditing = false;
+            await reload(id);
+            toast.success(__('assistants.detail.warning_saved'));
+        } catch (err) {
+            toast.error(`${__('assistants.detail.warning_save_failed')} ${ApiError.from(err).userMessage}`);
+        } finally {
+            warningSaving = false;
+        }
     }
 
     /** Open state of the docked test chat (see `ChatDock.svelte`). The chat is
@@ -384,9 +413,13 @@
         :   '—'
     );
 
-    /** Timeline order, newest first. Hoisted so the template doesn't re-copy
-     *  and reverse the array on every dependency change. */
-    const versionsNewestFirst = $derived(assistant ? [...assistant.versions].reverse() : []);
+    /** Whether the menu has entries above its destructive one, which then needs a separator. */
+    const menuHasEntriesAboveDelete = $derived(
+        assistant?.actionPermissions?.update === true
+        || assistant?.actionPermissions?.listShares === true
+        || canPublish
+        || canUnpublish
+    );
 </script>
 
 <!-- The full-bleed cover runs under the floating nav trigger itself, so it
@@ -411,25 +444,6 @@
         {:else if !assistant && error}
             <p>Error: {error.message}</p>
         {:else if assistant}
-            {#snippet releaseStages()}
-                <DropdownMenuRadioGroup
-                    value={assistant?.releaseStage}
-                    onValueChange={onReleaseStageChange}
-                >
-                    {#each releaseOptions as option (option.stage)}
-                        <DropdownMenuRadioItem
-                            value={option.stage}
-                            indicator="check"
-                            iconLeft={option.icon}
-                            iconRight={option.stage === pendingStage ? Clock01Icon : undefined}
-                            >{option.label}{#if option.stage === pendingStage}<span class="u-sr-only"
-                                    >{__('assistants.detail.release_pending')}</span
-                                >{/if}</DropdownMenuRadioItem
-                        >
-                    {/each}
-                </DropdownMenuRadioGroup>
-            {/snippet}
-
             <div class="page-content">
                 {#if assistant.actionPermissions?.update === true || assistant.actionPermissions?.delete === true}
                     <ConfirmDialog
@@ -446,6 +460,20 @@
                     <ShareDialog
                         bind:open={shareOpen}
                         {assistant}
+                    />
+                {/if}
+
+                {#if canPublish}
+                    <PublishDialog bind:open={publishDialogOpen} onConfirm={onPublish} />
+                {/if}
+
+                {#if canUnpublish}
+                    <ConfirmDialog
+                        bind:open={unpublishConfirmOpen}
+                        title={__('assistants.detail.unpublish_confirm_title')}
+                        description={__('assistants.detail.unpublish_description')}
+                        okLabel={__('assistants.detail.unpublish')}
+                        onConfirm={onUnpublishConfirm}
                     />
                 {/if}
 
@@ -476,11 +504,8 @@
                                 >
                             {/if}
 
-                            {#if assistant.actionPermissions?.update === true || assistant.actionPermissions?.release === true || assistant.actionPermissions?.delete === true || assistant.actionPermissions?.listShares === true}
-                                <DropdownMenu
-                                    align="end"
-                                    bind:open={menuOpen}
-                                >
+                            {#if menuHasEntriesAboveDelete || assistant.actionPermissions?.delete === true}
+                                <DropdownMenu align="end">
                                     {#snippet trigger({ props })}
                                         <ButtonWithTooltip
                                             {...props}
@@ -498,39 +523,22 @@
                                             {__('assistants.detail.edit')}
                                         </DropdownMenuItem>
                                     {/if}
-                                    {#if assistant.actionPermissions?.release === true}
-                                        {#if breakpoint.is('bpSmallerThanMd')}
-                                            <!-- In the mobile sheet the row works as a dropdown:
-                                     tapping it unfolds the options below it, so the
-                                     sheet grows to fit them instead of a panel floating
-                                     over it. -->
-                                            <DropdownMenuItem
-                                                iconLeft={SentIcon}
-                                                iconRight={publishOpen ? ArrowUp01Icon : ArrowDown01Icon}
-                                                closeOnSelect={false}
-                                                aria-expanded={publishOpen}
-                                                onSelect={() => (publishOpen = !publishOpen)}
-                                            >
-                                                <span class="menu-label">{__('assistants.detail.publish')}</span>
-                                                <span class="menu-value">{releaseValueLabel}</span>
-                                            </DropdownMenuItem>
-                                            {#if publishOpen}
-                                                <div
-                                                    class="menu-nested"
-                                                    transition:growTransition
-                                                >
-                                                    {@render releaseStages()}
-                                                </div>
-                                            {/if}
-                                        {:else}
-                                            <DropdownMenuSub
-                                                iconLeft={SentIcon}
-                                                label={__('assistants.detail.publish')}
-                                                value={releaseValueLabel}
-                                            >
-                                                {@render releaseStages()}
-                                            </DropdownMenuSub>
-                                        {/if}
+                                    {#if canPublish}
+                                        <DropdownMenuItem
+                                            iconLeft={SentIcon}
+                                            onclick={() => (publishDialogOpen = true)}
+                                        >
+                                            {__('assistants.detail.publish')}
+                                        </DropdownMenuItem>
+                                    {/if}
+                                    {#if canUnpublish}
+                                        <DropdownMenuItem
+                                            variant="destructive"
+                                            iconLeft={SquareLock02Icon}
+                                            onclick={() => (unpublishConfirmOpen = true)}
+                                        >
+                                            {__('assistants.detail.unpublish')}
+                                        </DropdownMenuItem>
                                     {/if}
                                     {#if assistant.actionPermissions?.listShares === true}
                                         <DropdownMenuItem
@@ -541,7 +549,7 @@
                                         </DropdownMenuItem>
                                     {/if}
                                     {#if assistant.actionPermissions?.delete === true}
-                                        {#if assistant.actionPermissions?.update === true || assistant.actionPermissions?.release === true || assistant.actionPermissions?.listShares === true}
+                                        {#if menuHasEntriesAboveDelete}
                                             <DropdownMenuSeparator />
                                         {/if}
                                         <DropdownMenuItem
@@ -570,6 +578,48 @@
                 </div>
 
                 <p class="description">{assistant.description}</p>
+
+                {#if assistant.warning || canSetWarning}
+                    <section class="section warning-section">
+                        {#if assistant.warning}
+                            <Alert
+                                size="small"
+                                tone="warning"
+                                icon={Alert01Icon}
+                                title={__('assistants.detail.warning_label')}
+                                description={assistant.warning}
+                            />
+                        {/if}
+                        {#if canSetWarning}
+                            {#if warningEditing}
+                                <div class="warning-edit">
+                                    <Textarea
+                                        bind:value={warningDraft}
+                                        rows={2}
+                                        disabled={warningSaving}
+                                        placeholder={__('assistants.detail.warning_placeholder')}
+                                        aria-label={__('assistants.detail.warning_label')}
+                                    />
+                                    <div class="warning-actions">
+                                        <Button variant="stroke" size="sm" disabled={warningSaving} onclick={() => (warningEditing = false)}>
+                                            {__('assistants.publish_dialog.cancel')}
+                                        </Button>
+                                        <Button variant="fill" size="sm" disabled={warningSaving} onclick={() => void saveWarning()}>
+                                            {__('assistants.detail.warning_save')}
+                                        </Button>
+                                    </div>
+                                    <p class="section-text">{__('assistants.detail.warning_hint')}</p>
+                                </div>
+                            {:else}
+                                <div>
+                                    <Button variant="stroke" size="sm" onclick={editWarning}>
+                                        {__(assistant.warning ? 'assistants.detail.warning_edit' : 'assistants.detail.warning_add')}
+                                    </Button>
+                                </div>
+                            {/if}
+                        {/if}
+                    </section>
+                {/if}
 
                 <AssistantAvailabilityStatus
                     {assistant}
@@ -649,41 +699,54 @@
                     </section>
                 {/if}
 
-                {#if assistant.review}
+                {#if assistant.review || assistant.draftLocked || assistant.pendingRelease}
                     <hr />
 
                     <section class="section">
                         <div class="section-head">
                             <h3 class="section-title">{__('assistants.detail.review_title')}</h3>
-                            <StatusPill
-                                tone={reviewPillTone(assistant.review.status)}
-                                label={__(`assistants.review.status.${assistant.review.status}`)}
-                            />
+                            {#if assistant.review}
+                                <StatusPill
+                                    tone={reviewPillTone(assistant.review.status)}
+                                    label={__(`assistants.review.status.${assistant.review.status}`)}
+                                />
+                            {/if}
                         </div>
-                        {#if outdatedApproval}
+                        {#if assistant.pendingRelease}
                             <Alert
                                 size="small"
-                                tone="warning"
+                                tone="info"
                                 icon={Clock01Icon}
-                                description={__('assistants.review.outdated_hint')}
+                                description={__('assistants.detail.new_version_in_preparation')}
                             />
-                        {:else if assistant.review.status === ReviewStage.PENDING && assistant.requested_release_stage}
-                            <p class="section-text">
-                                {__('assistants.detail.review_requested_hint', {
-                                    stage: __(`assistants.release_stage.${assistant.requested_release_stage}`)
-                                })}
-                            </p>
-                        {:else if assistant.review.reviewedAt}
-                            <p class="section-text">
-                                {__('assistants.detail.review_decided_on', {date: formatDate(assistant.review.reviewedAt, intlLocale)})}
-                            </p>
-                        {/if}
-                        {#if assistant.review.reason}
+                        {:else if assistant.draftLocked}
+                            <!-- The lock is the identity's own state, visible to everyone; what is under review is not. -->
                             <Alert
                                 size="small"
-                                tone={reviewAlertTone(assistant.review.status)}
-                                description={assistant.review.reason}
+                                tone="info"
+                                icon={Clock01Icon}
+                                description={__('assistants.detail.new_version_in_review')}
                             />
+                        {/if}
+                        {#if assistant.review}
+                            {#if (assistant.review.status === ReviewStage.OPEN || assistant.review.status === ReviewStage.IN_PROGRESS) && assistant.review.requestedReleaseStage}
+                                <p class="section-text">
+                                    {__('assistants.detail.review_requested_hint', {
+                                        stage: __(`assistants.release_stage.${assistant.review.requestedReleaseStage}`)
+                                    })}
+                                </p>
+                            {:else if assistant.review.reviewedAt}
+                                <p class="section-text">
+                                    {__('assistants.detail.review_decided_on', {date: formatDate(assistant.review.reviewedAt, intlLocale)})}
+                                </p>
+                            {/if}
+                            {#if assistant.review.message}
+                                <Alert
+                                    size="small"
+                                    tone={reviewAlertTone(assistant.review.status)}
+                                    description={assistant.review.message}
+                                />
+                            {/if}
                         {/if}
                     </section>
                 {/if}
@@ -700,24 +763,6 @@
                     <ReceivedFeedbackList feedback={feedbacks} />
                 {/if}
 
-                {#if assistant.versions.length > 0}
-                    <hr />
-
-                    <section class="section">
-                        <h3 class="section-title">{__('assistants.detail.history_title')}</h3>
-                        <VersionTimeline>
-                            {#each versionsNewestFirst as version, index (version.id)}
-                                <VersionCard
-                                    version={version.version}
-                                    date={formatDate(version.createdAt, intlLocale)}
-                                    changedKeys={version.changedKeys}
-                                    isCreation={index === assistant.versions.length - 1}
-                                    note={version.text}
-                                />
-                            {/each}
-                        </VersionTimeline>
-                    </section>
-                {/if}
             </div>
         {/if}
     </div>
@@ -948,18 +993,23 @@
     .metadata :global(.status-card) {
         border-radius: var(--corner-md);
     }
-    /* Mobile sheet's publish dropdown: current value, muted, pushed to the
-       row's end before the chevron; the unfolded options sit indented under
-       their row. (Both render inside the menu's sheet, outside .page-content.) */
-    .menu-label {
-        flex: 1;
+    /* The author's warning: the notice, and for its author the inline editor. */
+    .warning-section {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
     }
-    .menu-value {
-        color: var(--color-text-muted);
+
+    .warning-edit {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
     }
-    .menu-nested {
-        overflow: hidden;
-        padding-inline-start: var(--space-4);
+
+    .warning-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
     }
 
     .tags {

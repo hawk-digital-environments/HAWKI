@@ -9,61 +9,38 @@
     import {createBuilderContext} from "$plugins/assistants/modules/builder/contexts/BuilderContext.svelte.js";
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
-    import {useRouter} from '$lib/components/ui/routing/index.js';
-    import ConfirmDialog from '$lib/components/ui/dialog/ConfirmDialog.svelte';
-    import {ReleaseMode} from "$plugins/assistants/types/assistant/ReleaseMode";
     import BuilderStepFooter from "$plugins/assistants/modules/builder/components/BuilderStepFooter.svelte";
     import ConfirmBuilderExit from "$plugins/assistants/modules/builder/components/ConfirmBuilderExit.svelte";
+    import Alert from '$lib/components/ui/alert/Alert.svelte';
+    import Button from '$lib/components/ui/button/Button.svelte';
+    import SquareLock02Icon from '$lib/components/ui/icons/iconset/SquareLock02Icon.svelte';
     import {breakpointsQueries} from '$lib/components/util/breakpoints/breakpoints.js';
     import BuilderTestPanel from "$plugins/assistants/modules/builder/components/BuilderTestPanel.svelte";
 
     let { children } = $props();
 
     const { __ } = useTranslator();
-    const router = useRouter();
     // This layout owns the builder session: it is created here, published to
     // the subtree (every `/advance/*` page and shared builder component picks
     // it up via useBuilderContext), and released when the layout unmounts.
     const builder = createBuilderContext(useToastContext(), __);
 
     /**
-     * Entering the builder on a published assistant must be acknowledged
-     * first: the first saved change unpublishes it (see
-     * UnpublishReleasedAssistantOnEdit) and it only goes live again after a
-     * fresh review. The counterpart of the draft-exit confirmation — consent
-     * on the way in, keep/discard on the way out.
+     * The session states that replace the editable content or frame it.
+     *
+     * Editing a released assistant needs no consent any more — a save only
+     * ever touches the draft row, the live version stays untouched until a
+     * release swaps it — so the entry dialog is gone; its counterpart on the
+     * way out, the exit decision, is `ConfirmBuilderExit`.
+     *
+     * - **no draft yet**: the identity has no draft row (creating one failed)
+     *   — a button retries; nothing editable is shown, since there is
+     *   nothing to save to.
+     * - **locked**: a review is pending or a release is being prepared. The
+     *   content stays readable but the whole column is `inert`: the server
+     *   would reject every save, so the builder offers none.
      */
-    /** The assistant the released-edit consent was decided for (shown or skipped). */
-    let acknowledgedAssistantId = $state<string | null>(null);
-    let releasedEditOpen = $state(false);
-
-    // Entry consent: asked once per assistant, when the builder is entered
-    // on a published one. Publishing from within the session flips the
-    // stage — the id guard keeps that from re-asking — and a reload
-    // continues a session rather than entering one, so it stays quiet too.
-    $effect(() => {
-        if (builder.loading) return;
-        const {id, releaseStage} = builder.draft;
-        if (!id || acknowledgedAssistantId === id) return;
-        acknowledgedAssistantId = id;
-        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-        if (navigation?.type === 'reload') return;
-        if (releaseStage === ReleaseMode.ORGANIZATIONAL
-            || releaseStage === ReleaseMode.FEDERATED) {
-            releasedEditOpen = true;
-        }
-    });
-
-    /** Cancel: leave the builder for the assistant's detail page instead. */
-    function leaveReleasedEdit(): void {
-        releasedEditOpen = false;
-        const id = builder.draft.id;
-        if (id) {
-            void router.goToRoute('assistants.dashboard.details', {id});
-        } else {
-            void router.goToRoute('assistants.dashboard.index');
-        }
-    }
+    const noDraft = $derived(!!builder.draft.id && !builder.draftRowId && !builder.draftCreating);
 
     // The test chat floats over every step (docked as a column on wide
     // viewports). Open by default, except on small screens where it would
@@ -79,8 +56,37 @@
 
 
 <div class="wrapper-grid" class:test-open={testOpen}>
-    <div class="content-col">
-        {@render children()}
+    <div class="content-col" inert={builder.draftLocked || undefined}>
+        {#if builder.draftLocked}
+            <div class="session-state">
+                <Alert
+                    tone="info"
+                    icon={SquareLock02Icon}
+                    title={__(builder.lockReason === 'release_in_preparation'
+                        ? 'assistants.builder.state.locked_pipeline_title'
+                        : 'assistants.builder.state.locked_review_title')}
+                    description={__(builder.lockReason === 'release_in_preparation'
+                        ? 'assistants.builder.state.locked_pipeline_description'
+                        : 'assistants.builder.state.locked_review_description')}
+                />
+            </div>
+        {/if}
+
+        {#if noDraft}
+            <div class="page-content session-state">
+                <Alert
+                    tone="warning"
+                    title={__('assistants.builder.state.no_draft_title')}
+                />
+                <div>
+                    <Button variant="fill" onclick={() => void builder.createDraftFromRelease()}>
+                        {__('assistants.builder.state.no_draft_cta')}
+                    </Button>
+                </div>
+            </div>
+        {:else}
+            {@render children()}
+        {/if}
     </div>
     <BuilderStepFooter />
     <BuilderTestPanel bind:open={testOpen} />
@@ -88,23 +94,6 @@
          own router navigation guard and dialog for exactly as long as this
          layout (and therefore the builder session) is mounted. -->
     <ConfirmBuilderExit />
-
-    <!-- Consent before editing a published assistant: dismiss (ESC/backdrop)
-         or "Edit anyway" stays in the builder; the cancel button leaves. -->
-    <ConfirmDialog
-            open={releasedEditOpen}
-            onOpenChange={(open) => {
-                releasedEditOpen = open;
-            }}
-            title={__('assistants.builder.edit_released_title')}
-            description={__('assistants.builder.edit_released_description')}
-            okLabel={__('assistants.builder.edit_released_confirm')}
-            cancelLabel={__('assistants.builder.edit_released_cancel')}
-            onConfirm={() => {
-                releasedEditOpen = false;
-            }}
-            onCancel={leaveReleasedEdit}
-    />
 </div>
 
 
@@ -184,6 +173,15 @@
 
     .content-col :global(textarea) {
         scrollbar-width: none;
+    }
+
+    /* A session state sits in the content column's own measure, with the
+       same gutter as the section pages. */
+    .session-state {
+        box-sizing: border-box;
+        max-width: var(--builder-content-w);
+        margin: 0 auto;
+        padding: var(--space-8) var(--space-8) 0;
     }
 
     .content-col::-webkit-scrollbar,

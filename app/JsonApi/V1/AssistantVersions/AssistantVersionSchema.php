@@ -33,6 +33,7 @@ class AssistantVersionSchema extends Schema
 {
     public static string $model = AssistantVersion::class;
     protected bool $selfLink = false;
+    protected int $maxDepth = 2;
 
     public function __construct(
         Server $server,

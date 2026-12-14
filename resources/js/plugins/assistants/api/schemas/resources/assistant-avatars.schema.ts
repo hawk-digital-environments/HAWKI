@@ -1,6 +1,6 @@
 import z from 'zod';
 import { BACKGROUNDS, normalizeIconCss } from '$lib/plugins/assistants/presets/backgrounds';
-import type { Assistant, AssistantAvatar } from '$plugins/assistants/types/assistant';
+import type { AssistantAvatar } from '$plugins/assistants/types/assistant';
 import type { JsonApiResourceBody } from '../wireFragments';
 
 /**
@@ -42,8 +42,11 @@ export default AssistantAvatarsSchema;
  * `POST`/`PATCH assistant-avatars`. Snaps the icon CSS back to one of the
  * known presets (see `presets/backgrounds.ts`) rather than trusting whatever
  * string the domain object carries.
+ *
+ * An avatar belongs to one **content row** (`assistant_version`), not to the
+ * identity: the builder passes the draft row's id.
  */
-export function avatarToApi(assistant: Assistant, avatar: AssistantAvatar): JsonApiResourceBody {
+export function avatarToApi(draftRowId: string, avatar: AssistantAvatar): JsonApiResourceBody {
     return {
         type: 'assistant-avatars',
         ...(avatar.id ? { id: avatar.id } : {}),
@@ -52,10 +55,10 @@ export function avatarToApi(assistant: Assistant, avatar: AssistantAvatar): Json
             icon_css: BACKGROUNDS.find((g) => g.value === avatar.iconCss)?.value
         },
         relationships: {
-            assistant: {
+            assistant_version: {
                 data: {
-                    type: 'assistants',
-                    id: assistant.id
+                    type: 'assistant-versions',
+                    id: draftRowId
                 }
             }
         }

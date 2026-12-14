@@ -213,6 +213,39 @@ class AssistantIndexTest extends TestCase
             ->assertJsonPath('data.0.id', (string) $open->id);
     }
 
+    /** The tab a submission sits on is its newest verdict: history is append-only. */
+    public function testTheReviewStatusFilterFollowsTheNewestSubmission(): void
+    {
+        $user = User::factory()->create();
+
+        // Denied once, then submitted again: an `open` card, no longer a denied one.
+        $resubmitted = Assistant::factory()->create(['creator_id' => $user->id]);
+        AssistantReview::forceCreate([
+            'assistant_id' => $resubmitted->id,
+            'status' => AssistantReviewStatus::DENIED->value,
+        ]);
+        AssistantReview::forceCreate([
+            'assistant_id' => $resubmitted->id,
+            'status' => AssistantReviewStatus::OPEN->value,
+        ]);
+        $stillDenied = Assistant::factory()->create(['creator_id' => $user->id]);
+        AssistantReview::forceCreate([
+            'assistant_id' => $stillDenied->id,
+            'status' => AssistantReviewStatus::DENIED->value,
+        ]);
+
+        $this->actingAsUser($user);
+
+        $ids = function (string $filter): array {
+            return collect(
+                $this->jsonApiRaw('get', '/api/hawki/v1/assistants?' . http_build_query(['filter' => ['review_status' => $filter]]))->json('data')
+            )->pluck('id')->all();
+        };
+
+        static::assertSame([(string) $resubmitted->id], $ids('open'));
+        static::assertSame([(string) $stillDenied->id], $ids('denied'));
+    }
+
     public function testCanFilterAssistantsByCategory(): void
     {
         $user = User::factory()->create();

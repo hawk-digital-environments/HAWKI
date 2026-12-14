@@ -3,7 +3,6 @@
     import StatusPill from '$plugins/assistants/components/status/StatusPill.svelte';
     import AssistantBanner from '$plugins/assistants/components/avatarBuilder/AssistantBanner.svelte';
     import type { Assistant } from '$plugins/assistants/types/assistant/Assistant';
-    import { ReviewStage } from '$plugins/assistants/types/assistant/ReviewStage';
     import { ReleaseMode } from '$plugins/assistants/types/assistant/ReleaseMode';
     import { reviewPillTone } from '$plugins/assistants/components/status/reviewTones.js';
     import FavButton from '$plugins/assistants/modules/dashboard/components/favButton/FavButton.svelte';
@@ -11,8 +10,7 @@
     import { useTranslator } from '$lib/app/hooks/useTranslator.svelte';
     import Avatar from '$lib/components/ui/avatar/Avatar.svelte';
     import OverflowTooltip from '$lib/components/ui/tooltip/OverflowTooltip.svelte';
-    import Tooltip from '$lib/components/ui/tooltip/Tooltip.svelte';
-    import Clock01Icon from '$lib/components/ui/icons/iconset/Clock01Icon.svelte';
+    import Alert01Icon from '$lib/components/ui/icons/iconset/Alert01Icon.svelte';
     import { getAvatar } from '$plugins/assistants/api/resources/userAvatarClient';
     import { magnetic } from '$lib/components/ui/magnetic/magnetic.svelte';
     import { assistantRowAppearance } from '$plugins/assistants/utils/assistantRowAppearance';
@@ -31,16 +29,6 @@
     }>();
 
     const toast = useToastContext();
-
-    /**
-     * An approved review only counts as current while the assistant is
-     * public — after falling back to private, it is an outdated record that
-     * never takes effect by itself (publishing needs a fresh review).
-     */
-    const outdatedApproval = $derived(
-        assistant.review?.status === ReviewStage.APPROVED
-        && (assistant.releaseStage === ReleaseMode.PRIVATE || assistant.releaseStage === ReleaseMode.DRAFT)
-    );
 
     let userAvatarUrl = $state<string | null>(null);
     let card = $state<HTMLElement>();
@@ -123,7 +111,7 @@
                 <span class="category">
                     {assistant.category ? __(assistant.category.text) : __('assistants.card.category_unknown')}
                 </span>
-                {#if assistant.release_stage}
+                {#if assistant.releaseStage !== ReleaseMode.DRAFT}
                     <ReleaseStageStatus stage={assistant.releaseStage} />
                 {/if}
                 <AssistantAvailabilityStatus {assistant} />
@@ -132,26 +120,18 @@
                         tone={reviewPillTone(assistant.review.status)}
                         label={__(`assistants.review.status.${assistant.review.status}`)}
                     />
-                    {#if outdatedApproval}
-                        <Tooltip
-                            tooltip={__('assistants.review.outdated_hint')}
-                            side="top"
-                            delayDuration={300}
-                            focusable={false}
-                            hiddenLabel={__('assistants.review.outdated_hint')}
-                        >
-                            {#snippet children({ props })}
-                                <span class="outdated-icon" {...props}>
-                                    <Clock01Icon size="1em" aria-hidden="true" />
-                                </span>
-                            {/snippet}
-                        </Tooltip>
-                    {/if}
                 {/if}
             </div>
             <div class="description">
                 {assistant.description}
             </div>
+            {#if assistant.warning}
+                <!-- The author's notice on the live release, end-user visible. -->
+                <p class="warning">
+                    <Alert01Icon size="1em" aria-hidden="true" />
+                    <span>{assistant.warning}</span>
+                </p>
+            {/if}
         </div>
         <div class="footer">
             <div class="creator-info">
@@ -312,13 +292,18 @@
         align-items: center;
         gap: var(--space-1_5) var(--space-2);
     }
-    /* The review pill's outdated marker: matches the pills' icon scale so
-       it centres on the tags row. */
-    .outdated-icon {
-        display: inline-flex;
-        align-items: center;
+    .warning {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-1_5);
+        margin: 0;
         font-size: var(--font-size-xs);
-        color: var(--color-text-muted);
+        color: var(--color-warning);
+    }
+
+    .warning :global(svg) {
+        flex-shrink: 0;
+        margin-top: 0.15em;
     }
     .category {
         display: inline-flex;

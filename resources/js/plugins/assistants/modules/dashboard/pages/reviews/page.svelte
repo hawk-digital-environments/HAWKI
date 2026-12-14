@@ -25,21 +25,17 @@
     assistantOptionsStore.load();
     // This page owns the list: it is created here, published to the subtree
     // (AssistantBrowser picks it up via useAssistantListContext), and released
-    // when the page unmounts. The `assistant_review` include is privileged
-    // (creator or org admin) and narrows the collection to the user's own
-    // submissions — which is exactly this page's scope.
-    const list = createAssistantListContext(useApp(), useToastContext(), ['assistant_review']);
+    // when the page unmounts. The `reviews` include is privileged (creator
+    // or org admin) and narrows the collection to the user's own
+    // submissions — which is exactly this page's scope. A card shows its
+    // newest submission's verdict, and the filter follows that same row.
+    const list = createAssistantListContext(useApp(), useToastContext(), ['reviews']);
 
     /** The "All" pseudo-state: every review status, mixed. */
     type ReviewFilter = ReviewStage | 'all';
 
     // The admin queue's tab order.
-    const STATUS_KEYS = [
-        ReviewStage.PENDING,
-        ReviewStage.NEEDS_REVISION,
-        ReviewStage.DENIED,
-        ReviewStage.APPROVED
-    ] as const;
+    const STATUS_KEYS = [ReviewStage.OPEN, ReviewStage.IN_PROGRESS, ReviewStage.APPROVED, ReviewStage.DENIED, ReviewStage.CANCELED] as const;
 
     // Search is event-driven (the search bar reports commits via callback);
     // the status tabs are this page's filter interface in place of the

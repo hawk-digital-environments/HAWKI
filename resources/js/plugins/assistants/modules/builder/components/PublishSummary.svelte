@@ -1,7 +1,8 @@
 <!--
   @component Bento summary of the publish step: three equal tiles (readiness,
   release status, risk) and a full-width checklist cell whose rows jump to the
-  builder step that owns each requirement.
+  builder step that owns each requirement. The status tile follows the
+  assistant's rows (draft, review, prepared release — see `builderReleaseState`).
 
   Every tile shares one rhythm — small title and marker on top, value and a
   one-line hint at the bottom. HAWKI indigo carries the surfaces; status
@@ -13,8 +14,7 @@
     import {Tween, prefersReducedMotion} from 'svelte/motion';
     import {useBuilderContext} from '$plugins/assistants/modules/builder/contexts/BuilderContext.svelte.js';
     import type {CheckItem} from '$plugins/assistants/modules/builder/contexts/builderValidationRules';
-    import {ReleaseMode} from '$plugins/assistants/types/assistant/ReleaseMode';
-    import {ReviewStage} from '$plugins/assistants/types/assistant/ReviewStage';
+    import type {PublishState} from '$plugins/assistants/modules/builder/contexts/builderReleaseState';
     import {ValidationState} from '$plugins/assistants/types/enums/ValidationState';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useRouter} from '$lib/components/ui/routing/index.js';
@@ -24,7 +24,6 @@
     import TaskEdit01Icon from '$lib/components/ui/icons/iconset/TaskEdit01Icon.svelte';
     import SquareLock02Icon from '$lib/components/ui/icons/iconset/SquareLock02Icon.svelte';
     import CheckmarkBadge01Icon from '$lib/components/ui/icons/iconset/CheckmarkBadge01Icon.svelte';
-    import GlobeIcon from '$lib/components/ui/icons/iconset/GlobeIcon.svelte';
     import ShieldCheckIcon from '$lib/components/ui/icons/iconset/ShieldCheckIcon.svelte';
     import Tick02Icon from '$lib/components/ui/icons/iconset/Tick02Icon.svelte';
     import Alert01Icon from '$lib/components/ui/icons/iconset/Alert01Icon.svelte';
@@ -43,11 +42,14 @@
     const builder = useBuilderContext();
     const router = useRouter();
 
-    const releaseIcons: Record<ReleaseMode, IconComponent> = {
-        [ReleaseMode.DRAFT]: TaskEdit01Icon,
-        [ReleaseMode.PRIVATE]: SquareLock02Icon,
-        [ReleaseMode.ORGANIZATIONAL]: CheckmarkBadge01Icon,
-        [ReleaseMode.FEDERATED]: GlobeIcon,
+    const stateIcons: Record<PublishState, IconComponent> = {
+        draft: TaskEdit01Icon,
+        under_review: TaskEdit01Icon,
+        in_preparation: CircleIcon,
+        released: CheckmarkBadge01Icon,
+        denied: AlertCircleIcon,
+        blocked: SquareLock02Icon,
+        canceled: CircleIcon
     };
     const checkIcons: Partial<Record<ValidationState, IconComponent>> = {
         [ValidationState.SAFE]: Tick02Icon,
@@ -59,19 +61,9 @@
     let done = $derived(checks.filter(c => c.ok).length);
     let open = $derived(checks.length - done);
 
-    // A review verdict outranks the chosen release mode. The key doubles as
-    // the translation key for label and hint.
-    let review = $derived(builder.draft.review ?? null);
-    let status = $derived.by(() => {
-        if (review?.status === ReviewStage.DENIED) {
-            return 'denied';
-        }
-        if (review?.status === ReviewStage.NEEDS_REVISION) {
-            return 'needs_revision';
-        }
-        return builder.draft.releaseStage as string;
-    });
-    let StatusIcon = $derived(releaseIcons[builder.draft.releaseStage]);
+    // The key doubles as the translation key for label and hint.
+    let status = $derived(builder.releaseStatus);
+    let StatusIcon = $derived(stateIcons[status]);
 
     // The score counts up on mount and rolls on every change.
     const score = new Tween(0, {easing: cubicOut});
@@ -140,7 +132,7 @@
 
     <!-- Status -->
     <div class="cell tile">
-        {#key builder.draft.releaseStage}
+        {#key status}
             <span class="glyph" aria-hidden="true" in:fly={swap()}><StatusIcon size="100%"/></span>
         {/key}
         <div class="tile-head">

@@ -25,6 +25,8 @@ use LaravelJsonApi\Eloquent\Schema;
 class AssistantReviewSchema extends Schema
 {
     public static string $model = AssistantReview::class;
+    /** Depth 3 reaches the submitted row's settings' own `setting`. */
+    protected int $maxDepth = 3;
 
     public function __construct(
         Server $server,

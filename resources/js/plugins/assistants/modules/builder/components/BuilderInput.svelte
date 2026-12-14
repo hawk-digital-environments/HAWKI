@@ -93,6 +93,12 @@
     );
     let booleanValue = $derived(Boolean(currentValue));
 
+    // The handle is write-once: once the server holds one the field is
+    // read-only, and its hint says so instead of promising a choice.
+    const isHandle = $derived(assistantValueKey === 'handle');
+    const handleFinal = $derived(isHandle && builder.handleFinal);
+    const fieldHint = $derived(handleFinal ? __('assistants.builder.general.input_handle_final_hint') : hint);
+
     // The handle field shows a spinner while the server checks a changed
     // handle, and confirms one it accepted as free.
     let handlePending = $derived(assistantValueKey === 'handle' && builder.handlePending);
@@ -250,8 +256,8 @@
             {#if label}
                 <label for={name}>{label}<RequiredMark field={assistantValueKey}/></label>
             {/if}
-            {#if hint}
-                <InfoPopover {label} info={hint}/>
+            {#if fieldHint}
+                <InfoPopover {label} info={fieldHint}/>
             {/if}
             {#if type === 'slider'}
                 <span class="slider-value">{displaySliderValue(sliderEcho ?? numberValue)}</span>
@@ -303,8 +309,10 @@
                             id={name}
                             {placeholder}
                             {disabled}
+                            readonly={handleFinal || undefined}
                             value={currentValue ?? ''}
                             oninput={(e) => update(e.currentTarget.value)}
+                            onblur={() => isHandle && builder.commitHandleOnBlur()}
                         />
                         {#if handlePending}
                             <span class="input-status input-status--pending" role="status"

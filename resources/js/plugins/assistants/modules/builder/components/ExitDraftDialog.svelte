@@ -2,11 +2,15 @@
   @component Decision shown when the user leaves the builder with something
   undecided. Which decision depends on `variant`:
 
-  - `'draft'` — the session minted the assistant (create / remix): keep it
-    (saved, visible under "Entwürfe") or discard it (permanently deleted).
-  - `'changes'` — the session edited an assistant that already existed: keep
-    this session's changes or roll them back to how the assistant was when
-    the builder opened it. The assistant itself is never deleted here.
+  - `'draft'` — the assistant has no live version (a create / remix session,
+    or an unreleased draft opened for edit): keep it (saved, visible under
+    "Entwürfe") or discard it (the assistant is permanently deleted).
+  - `'decide'` — the session edited a draft that sits next to a live release.
+    That draft is never left silently; the released version is not on the
+    table, the draft is. Three decisions: decline (the draft row is deleted,
+    the released version stays as it is), request review (the shared publish
+    dialog opens; the exit completes once a stage was chosen) or keep as
+    private (the draft is released privately through the pipeline).
 
   Escape and outside clicks dismiss the dialog, meaning "neither — continue
   editing" (stay in the builder); both are reported through onDismiss.
@@ -31,11 +35,15 @@
         /** Disables the actions and close requests while a keep/discard request is in flight. */
         busy?: boolean;
         /** Which decision to present — see the component comment. */
-        variant?: 'draft' | 'changes';
-        /** Keep: save pending edits, then leave the builder. */
+        variant?: 'draft' | 'decide';
+        /** `'draft'`: keep — save pending edits, then leave the builder. */
         onKeep?: () => unknown | Promise<unknown>;
-        /** Discard: delete the draft (`'draft'`) or roll the session's changes back (`'changes'`), then leave. */
+        /** `'draft'`: discard — delete the assistant, then leave. `'decide'`: decline — delete the draft row, then leave. */
         onDiscard?: () => unknown | Promise<unknown>;
+        /** `'decide'` only: request review — the owner opens the shared publish dialog. */
+        onRequestReview?: () => void;
+        /** `'decide'` only: keep as private — release the draft through the private pipeline, then leave. */
+        onKeepPrivate?: () => unknown | Promise<unknown>;
         /** Dismissed via Escape or an outside click: continue editing in the builder. */
         onDismiss?: () => void;
     }
@@ -46,18 +54,21 @@
         variant = 'draft',
         onKeep,
         onDiscard,
+        onRequestReview,
+        onKeepPrivate,
         onDismiss
     }: Props = $props();
 
     /** Each variant's copy, resolved together so the markup below stays one
      *  set of slots rather than branching per string. */
     const t = $derived(
-        variant === 'changes'
+        variant === 'decide'
             ? {
-                title: __('assistants.builder.exit_dialog.changes_title'),
-                description: __('assistants.builder.exit_dialog.changes_description'),
-                keep: __('assistants.builder.exit_dialog.changes_keep'),
-                discard: __('assistants.builder.exit_dialog.changes_discard')
+                title: __('assistants.builder.exit_dialog.decide_title'),
+                description: __('assistants.builder.exit_dialog.decide_description'),
+                decline: __('assistants.builder.exit_dialog.decide_decline'),
+                keepPrivate: __('assistants.builder.exit_dialog.decide_keep_private'),
+                requestReview: __('assistants.builder.exit_dialog.decide_request_review')
             }
             : {
                 title: __('assistants.builder.exit_dialog.title'),
@@ -87,20 +98,32 @@
     contentProps={{class: 'exit-draft-dialog-content'}}
 >
     {#snippet footer()}
-        <Button variant="delete" size="sm" disabled={busy} onclick={onDiscard}>
-            {t.discard}
-        </Button>
-        <Button variant="fill" size="sm" disabled={busy} autofocus onclick={onKeep}>
-            {t.keep}
-        </Button>
+        {#if variant === 'decide'}
+            <Button variant="delete" size="sm" disabled={busy} onclick={onDiscard}>
+                {t.decline}
+            </Button>
+            <Button variant="stroke" size="sm" disabled={busy} onclick={onKeepPrivate}>
+                {t.keepPrivate}
+            </Button>
+            <Button variant="fill" size="sm" disabled={busy} autofocus onclick={onRequestReview}>
+                {t.requestReview}
+            </Button>
+        {:else}
+            <Button variant="delete" size="sm" disabled={busy} onclick={onDiscard}>
+                {t.discard}
+            </Button>
+            <Button variant="fill" size="sm" disabled={busy} autofocus onclick={onKeep}>
+                {t.keep}
+            </Button>
+        {/if}
     {/snippet}
 </Dialog>
 
 <style>
-    /* Wider than ConfirmDialog's 22rem: the two action buttons with their
-       German labels need one row. */
+    /* Wider than ConfirmDialog's 22rem: the action buttons with their German
+       labels need one row. */
     :global(.exit-draft-dialog-content.exit-draft-dialog-content) {
-        max-width: 28rem;
+        max-width: 32rem;
     }
 
     /* Safety net for narrow viewports, where the two buttons exceed the

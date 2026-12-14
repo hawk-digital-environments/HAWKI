@@ -146,18 +146,8 @@
             "meta_usage_unit": "uses",
             "meta_updated": "Updated",
             "trust_title": "Trust & risk",
-            "history_title": "Change history",
-            "changed_fields": "Fields:",
-            "version_note": "Note:",
-            "creation": "Creation",
             "feedback_sent": "Feedback sent.",
             "publish": "Publish",
-            "release_draft": "Draft",
-            "release_private": "Private",
-            "release_organizational": "University-wide",
-            "release_federated": "Federated",
-            "release_pending": "In review",
-            "release_updated": "Release status updated.",
             "release_submitted": "Assistant submitted for review.",
             "release_failed": "The release status could not be changed.",
             "review_title": "Review",
@@ -189,7 +179,22 @@
             "share_link_invalidated": "The share link has been revoked.",
             "share_link_invalidate_failed": "The share link could not be revoked.",
             "share_link_redeemed": "The assistant has been shared with you.",
-            "share_link_invalid": "This share link is invalid or has expired."
+            "share_link_invalid": "This share link is invalid or has expired.",
+            "warning_label": "Warning",
+            "warning_edit": "Edit warning",
+            "warning_placeholder": "Warn your users about known problems…",
+            "warning_hint": "Visible to everyone who uses this assistant. No review needed.",
+            "warning_save_failed": "The warning could not be saved.",
+            "unpublish": "Unpublish",
+            "unpublish_description": "The assistant leaves the store and stays usable by its author.",
+            "unpublish_confirm_title": "Unpublish assistant?",
+            "unpublished": "The assistant is now private.",
+            "new_version_in_review": "A new version is under review.",
+            "new_version_in_preparation": "A new version is being prepared and goes live on its own.",
+            "warning_add": "Add warning",
+            "warning_save": "Save warning",
+            "warning_saved": "The warning was saved.",
+            "unpublish_failed": "The assistant could not be unpublished."
         },
         "feedback": {
             "feedback_to": "Feedback to",
@@ -230,11 +235,12 @@
                 "discard": "Discard draft",
                 "keep_failed": "The draft could not be saved. Please check your input and try again.",
                 "discard_failed": "The draft could not be discarded.",
-                "changes_title": "Discard changes?",
-                "changes_description": "You have changed this assistant. Keep your changes, or discard them and restore it to how it was?",
-                "changes_keep": "Keep changes",
-                "changes_discard": "Discard changes",
-                "revert_failed": "Your changes could not be discarded."
+                "decide_title": "What should happen to your changes?",
+                "decide_description": "Discarding or requesting a review leaves the released version as it is. Keeping as private replaces it with a private version of your draft.",
+                "decide_decline": "Discard changes",
+                "decide_request_review": "Request review",
+                "decide_keep_private": "Keep as private",
+                "decline_failed": "Your changes could not be discarded."
             },
             "general": {
                 "title": "General information",
@@ -264,7 +270,8 @@
                 "input_tags_hint": "Keywords that help others find your assistant in the Assistant Store.",
                 "tag_add": "Add tag",
                 "tag_input_aria": "Enter tag",
-                "tag_confirm_aria": "Confirm tag"
+                "tag_confirm_aria": "Confirm tag",
+                "input_handle_final_hint": "The handle is set. It cannot be changed later, because chats and links address the assistant by it."
             },
             "behaviour": {
                 "title": "Behaviour",
@@ -388,38 +395,9 @@
                 "description": "Choose the publishing path.",
                 "finish": "Finish",
                 "not_allowed": "Only the creator may publish this assistant.",
-                "release_stage": {
-                    "title": "Choose the publishing path",
-                    "private_label": "Save as private assistant",
-                    "private_description": "Visible only to you, no approval needed.",
-                    "organizational_label": "Share within your university",
-                    "organizational_description": "For release within your university.",
-                    "federated_label": "Share across the federation",
-                    "federated_description": "Visible across universities. Strict validation."
-                },
-                "status": {
-                    "draft": "Draft",
-                    "private": "Private",
-                    "organizational": "In review",
-                    "federated": "In review",
-                    "denied": "Denied",
-                    "needs_revision": "Needs revision"
-                },
-                "status_hint": {
-                    "draft": "Not published yet",
-                    "private": "Visible only to you",
-                    "organizational": "Reviewed by your university",
-                    "federated": "Reviewed across the federation",
-                    "denied": "Contact your administrator",
-                    "needs_revision": "Address the reviewer's feedback"
-                },
                 "denied": {
-                    "description": "Your assistant has been permanently denied. Please contact your system administrator.",
-                    "reason_label": "Reason:"
-                },
-                "needs_revision": {
-                    "title": "Revision required",
-                    "hint": "Your assistant needs revision. Address the reviewer's feedback and resubmit."
+                    "description": "The review denied this submission. Edit your draft and submit it again.",
+                    "hint": "Every denial can be appealed with a new submission."
                 },
                 "risk": {
                     "title": "Risk overview",
@@ -446,19 +424,52 @@
                 },
                 "input_allow_remix": "Allow remixing",
                 "input_allow_remix_description": "Others can create their own version.",
-                "input_version_note": "Version note",
-                "input_version_note_hint": "Describe what changed in this version. Reviewers see this note.",
-                "input_version_note_placeholder": "What has changed?",
-                "save_as_private_assistant": "Save as private assistant",
-                "save_as_review": "Submit for review",
-                "saved": "Assistant saved.",
                 "submitted": "Assistant submitted for review.",
-                "save_failed": "Could not save the assistant."
+                "save_failed": "Could not save the assistant.",
+                "state": {
+                    "draft": "Draft",
+                    "under_review": "Under review",
+                    "in_preparation": "Release in preparation",
+                    "released": "Released",
+                    "denied": "Denied",
+                    "blocked": "Submission blocked",
+                    "canceled": "Submission withdrawn"
+                },
+                "state_hint": {
+                    "draft": "Not published yet",
+                    "under_review": "The review decides about the release",
+                    "in_preparation": "Files are copied and indexed",
+                    "released": "The current version is live",
+                    "denied": "Edit the draft and submit again",
+                    "blocked": "An administrator blocked your submissions",
+                    "canceled": "You withdrew this submission"
+                },
+                "timeline_title": "Submission history",
+                "timeline_empty": "Not submitted yet.",
+                "cancel_review": "Withdraw submission",
+                "canceled": "The submission was withdrawn.",
+                "abort_release": "Stop release",
+                "release_aborted": "The release was stopped. Your draft is editable again.",
+                "pipeline_in_preparation": "The release is in preparation: files are copied and indexed. It goes live on its own once that is done.",
+                "pipeline_public_hint": "The reviewers control this release; you cannot stop it yourself.",
+                "release_started": "The release is being prepared.",
+                "locked_hint": "The draft is read-only while it is under review or a release is being prepared.",
+                "pipeline_files_failed": "The release is in preparation, but some knowledge files could not be indexed yet. It goes live on its own once that is done."
             },
-            "edit_released_title": "You are about to edit a published assistant",
-            "edit_released_description": "Any change takes it back to private and requires a new publishing request.",
-            "edit_released_confirm": "Edit anyway",
-            "edit_released_cancel": "Go back"
+            "state": {
+                "locked_review_title": "Under review",
+                "locked_review_description": "Your assistant is being reviewed. The draft is read-only until the decision — you can withdraw the submission meanwhile.",
+                "locked_pipeline_title": "Release in preparation",
+                "locked_pipeline_description": "The release is being prepared: files are copied and indexed. The draft unlocks as soon as it is live.",
+                "no_draft_title": "No draft yet",
+                "no_draft_cta": "Create a draft from the released version",
+                "no_draft_failed": "The draft could not be created."
+            },
+            "toast": {
+                "open_failed": "Could not open the assistant.",
+                "create_failed": "Could not create a new assistant.",
+                "save_failed": "Could not save your changes."
+            }
         },
         "testChat": {
             "status": {
@@ -486,12 +497,12 @@
             }
         },
         "review": {
-            "outdated_hint": "Outdated approval. Resubmit for a new review for publishing.",
             "status": {
-                "pending": "In review",
                 "approved": "Approved",
                 "denied": "Denied",
-                "needs_revision": "Needs revision"
+                "open": "Submitted",
+                "in_progress": "In review",
+                "canceled": "Withdrawn"
             }
         },
         "admin": {
@@ -504,10 +515,11 @@
                 "tab": {
                     "label": "Review status",
                     "all": "All",
-                    "pending": "Pending",
-                    "needs_revision": "Needs revision",
                     "denied": "Denied",
-                    "approved": "Approved"
+                    "approved": "Approved",
+                    "open": "Open",
+                    "in_progress": "In review",
+                    "canceled": "Withdrawn"
                 },
                 "columns": {
                     "name": "Assistant",
@@ -517,75 +529,58 @@
                     "status": "Status"
                 },
                 "status": {
-                    "pending": "In review",
                     "approved": "Approved",
                     "denied": "Denied",
-                    "needs_revision": "Needs revision"
+                    "open": "Open",
+                    "in_progress": "In review",
+                    "canceled": "Withdrawn"
                 }
             },
             "detail": {
                 "title": "Review",
                 "no_access": "You do not have permission to review assistants.",
-                "previous_reason": "Previous decision",
-                "decisions_title": "Decisions",
-                "changed_keys": "Changed since last publish",
-                "no_draft": "No pending draft.",
                 "fields": {
-                    "description": "Description",
-                    "greeting": "Greeting",
-                    "system_prompt": "System prompt",
-                    "name": "Name",
-                    "handle": "Handle",
-                    "detail_description": "Detailed description",
                     "model": "Model",
-                    "max_tokens": "Max tokens",
-                    "temp": "Temperature",
-                    "top_p": "Top-P",
-                    "allow_remix": "Allow remix",
-                    "allow_model_select": "Model selection",
-                    "category": "Category",
-                    "tags": "Tags",
-                    "prompts": "Prompts",
                     "tools": "Tools",
                     "settings": "Settings",
-                    "attachments": "Knowledge files",
-                    "avatar": "Avatar"
+                    "attachments": "Knowledge files"
                 },
-                "versions": "Versions",
-                "draft_version": "Working draft (pending changes)",
-                "no_versions": "No published versions yet.",
-                "rollback": "Roll back",
-                "rollback_confirm_title": "Roll back to version :version?",
-                "rollback_confirm_description": "Every version above :version is deleted and the assistant is restored to this state. This cannot be undone.",
-                "rollback_submit_description": "The rollback to version :version is submitted for review and applied only when an admin approves it.",
                 "reason": "Reason",
                 "reason_placeholder": "Tell the creator what needs to change…",
                 "toast": {
-                    "approved": "Review approved — the new version is published.",
+                    "approved": "Review approved — the release is now being prepared.",
                     "denied": "Review denied.",
-                    "needs_revision": "Revision requested.",
-                    "rolled_back": "Rolled back to version :version.",
-                    "rollback_submitted": "Rollback to version :version submitted for review.",
-                    "failed": "Action failed:"
+                    "failed": "Action failed:",
+                    "open": "The review has started.",
+                    "abort": "The approval was withdrawn; the review is open again.",
+                    "unpublished": "The assistant was unpublished."
                 },
                 "note_label": "Submission note",
                 "previous_step": "Previous step",
                 "next_step": "Next step",
-                "chip_jump_hint": "Show on the corresponding step",
                 "field_required": "This field is required.",
                 "value_yes": "Yes",
                 "value_no": "No",
                 "decision_title": "Choose the decision",
                 "decision_approved_label": "Approve",
                 "decision_approved_description": "Publishes the submitted state as the next version.",
-                "decision_needs_revision_label": "Request revision",
-                "decision_needs_revision_description": "Sends your reason back; the creator may revise and resubmit.",
-                "decision_needs_revision_lift_description": "Lifts the denial — nothing is published and the creator may revise and resubmit.",
                 "decision_denied_label": "Deny",
-                "decision_denied_description": "Permanently blocks this submission.",
+                "decision_denied_description": "Rejects this submission. The creator can edit the draft and submit it again.",
                 "decided_approved": "Approved on :date",
                 "decided_denied": "Denied on :date",
-                "decided_needs_revision": "Revision requested on :date"
+                "start_review": "Begin review",
+                "start_review_description": "Take the submission into review to decide about it.",
+                "abort": "Withdraw approval",
+                "abort_description": "The release is still being prepared. Withdraw your approval to keep checking — the submission stays under review.",
+                "abort_confirm_title": "Withdraw approval?",
+                "unpublish": "Unpublish",
+                "unpublish_description": "Withdraws the live release from the store; it stays usable by its author.",
+                "unpublish_confirm_title": "Unpublish assistant?",
+                "decided_canceled": "Withdrawn on :date",
+                "pending_release": "Release in preparation",
+                "content_unavailable": "The submitted content of this decision is no longer available.",
+                "history_title": "Submissions",
+                "history_empty": "No further submissions."
             },
             "steps": {
                 "progress": "Review progress",
@@ -594,6 +589,53 @@
                 "back": "Back",
                 "continue_to": "Continue to :step",
                 "submit": "Submit"
+            },
+            "blocks": {
+                "title": "Submission blocks",
+                "description": "Block users from creating assistants and submitting releases. Existing releases stay untouched.",
+                "user_label": "User",
+                "user_placeholder": "User name or ID",
+                "reason_label": "Reason",
+                "reason_placeholder": "Why is this user blocked?",
+                "block": "Block",
+                "unblock": "Lift block",
+                "unblock_confirm_title": "Lift the block?",
+                "empty": "Nobody is blocked.",
+                "no_user": "Enter a user name or ID.",
+                "toast": {
+                    "blocked": "The user is now blocked.",
+                    "unblocked": "The block was lifted.",
+                    "failed": "The block could not be changed."
+                },
+                "column": {
+                    "user": "User",
+                    "reason": "Reason",
+                    "blocked_by": "Blocked by",
+                    "since": "Since"
+                },
+                "status": {
+                    "active": "Blocked",
+                    "lifted": "Lifted"
+                }
+            }
+        },
+        "publish_dialog": {
+            "title": "Publish assistant",
+            "description": "Choose how far your assistant should be visible. The released version stays online until the new one is ready.",
+            "note_label": "Version note",
+            "note_placeholder": "What has changed?",
+            "note_hint": "Describe what changed. Reviewers see this note.",
+            "submit": "Publish",
+            "busy": "Publishing…",
+            "cancel": "Cancel",
+            "stage_title": "Choose the publishing path",
+            "stage": {
+                "private_label": "Save as private assistant",
+                "private_description": "Visible only to you, no approval needed. The release is prepared in the background.",
+                "organizational_label": "Share within your university",
+                "organizational_description": "For release within your university. A review decides about it.",
+                "federated_label": "Share across the federation",
+                "federated_description": "Visible across universities. Strict validation."
             }
         }
     }

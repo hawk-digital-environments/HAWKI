@@ -164,6 +164,16 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
+     * Identities with a draft row and no release row (or the complement).
+     */
+    public function filterByDraftOnly(Builder $query, bool $draftOnly): Builder
+    {
+        return $draftOnly
+            ? $query->whereHas('draft')->whereDoesntHave('release')
+            : $query->whereHas('release');
+    }
+
+    /**
      * Identities whose release row sits in one of the given stages.
      *
      * @param list<AssistantReleaseStage> $stages
@@ -183,10 +193,17 @@ class AssistantRepository extends AbstractRepository
      */
     public function filterByReviewStatus(Builder $query, array $statuses): Builder
     {
-        return $query->whereHas('reviews', static fn ($q): Builder => $q->whereIn(
-            'status',
-            array_map(static fn (AssistantReviewStatus $status): string => $status->value, $statuses),
-        ));
+        $values = array_map(static fn (AssistantReviewStatus $status): string => $status->value, $statuses);
+
+        // Reviews are append-only history: the tab a card sits on is the
+        // verdict its pill shows, i.e. the one on the newest row.
+        return $query->whereExists(static function ($latest) use ($values): void {
+            $latest->selectRaw('1')
+                ->from('assistant_reviews as newest_review')
+                ->whereColumn('newest_review.assistant_id', 'assistants.id')
+                ->whereRaw('newest_review.id = (select max(resubmitted.id) from assistant_reviews resubmitted where resubmitted.assistant_id = assistants.id)')
+                ->whereIn('newest_review.status', $values);
+        });
     }
 
     /**

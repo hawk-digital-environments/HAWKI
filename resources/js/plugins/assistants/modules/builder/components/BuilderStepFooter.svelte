@@ -10,9 +10,9 @@
     import ArrowLeft01Icon from '$lib/components/ui/icons/iconset/ArrowLeft01Icon.svelte';
     import ArrowRight01Icon from '$lib/components/ui/icons/iconset/ArrowRight01Icon.svelte';
     import FloppyDiskIcon from '$lib/components/ui/icons/iconset/FloppyDiskIcon.svelte';
-    import {ReleaseMode} from '$plugins/assistants/types/assistant/ReleaseMode';
-    import {ReviewStage} from '$plugins/assistants/types/assistant/ReviewStage';
     import {useRouter} from '$lib/components/ui/routing/index.js';
+    import {ReleaseMode} from '$plugins/assistants/types/assistant/ReleaseMode';
+    import PublishDialog from '$plugins/assistants/components/publishDialog/PublishDialog.svelte';
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useBuilderContext} from '$plugins/assistants/modules/builder/contexts/BuilderContext.svelte.js';
@@ -41,25 +41,33 @@
     });
     let continueWidth = $state<number>();
 
-    // Last step: the release action (moved here from the publish page). A
-    // permanently denied assistant can't be resubmitted, so no action then —
-    // and only the creator may release at all (co-editors never get here).
-    const canRelease = $derived(builderProgress.canRelease && builder.draft.review?.status !== ReviewStage.DENIED);
-    const releaseText = $derived.by(() => {
-        switch (builder.draft.releaseStage) {
-            case ReleaseMode.ORGANIZATIONAL:
-            case ReleaseMode.FEDERATED:
-                return __('assistants.builder.publish.save_as_review');
-            default:
-                return __('assistants.builder.publish.save_as_private_assistant');
-        }
-    });
+    /** The shared publish dialog (stage + note), opened by the release action. */
+    let publishOpen = $state(false);
+    let publishing = $state(false);
+
+    // Last step: the release action, which opens the shared publish dialog
+    // where the stage is picked. Nothing to release while the draft is
+    // locked (under review / release in preparation) or the user is blocked
+    // from submitting — and only the creator may release at all (co-editors
+    // never get here).
+    const canRelease = $derived(
+        builderProgress.canRelease
+        && !!builder.draftRowId
+        && !builder.draftLocked
+        && builder.submissionBlock === null
+    );
+    const releaseText = $derived(__('assistants.publish_dialog.submit'));
 
     // A successful release ends the session: leave like the sidebar's Back does.
-    async function release() {
-        if (builder.draft.releaseStage === ReleaseMode.DRAFT) builder.set('releaseStage', ReleaseMode.PRIVATE);
-        if (await builder.requestRelease()) {
-            router.goTo(builderReturnPath() ?? router.getPath('assistants.dashboard.private'));
+    async function release(stage: ReleaseMode, note: string): Promise<void> {
+        publishing = true;
+        try {
+            if (await builder.requestRelease(stage, note)) {
+                publishOpen = false;
+                router.goTo(builderReturnPath() ?? router.getPath('assistants.dashboard.private'));
+            }
+        } finally {
+            publishing = false;
         }
     }
 
@@ -97,8 +105,12 @@
 
     // Publish how far the flow may be navigated, so the sidebar can disable
     // locked steps; reset when the builder unmounts.
+    // A locked draft was complete enough to be submitted and cannot be
+    // edited: every step stays open to read.
     $effect(() => {
-        builderProgress.reachable = builder.validator.firstIncompleteStep;
+        builderProgress.reachable = builder.draftLocked
+            ? BUILDER_STEPS.length
+            : builder.validator.firstIncompleteStep;
     });
     // Whether this session's user may release: the creator's ALLOWED/DENIED
     // verdict from the assistant's action links (edit sessions), defaulting
@@ -140,7 +152,7 @@
     $effect(() => {
         return router.registerNavigationGuard(async ({to}) => {
             const target = stepIndexOf(to);
-            if (target === -1 || target <= index) return true;
+            if (target === -1 || target <= index || builder.draftLocked) return true;
 
             // The publish step is the creator's alone: a co-editor arriving
             // by URL or history is bounced back with a notice.
@@ -185,13 +197,19 @@
                 </span>
             </Button>
         {:else if canRelease}
-            <Button class="icon-start press" variant="fill" iconLeft={FloppyDiskIcon} onclick={release}>
+            <Button class="icon-start press" variant="fill" iconLeft={FloppyDiskIcon} onclick={() => (publishOpen = true)}>
                 {releaseText}
             </Button>
         {/if}
     </div>
   </div>
 </footer>
+
+<PublishDialog
+    bind:open={publishOpen}
+    busy={publishing}
+    onConfirm={(stage, note) => void release(stage, note)}
+/>
 
 <style>
     /* Floats over the bottom of the scrolling content (see layout.svelte);

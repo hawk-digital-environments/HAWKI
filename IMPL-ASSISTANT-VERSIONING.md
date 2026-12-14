@@ -1,6 +1,6 @@
 # Assistant Versioning & Review — Implementation Context & Plan
 
-> **Branch:** `feature/lernki/assistants` (base commit `fdbbf16c`)
+> **Branch:** `feature/lernki/assistant-versioning` (base commit `fdbbf16c`)
 > **Design Source:** `/home/slave/proj/hawk-ixdlab-docs/hawki/ideas/plans/assistant-versioning-and-review/` (commits `ba465877`, `fe78bb9f`)
 > **Workflow:** Each stage below is planned in detail right before execution. Before executing a stage, re-read and validate the referenced design documents (including `.example.md` files) against the current codebase, and ensure all listed tests exist or are rewritten and passing.
 
@@ -182,22 +182,40 @@
 ---
 
 ### Stage 1.7 — Frontend Rework (`resources/js/plugins/assistants/`)
-- **Status:** `[ ] Not started`
-- **Design docs to validate:**
+- **Status:** `[x] Complete` — `bin/env npm run check` clean (svelte-check + `tsc` app and tests), PHPStan clean (1,097 files), JS 101/101 (from 48), full PHP suite green (PHPStan, unit 2 779, feature 691), MySQL `migrate:fresh --seed` verified.
+- **Design docs validated:**
   - `04-07-frontend.md`
   - `04-05-json-api-surface.md` (wire contract)
   - `04-06-content-resolution.md` (test chat contract)
-- **Scope:**
-  - Rework clients, wire schemas (including **both** `AssistantReviewWireSchema` exports), and types (`Review.ts`, `Version.ts`, `ReleaseMode.ts`).
-  - Rework `BuilderContext.svelte.ts` (draft-row autosave, session start, lock/block states, handle-while-null; delete dead `registerUnloadCleanup`).
-  - Build shared publish dialog; rework exit dialog (3 decisions: Decline, Request review, Keep as private); remove entry consent dialog (`layout.svelte`).
-  - Rework test chat (`chatStore.svelte.ts`: `hawkiExtensions.assistant_version`, flush autosave before stream, drop raw-fields fallback).
-  - Rework publish page (`publish.svelte`, `PublishSummary.svelte`) and delete `versionTimeline/` + `AssistantDetail.svelte` versions block.
-  - Rework admin review UI (`ReviewQueue`, `ReviewChanges` — drop rollback, `ReviewDecide`, `reviewDetailContext` — keep `AdminSidebar.svelte:13` compatible, add reviewer abort, unpublish, block management) and dashboard list pages; render release `warning` on store cards, detail page, and chat surface.
-  - Update `resources/language/assistants_de_DE.json` and `assistants_en_US.json` (add new keys, delete dead keys).
-- **Tests to create / rewrite:**
-  - **New / Rewrite (`tests/js/assistants/`):** exit-dialog decisions, shared publish dialog, `testChat.test.ts` (`buildStreamRequestBody`), pipeline status & private abort, `reviewClient.test.ts` (transitions incl. `abort`, drop `rollbackAssistant`), block client, warning rendering.
-- **Verification:** `bin/env npm run test:assistants` + manual builder/review smoke walk.
+- **Backend additions the frontend needed (small, tested):**
+  - Include depth raised to what the builder reads: `AssistantSchema` 3 (`draft.assistant_setting_values.setting`), `AssistantVersionSchema` 2, `AssistantReviewSchema` 3 (`assistant_version.…`).
+  - New `filter[is_draft_only]` (`AssistantDraftOnlyFilter` + `AssistantRepository::filterByDraftOnly`): the drafts page's "draft row and no release row", which `filter[release_stage]=draft` cannot express.
+  - `filter[review_status]` now follows an identity's **newest** submission (`filterByReviewStatus`): under the append-only history the old "any row" match put a resubmitted assistant under both *Denied* and *Submitted* while its card showed the newest verdict.
+  - Tests: `AssistantContentIncludeTest` (builder's draft read, a row's own nested includes, a review with identity + submitted row, the draft-only filter, the store's include set for a plain viewer) and the newest-submission filter test in `AssistantIndexTest`.
+- **Scope delivered:**
+  - **Types & wire:** one flat domain `Assistant` = identity + row metadata (`draft` / `release` / `pendingRelease`, `draftLocked`, `lockReason`, `reviews` + newest `review`, `warning`); its flat content is the **draft row's** when the draft was included (builder), else the **release row's** (store, detail). `AssistantVersion` (row descriptor, incl. `filesFailed`), `Review` with the new statuses. One canonical `assistant-reviews` schema file replaces the two same-named types; new per-resource files for `assistant-versions` and `assistant-submission-blocks`.
+  - **Clients:** content PATCH → `updateAssistantVersion(draftRowId)`; identity PATCH = handle only; `requestAssistantRelease(id, stage, note)` answers with the mapped identity; `createDraft`, `discardDraft`, `setWarning`, `unpublishAssistant`, `abortRelease`, `postReviewTransition` / `cancelReview`, `updateReviewMessage`, block list / block / unblock. Avatars, prompts, settings and uploads address the draft row (`assistant_version`).
+  - **Builder session (`BuilderContext.svelte.ts`):** autosave on the draft row; a released assistant gets its missing draft created on `edit()`; lock (`draftLocked` → content column `inert`, no saves, free step navigation); user block read from `assistant-submission-blocks`; `requestRelease(stage, note)`, `abortRelease()`, `cancelSubmission()`, `discardChanges()`; server-owned state taken over after every action and on session restore. Deleted: `registerUnloadCleanup()`, `revertToSessionOrigin()`, `getAssistantReview()`.
+  - **Exit:** `builderExit.ts` (pure decision) + `ConfirmBuilderExit.svelte` / `ExitDraftDialog.svelte` — a draft next to a live release is always the three-way decision (decline / request review / keep as private); unreleased assistants keep keep-or-discard; entry consent dialog removed from `layout.svelte`.
+  - **Shared `PublishDialog`** (stage + note): builder footer action, the exit dialog's *Request review*, the detail page's publish for unreleased assistants.
+  - **Publish page:** row-state status tile (`builderReleaseState.ts`: draft / under review / in preparation / released / denied / withdrawn / blocked), submission timeline, denial message, pipeline state with abort for the author's **private** release, withdraw for an open submission.
+  - **Test chat:** the builder addresses `hawkiExtensions.assistant_version` (its draft row) and flushes the autosave before a turn (`beforeSend`); the detail page still addresses the live release by handle.
+  - **Dashboard:** detail page (publish via the dialog for unreleased assistants, org-admin unpublish, warning editor on the live release, row-driven review status, version tile from the release row); cards render the release `warning`; drafts page on `is_draft_only`; private and *My submissions* include `reviews`; `versionTimeline/` deleted.
+  - **Admin review:** the detail is one **submission** (`/:reviewId`; `currentReview.reviewId`, `plugins/admin/AdminSidebar.svelte` updated in lockstep) read through `review.assistant_version`; decisions are transitions (`submitReviewDecision` = message PATCH then transition; `startReview`; reviewer `abort`); rollback removed; unpublish in the detail header; queue rows are review rows with an in-preparation *withdraw approval*; new `SubmissionBlocks.svelte` (`/blocks`).
+  - Translations: 500 keys per language (470 before; 96 dead keys removed, ~80 added), both files identical in key set.
+  - Tests (`tests/js/assistants/`, 101): new `assistantsSchema`, `assistantsClient`, `builderContext`, `builderExit`, `builderReleaseState`; rewritten `reviewClient`; extended `testChat`; `fields.test.ts` deleted with `admin/api/fields.ts`.
+- **Plan-gap decisions (plan-level, revisitable):**
+  1. **Handle is write-once, so it is never autosaved:** a name-derived handle used to be PATCHed on every debounce, which would now freeze it to the first slug typed. It is committed at explicit points only (leaving the field, leaving the General step, releasing, keeping on exit) and the field is read-only once the server holds one.
+  2. **"Keep as private" on a public release is a demotion:** the private pipeline replaces the live release with a private version of the draft. The design asks for the three decisions always; the dialog copy states the consequence. Flagged for product review (hiding the option for public releases is a one-line change in `ExitDraftDialog.svelte`).
+  3. **The detail page offers the publish dialog only for unreleased assistants:** a released one is re-released from the builder, where the exit decision governs its draft.
+  4. **Locked builder = inert content column** rather than per-input `disabled` flags (the inputs have no shared read-only mode).
+  5. **No field diff / changed-key chips** in the review detail: the `changed_keys` journal is gone; a diff against the live release is phase 2 (review flags).
+  6. **Pipeline failure hint** derives from the prepared release's attachments (`pending_release.assistant_attachments` is in the edit includes).
+- **Bugs the new tests found and fixed:**
+  - `postReviewTransition` validated its answer against a `{data: …}` wrapper, but `RestApi.fetch` hands the schema the already-decoded resource — every transition would have failed on its response.
+  - A patch to the test-chat store dropped the autosave flush before a turn.
+  - `PublishSummary` still addressed the renamed `publish.status.*` keys.
+- **Environment note:** the machine rebooted during this stage; `hawki-redis` (`restart: no`) stayed down and was started with `docker start hawki-redis` for the test gateway. The other stopped HAWKI services (garage, file converter, mailhog) were left as found.
 
 ---
 

@@ -55,7 +55,7 @@ export async function uploadAssistantAttachment(
         onProgress?.(0);
         const response = await useApp().restApi.postToResourceAction(
             ASSISTANTS,
-            `${assistantId}/actions/attachment?include=assistant_attachments`,
+            `${assistantId}/actions/attachment?include=draft.assistant_attachments`,
             formData,
             { signal },
         );

@@ -33,7 +33,8 @@ use LaravelJsonApi\Eloquent\Schema;
 class AssistantSchema extends Schema
 {
     public static string $model = Assistant::class;
-    protected int $maxDepth = 2;
+    /** Depth 3 reaches a content row's settings' own `setting` (`draft.assistant_setting_values.setting`). */
+    protected int $maxDepth = 3;
 
     public function __construct(
         Server $server,
@@ -77,6 +78,7 @@ class AssistantSchema extends Schema
             AssistantModelAvailableFilter::make(),
             AssistantReviewStatusFilter::make(),
             AssistantReleaseStageFilter::make(),
+            AssistantDraftOnlyFilter::make(),
             Where::make('handle')->singular(),
         ];
     }
