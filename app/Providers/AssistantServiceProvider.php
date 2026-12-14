@@ -12,6 +12,7 @@ use App\Services\Ai\Extensions\HawkiExtensionsRegistry;
 use App\Services\Ai\SystemModels\SystemModelRegistry;
 use App\Services\Assistant\Agents\AssistantChatAgentFactory;
 use App\Services\Assistant\Config\AssistantConfig;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Observers\AssistantFeedbackObserver;
 use App\Services\Assistant\Observers\AssistantObserver;
 use App\Services\Assistant\Values\AssistantSystemModelTypes;
@@ -92,6 +93,16 @@ class AssistantServiceProvider extends ServiceProvider
                             'string',
                             'max:255',
                             'exists:assistants,handle',
+                            // Live chat resolves the release row; an identity
+                            // that has none is not chattable yet (04-06).
+                            static function (string $attribute, mixed $value, \Closure $fail): void {
+                                $repository = app(AssistantRepository::class);
+                                $assistant = \is_string($value) && '' !== $value ? $repository->findOneByHandle($value) : null;
+
+                                if (null !== $assistant && null === $repository->releaseRow($assistant->id)) {
+                                    $fail('The requested assistant has not been released yet.');
+                                }
+                            },
                             'prohibits:payload.hawkiExtensions.assistant_version',
                         ],
                         'payload.messages.*.hawkiExtensions' => ['nullable', 'string', 'max:255'],

@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -149,6 +150,19 @@ class AssistantVersioningMigrationTest extends TestCase
 
         // Identity-level share links untouched.
         self::assertSame(1, DB::table('assistant_share_links')->where('assistant_id', 3)->count());
+
+        // Chats keep resolving: every released assistant is still found by its
+        // unchanged handle and resolves to a release row carrying its content.
+        $repository = app(AssistantRepository::class);
+        foreach (['priv-b' => 'private', 'org-c' => 'organizational', 'fed-d' => 'federated'] as $handle => $stage) {
+            $identity = $repository->findOneByHandle($handle);
+            self::assertNotNull($identity, $handle);
+
+            $release = $repository->releaseRow($identity->id);
+            self::assertNotNull($release, $handle);
+            self::assertSame($stage, $release->release_stage->value);
+            self::assertSame('Prompt of ' . $handle, $release->system_prompt);
+        }
 
         // Default categories and settings present.
         self::assertGreaterThanOrEqual(8, DB::table('assistant_categories')->count());
@@ -509,9 +523,9 @@ class AssistantVersioningMigrationTest extends TestCase
 
         DB::table('assistants')->insert([
             array_merge($base, ['id' => 1, 'name' => 'Draft A', 'handle' => null, 'release_stage' => 'draft', 'requested_release_stage' => null]),
-            array_merge($base, ['id' => 2, 'name' => 'Priv B', 'handle' => 'priv-b', 'release_stage' => 'private', 'requested_release_stage' => null]),
-            array_merge($base, ['id' => 3, 'name' => 'Org C', 'handle' => 'org-c', 'release_stage' => 'organizational', 'requested_release_stage' => null]),
-            array_merge($base, ['id' => 4, 'name' => 'Fed D', 'handle' => 'fed-d', 'release_stage' => 'federated', 'requested_release_stage' => 'federated']),
+            array_merge($base, ['id' => 2, 'name' => 'Priv B', 'handle' => 'priv-b', 'release_stage' => 'private', 'requested_release_stage' => null, 'system_prompt' => 'Prompt of priv-b']),
+            array_merge($base, ['id' => 3, 'name' => 'Org C', 'handle' => 'org-c', 'release_stage' => 'organizational', 'requested_release_stage' => null, 'system_prompt' => 'Prompt of org-c']),
+            array_merge($base, ['id' => 4, 'name' => 'Fed D', 'handle' => 'fed-d', 'release_stage' => 'federated', 'requested_release_stage' => 'federated', 'system_prompt' => 'Prompt of fed-d']),
         ]);
 
         DB::table('assistant_versions')->insert([

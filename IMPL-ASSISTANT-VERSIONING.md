@@ -220,13 +220,34 @@
 ---
 
 ### Stage 1.8 — Full Verification (PR Gateway)
-- **Status:** `[ ] Not started`
-- **Design docs to validate:** `01-goal.md` (14 success criteria), `06-implementation-phases.md` (Phase 1.8)
-- **Gateway check (required for clean PR — 100% green, no failing tests):**
-  - `bin/env artisan migrate:fresh --seed`
-  - `bin/env test php all` (full unit + feature + PHPStan — 0 failures, 0 errors)
-  - `bin/env npm run test:assistants` (0 failures)
-  - Confirm `01-goal.md` success criteria 1–14 are satisfied.
+- **Status:** `[x] Complete` — `bin/env test php all` green (PHPStan 1 097 files, unit 2 790, feature 704), `bin/env artisan migrate:fresh --seed` green on MySQL, `bin/env npm run test:assistants` 101/101, `bin/env npm run check` clean.
+- **Design docs validated:** `01-goal.md` (14 success criteria), `06-implementation-phases.md` (Phase 1.8)
+- **Every success criterion, and the test that proves it:**
+
+  | # | Criterion | Proof |
+  |---|---|---|
+  | 1 | Released assistant stays live while its draft is edited, reviewed, released | `AssistantVersionPublishTest` (edit → deny → approve → swap; store keeps serving V1 until the swap), `AssistantUpdateTest::testEditingTheDraftLeavesTheReleaseRowUntouched` |
+  | 2 | Database rejects a second draft / approved / release row | `AssistantRowInvariantTest` (new; also checked once on MySQL: `1062 … assistant_versions_assistant_id_release_state_unique`) |
+  | 3 | Editing writes the draft row; release changes only via pipeline or `unpublish` | `AssistantUpdateTest` (`testReleaseRowRejectsContentWrites`, `testEditingTheDraftNeverTouchesReviewRows`), `AssistantWarningTest::testTheReleaseRowTakesNothingBesideTheWarning`, `AssistantUnpublishTest` |
+  | 4 | Leaving with a draft next to a live release offers three decisions | `tests/js/assistants/builderExit.test.ts` |
+  | 5 | Public submission → `open` review; approval starts the pipeline; swap only after ingestion resolves | `AssistantReleaseTest`, `AssistantReviewTest::testApproveStartsTheReleasePipeline…`, `MonitorAssistantReleaseIngestionTest` (new: waits / swaps / retries) |
+  | 6 | Private submission skips review, same pipeline | `AssistantReleaseTest::testPrivateTargetStartsThePipelineWithoutAReview`, `AssistantVersionPublishTest::testAPrivateReleaseRunsTheSamePipeline` |
+  | 7 | Denial unlocks the draft, leaves the release untouched; resubmission is a fresh row | `AssistantReviewTest` (`testDenyRequiresAMessageAndUnlocksDraft`, `testEverySubmissionIsAFreshReviewRow`), `AssistantReviewServiceTest::testEveryDenialLeavesResubmissionOpen` |
+  | 8 | Abort never ends a submission; denial is the only terminal rejection | `AssistantReviewServiceTest::testAbortReturnsReviewToInProgress…`, `AssistantAbortReleaseTest` |
+  | 9 | Org admins block a user with a reason; blocked users keep editing | `AssistantSubmissionBlockTest` |
+  | 10 | Test chat composes from the draft row and its dataset | `AssistantChatAgentRowResolutionTest` (new), `RagKnowledgeAgentToolTest` (dataset derives from the row) |
+  | 11 | Normal chats resolve the release row only, also during a pending handover | `AssistantChatAgentRowResolutionTest` (new: approved row present, run still composed from the release row) |
+  | 12 | Every decision is a transition; a denial is two requests | `AssistantReviewTest`, `reviewClient.test.ts` |
+  | 13 | Transform migration carries every deployed assistant; chats keep resolving; no-op on fresh installs | `AssistantVersioningMigrationTest` (now also resolves each migrated assistant by handle) |
+  | 14 | Gateway passes | see status |
+
+- **Gaps the walk found and closed (earlier stages had been marked complete on a green suite alone):**
+  - **Criteria 2, 10, 11 and half of 5 had no test at all**, although Stages 1.1, 1.3 and 1.5 planned them. No test in the suite even sent `hawkiExtensions.assistant_version`. Added `AssistantRowInvariantTest`, `AssistantChatAgentRowResolutionTest` and `MonitorAssistantReleaseIngestionTest`, and the handle-resolution assertions to the migration test.
+  - **Contract deviation fixed:** on the legacy stream path a handle without a release row fell back to a *plain chat* (logged warning), while the contract (`04-06`) and the OpenAI-responses path answer an assistant-not-released error. The stream path now rejects it in validation with `422 'The requested assistant has not been released yet.'`; `HawkiExtensionsRegistry`'s documented rule type now admits the closures Laravel accepts.
+  - Stage 1.7's exit/publish/dialog work is unit-tested, not browser-tested (see below).
+- **Open — needs a person or a running dev stack:**
+  - **Browser smoke walk** of builder → publish → exit decision → review admin (`04-07` lists it beside the JS tests). Not done: after the machine reboot the Vite dev server was not running and `UserSeeder` creates no accounts, so it would have meant starting the dev server and creating throwaway users in the dev database.
+  - **"Keep as private" on a public release is a demotion** (Stage 1.7, decision 2) — product decision.
 
 ---
 

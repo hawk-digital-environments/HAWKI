@@ -36,11 +36,17 @@ use Illuminate\Container\Attributes\Singleton;
  *     ...$extensions->rulesFor('payload.hawkiExtensions', 'payload.messages.*.hawkiExtensions'),
  * ], $extensions->messagesFor('payload.hawkiExtensions', 'payload.messages.*.hawkiExtensions'));
  * ```
+ *
+ * A rule is whatever Laravel's validator takes for one: a rule string, a
+ * closure (`function (string $attribute, mixed $value, Closure $fail): void`)
+ * or a rule object — the registry only forwards them to `validate()`.
+ *
+ * @phpstan-type Rule string|\Closure|\Illuminate\Contracts\Validation\Rule|\Illuminate\Contracts\Validation\ValidationRule|\Illuminate\Contracts\Validation\InvokableRule
  */
 #[Singleton]
 final class HawkiExtensionsRegistry
 {
-    /** @var array<string, array<string, list<string>>> field key => envelope prefix => rules */
+    /** @var array<string, array<string, list<Rule>>> field key => envelope prefix => rules */
     private array $rulesByField = [];
 
     /** @var array<string, string> fully-qualified rule key => message */
@@ -52,7 +58,7 @@ final class HawkiExtensionsRegistry
      * (e.g. `payload.hawkiExtensions`). Declaring the same field again is
      * safe and merges over the earlier declaration.
      *
-     * @param array<string, list<string>> $rulesByPrefix
+     * @param array<string, list<Rule>> $rulesByPrefix
      * @param array<string, string> $messages Fully-qualified rule keys (prefix + field) to messages.
      */
     public function declare(string $field, array $rulesByPrefix, array $messages = []): self
@@ -68,7 +74,7 @@ final class HawkiExtensionsRegistry
      * prefixes — merge this into the validation site's rules array.
      *
      * @param list<string> ...$prefixes
-     * @return array<string, list<string>>
+     * @return array<string, list<Rule>>
      */
     public function rulesFor(string ...$prefixes): array
     {
