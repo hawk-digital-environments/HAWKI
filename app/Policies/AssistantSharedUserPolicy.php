@@ -21,9 +21,13 @@ class AssistantSharedUserPolicy
     use AuthorizeViewAnyForUserTrait;
     use AuthorizesCreationAgainstRelatedTrait;
 
+    public function __construct(private readonly AssistantPolicy $assistantPolicy)
+    {
+    }
+
     public function view(User $user, AssistantSharedUser $share): bool
     {
-        return $this->assistant()->manageShares($user, $share->assistant);
+        return $this->assistantPolicy->manageShares($user, $share->assistant);
     }
 
     public function create(User $user): bool
@@ -33,16 +37,11 @@ class AssistantSharedUserPolicy
 
     public function update(User $user, AssistantSharedUser $share): bool
     {
-        return $this->assistant()->manageShares($user, $share->assistant);
+        return $this->assistantPolicy->manageShares($user, $share->assistant);
     }
 
     public function delete(User $user, AssistantSharedUser $share): bool
     {
-        return $this->assistant()->manageShares($user, $share->assistant);
-    }
-
-    private function assistant(): AssistantPolicy
-    {
-        return app(AssistantPolicy::class);
+        return $this->assistantPolicy->manageShares($user, $share->assistant);
     }
 }
