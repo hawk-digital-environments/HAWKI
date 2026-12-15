@@ -799,7 +799,7 @@ class AssistantShareTest extends TestCase
             ->assertJsonCount(0, 'data');
     }
 
-    public function testUserSearchTreatsLikeWildcardsLiterally(): void
+    public function testUserSearchTreatsSymbolsAsWildcardsButNeverAsMatchAll(): void
     {
         User::factory()->create(['name' => 'Ada Lovelace', 'username' => 'ada']);
         User::factory()->create(['name' => '100% Real', 'username' => 'percent_user']);
@@ -814,12 +814,7 @@ class AssistantShareTest extends TestCase
             ->assertOk()
             ->assertJsonCount(0, 'data');
 
-        $this->jsonApiRaw('get', '/api/hawki/v1/users?filter[search]=' . urlencode('0% R'))
-            ->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.attributes.username', 'percent_user');
-
-        $this->jsonApiRaw('get', '/api/hawki/v1/users?filter[search]=' . urlencode('t_u'))
+        $this->jsonApiRaw('get', '/api/hawki/v1/users?filter[search]=' . urlencode('percent user'))
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.attributes.username', 'percent_user');

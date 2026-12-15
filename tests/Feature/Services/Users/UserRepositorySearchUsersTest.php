@@ -27,6 +27,17 @@ class UserRepositorySearchUsersTest extends TestCase
         self::assertSame(['Ada', 'Bea', 'Zed Match'], $names);
     }
 
+    public function testSearchesOnlyTheLocalPartOfEmailsUnlessTheFullAddressIsGiven(): void
+    {
+        User::factory()->create(['name' => 'Ada', 'username' => 'ada', 'email' => 'ada.lovelace@uni.example']);
+        User::factory()->create(['name' => 'Grace', 'username' => 'grace', 'email' => 'grace@uni.example']);
+
+        self::assertSame([], $this->repository()->searchUsers('uni.example')->pluck('name')->all());
+        self::assertSame([], $this->repository()->searchUsers('@uni')->pluck('name')->all());
+        self::assertSame(['Ada'], $this->repository()->searchUsers('lovelace')->pluck('name')->all());
+        self::assertSame(['Grace'], $this->repository()->searchUsers('grace@uni.example')->pluck('name')->all());
+    }
+
     public function testNeverFindsRemovedSystemOrAppAccounts(): void
     {
         User::factory()->create(['name' => 'Match Removed', 'isRemoved' => true]);
@@ -37,13 +48,15 @@ class UserRepositorySearchUsersTest extends TestCase
         self::assertSame(['Match Human'], $this->repository()->searchUsers('match')->pluck('name')->all());
     }
 
-    public function testMatchesLikeWildcardsLiterally(): void
+    public function testTreatsEverythingButAsciiLettersAndDigitsAsWildcards(): void
     {
-        User::factory()->create(['name' => 'Plain']);
-        User::factory()->create(['name' => '100% Real']);
+        User::factory()->create(['name' => 'Michael M.', 'username' => 'mmuller', 'email' => 'mike.muller@uni.example']);
+        User::factory()->create(['name' => 'Mike Müller', 'username' => 'mike2', 'email' => 'm2@uni.example']);
+        User::factory()->create(['name' => 'Plain', 'username' => 'plain']);
 
-        self::assertSame(['100% Real'], $this->repository()->searchUsers('%')->pluck('name')->all());
-        self::assertSame([], $this->repository()->searchUsers('_')->pluck('name')->all());
+        self::assertSame(['Michael M.', 'Mike Müller'], $this->repository()->searchUsers('Mike Müller')->pluck('name')->all());
+        self::assertSame([], $this->repository()->searchUsers('%%%')->pluck('name')->all());
+        self::assertSame([], $this->repository()->searchUsers('ü_ö.ä')->pluck('name')->all());
     }
 
     public function testCapsTheResultAtTheLimit(): void
