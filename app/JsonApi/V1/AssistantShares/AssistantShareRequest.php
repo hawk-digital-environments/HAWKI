@@ -14,6 +14,10 @@ use LaravelJsonApi\Validation\Rule as JsonApiRule;
 
 class AssistantShareRequest extends ResourceRequest
 {
+    public function __construct(private readonly UserRepository $users)
+    {
+    }
+
     public function rules(): array
     {
         $role = [Rule::enum(AssistantShareRole::class)];
@@ -45,7 +49,7 @@ class AssistantShareRequest extends ResourceRequest
 
         $userId = (int) $userId;
 
-        if ($userId === $assistant->creator_id || [] === app(UserRepository::class)->findShareableIds([$userId])) {
+        if ($userId === $assistant->creator_id || [] === $this->users->findShareableIds([$userId])) {
             $fail('This user cannot be shared with.');
 
             return;
