@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use Tests\Support\ContextualScopeStatics;
 use Tests\TestCase;
 
 #[CoversNothing()]
@@ -245,6 +246,32 @@ class AssistantShareTest extends TestCase
             ->assertJsonPath('data.attributes.role', 'viewer');
 
         $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $alice->id, 'can_edit' => false]);
+    }
+
+    /**
+     * The real KnownUsersAccessScope hides users outside one's group chats;
+     * sharing must still reach them.
+     */
+    public function testCreatorSharesWithAUserOutsideTheirGroupChats(): void
+    {
+        $restoreScopeStatics = ContextualScopeStatics::rebind(User::class);
+
+        try {
+            $owner = User::factory()->create();
+            $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+            $stranger = User::factory()->create();
+
+            $this->actingAsUser($owner);
+
+            $this->jsonApiRaw('get', "/api/hawki/v1/users/{$stranger->id}")->assertNotFound();
+
+            $this->createShare($assistant, $stranger, 'viewer')->assertCreated();
+
+            $this->assertDatabaseHas('assistant_shared_users', ['assistant_id' => $assistant->id, 'user_id' => $stranger->id]);
+            $this->jsonApiRaw('get', "/api/hawki/v1/users/{$stranger->id}")->assertNotFound();
+        } finally {
+            $restoreScopeStatics();
+        }
     }
 
     /**

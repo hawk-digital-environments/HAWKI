@@ -107,7 +107,7 @@ trait RoomMembers
     public function searchUser(string $query): array
     {
         // Search in the database for human users matching the query
-        $users = $this->userRepository->searchRoomInviteMembers($query);
+        $users = $this->userRepository->searchUsers($query);
 
         // REF-> SEARCH_FILTER
         return $users->map(function ($user) {

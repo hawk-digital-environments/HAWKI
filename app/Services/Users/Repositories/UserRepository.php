@@ -108,39 +108,41 @@ class UserRepository extends AbstractRepositoryWithContextualScopes
         return $this->getQueryWithoutContextualScopes()->findOrFail(1);
     }
 
-    /**
-     * Finds active human users (app accounts excluded) whose name, username or email matches the given term.
-     * @param string $term The term to search for.
-     * @param int $limit The maximum number of users to search.
-     * @return Collection<int, User>
-     */
-    public function searchRoomInviteMembers(string $term, int $limit = 5): Collection
-    {
-        return $this->getQueryWithoutContextualScopes()
-            ->where('isRemoved', false)
-            ->where(function (Builder $query) use ($term) {
-                $query->where('name', 'like', "%{$term}%")
-                    ->orWhere('username', 'like', "%{$term}%")
-                    ->orWhere('email', 'like', "%{$term}%");
-            })
-            ->where('employeetype', '!=', ExtApp::EMPLOYEE_TYPE_APP)
-            ->take($limit)
-            ->get();
-    }
-
     public const SEARCH_MIN_LENGTH = 3;
     public const SEARCH_LIMIT = 5;
 
     /**
-     * Substring match against name, username and email — the share dialog's
-     * user lookup. Runs without contextual scopes: sharing must find users
-     * the sharer has no other relation to yet; removed and system/app
-     * accounts are never searchable.
+     * Substring match against name, username and email, ordered by name. Runs
+     * without contextual scopes: room invites and assistant shares must find users
+     * the searcher has no other relation to yet. Removed and system/app accounts
+     * are never found, and LIKE wildcards in the term are matched literally.
      *
-     * Terms shorter than {@see self::SEARCH_MIN_LENGTH} match nothing, LIKE
-     * wildcards in the term are matched literally, and at most
-     * {@see self::SEARCH_LIMIT} users are returned. The cap is applied by
-     * pre-selecting ids, because JSON:API pagination overrides a plain limit().
+     * @param string $term The term to search for.
+     * @param int $limit The maximum number of users to return.
+     * @return Collection<int, User>
+     */
+    public function searchUsers(string $term, int $limit = self::SEARCH_LIMIT): Collection
+    {
+        $pattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
+
+        return $this->getQueryWithoutContextualScopes()
+            ->where(static function (Builder $q) use ($pattern): void {
+                $q->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("username LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$pattern]);
+            })
+            ->where('isRemoved', false)
+            ->whereNotIn('employeetype', ['system', ExtApp::EMPLOYEE_TYPE_APP])
+            ->orderBy('name')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * Narrows a JSON:API users query to {@see self::searchUsers()} — the share
+     * dialog's lookup. Terms shorter than {@see self::SEARCH_MIN_LENGTH} match
+     * nothing. The cap is applied by pre-selecting ids, because JSON:API
+     * pagination overrides a plain limit().
      */
     public function filterBySearchTerm(Builder $query, string $term): Builder
     {
@@ -151,21 +153,7 @@ class UserRepository extends AbstractRepositoryWithContextualScopes
             return $query->whereRaw('1 = 0');
         }
 
-        $pattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
-
-        $ids = (clone $query)
-            ->where(static function (Builder $q) use ($pattern): void {
-                $q->whereRaw("name LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("username LIKE ? ESCAPE '!'", [$pattern])
-                    ->orWhereRaw("email LIKE ? ESCAPE '!'", [$pattern]);
-            })
-            ->where('isRemoved', false)
-            ->whereNotIn('employeetype', ['system', 'app'])
-            ->orderBy('name')
-            ->limit(self::SEARCH_LIMIT)
-            ->pluck('id');
-
-        return $query->whereKey($ids);
+        return $query->whereKey($this->searchUsers($term)->modelKeys());
     }
 
     /**
