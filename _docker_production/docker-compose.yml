@@ -161,7 +161,12 @@ services:
         volumes:
             - mysql_data:/var/lib/mysql
         ports:
-            - ${DOCKER_PROJECT_IP:-127.0.0.1}:${DB_PORT:-3306}:3306
+            # The port under which the MySQL container is reachable on your host machine.
+            # Keep in mind that this is NOT the DB_PORT variable in your .env file: the MySQL container always listens on port 3306
+            # inside the docker network, which is the port the DB_PORT variable configures for the application to connect to the database.
+            # DB_PORT_HOST only changes the port that is published to your host machine, which is useful if the default of 3306 is
+            # already taken on your host, e.g. because you run another MySQL server on your host machine.
+            - ${DOCKER_PROJECT_IP:-127.0.0.1}:${DB_PORT_HOST:-3306}:3306
         healthcheck:
             test: [ "CMD", "mysqladmin" ,"ping", "-h", "localhost" ]
             start_period: 2s
