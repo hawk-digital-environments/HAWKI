@@ -271,7 +271,7 @@
                 "tag_add": "Tag hinzufügen",
                 "tag_input_aria": "Tag eingeben",
                 "tag_confirm_aria": "Tag bestätigen",
-                "input_handle_final_hint": "Der Handle ist gesetzt. Er lässt sich später nicht mehr ändern, weil Chats und Links den Assistenten darüber adressieren."
+                "input_handle_frozen_hint": "Dieser Assistent ist veröffentlicht, daher ist sein Handle fest: Chats und Links adressieren ihn über diesen Namen."
             },
             "behaviour": {
                 "title": "Verhalten",
@@ -611,7 +611,8 @@
                     "user": "Nutzer*in",
                     "reason": "Begründung",
                     "blocked_by": "Gesperrt von",
-                    "since": "Seit"
+                    "since": "Seit",
+                    "status": "Status"
                 },
                 "status": {
                     "active": "Gesperrt",

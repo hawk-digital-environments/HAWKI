@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantAttachment;
 use App\Models\Assistants\AssistantCategory;
 use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantSetting;
@@ -155,6 +156,73 @@ class AssistantContentIncludeTest extends TestCase
         $types = collect($response->json('included'))->pluck('type')->unique()->values()->all();
         self::assertContains('assistant-avatars', $types);
         self::assertContains('assistant-tags', $types);
+    }
+
+    /**
+     * Mirrors of the include sets the frontend requests outside the builder.
+     * Keep in sync with `resources/js/plugins/assistants` —
+     * `AssistantHandlesStore.svelte.ts`, `ragIngestion.ts` and
+     * `AssistantDetail.svelte`; `tests/js/assistants/includes.test.ts` checks
+     * the same lists on the frontend side.
+     */
+
+    /** The composer's @-menu: every released assistant, with its starter prompts for the chat welcome hero. */
+    public function testTheHandleMenuReadsTheLiveRowWithItsStarterPrompts(): void
+    {
+        $author = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::FEDERATED)->create(['creator_id' => $author->id]);
+        $release = $assistant->release()->first();
+        $release->assistantUserPrompts()->create(['text' => 'Starter']);
+
+        $this->actingAsUser(User::factory()->create());
+
+        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants?' . http_build_query([
+            'include' => 'creator,assistant_category,release.assistant_avatar,release.assistant_tags,remixed_assistant.release,release.assistant_user_prompts',
+            'filter' => ['release_stage' => 'private,organizational,federated'],
+            'page' => ['number' => 1, 'size' => 50],
+        ]))->assertOk()->assertJsonCount(1, 'data');
+
+        $types = collect($response->json('included'))->pluck('type')->unique()->values()->all();
+        self::assertContains('assistant-user-prompts', $types);
+    }
+
+    /** The knowledge page's ingestion poll reads the draft row's files; the identity has none of its own. */
+    public function testTheKnowledgePagePollsTheDraftRowsFiles(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->released()->withDraft()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        AssistantAttachment::unguarded(static fn () => $draft->assistantAttachments()->create([
+            'uuid' => 'file-uuid',
+            'name' => 'doc.pdf',
+            'type' => 'document',
+            'mime' => 'application/pdf',
+            'user_id' => $owner->id,
+            'rag_status' => 'pending',
+        ]));
+
+        $this->actingAsUser($owner);
+
+        $response = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=draft.assistant_attachments")->assertOk();
+
+        self::assertSame((string) $draft->id, $response->json('data.relationships.draft.data.id'));
+        self::assertSame('pending', collect($response->json('included'))->firstWhere('type', 'assistant-attachments')['attributes']['rag_status']);
+
+        // The identity-level path the poll used before the row split is no relationship of the identity.
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_attachments")
+            ->assertStatus(400)
+            ->assertJsonPath('errors.0.detail', 'jsonapi-validation::validation.allowed_include_paths.singular');
+    }
+
+    /** The detail page's second, privileged read for the creator. */
+    public function testTheCreatorStateReadCarriesTheReviewsAndThePreparedRelease(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=reviews,pending_release")->assertOk();
     }
 
     public function testTheDraftOnlyFilterSeparatesUnreleasedFromReleased(): void

@@ -49,7 +49,7 @@ export const AssistantSchema = z.object({
 
     // ─── Identity ───────────────────────────────────────────────────────────
 
-    /** URL-safe short name; `null` until first set, immutable afterwards. */
+    /** URL-safe short name; `null` until picked. Writable while the assistant drafts, frozen once a release is pending or exists. */
     handle: z.string().nullable(),
 
     /**

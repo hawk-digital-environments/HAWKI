@@ -1,7 +1,7 @@
 # Assistant Versioning & Review — Implementation Context & Plan
 
 > **Branch:** `feature/lernki/assistant-versioning` (base commit `fdbbf16c`)
-> **Design Source:** `/home/slave/proj/hawk-ixdlab-docs/hawki/ideas/plans/assistant-versioning-and-review/` (commits `ba465877`, `fe78bb9f`)
+> **Design Source:** `/home/slave/proj/hawk-ixdlab-docs/hawki/ideas/plans/assistant-versioning-and-review/` (commits `ba465877`, `fe78bb9f`, `3b62e79`)
 > **Workflow:** Each stage below is planned in detail right before execution. Before executing a stage, re-read and validate the referenced design documents (including `.example.md` files) against the current codebase, and ensure all listed tests exist or are rewritten and passing.
 
 ---
@@ -19,6 +19,7 @@
 9. **Authorization:** Do **not** add `authorizable(): false` to assistant schemas. Policy authorization stays active.
 10. **Tooling:** Always use `bin/env` (`bin/env artisan ...`, `bin/env test php stan`, `bin/env test php unit`, `bin/env test php feature`, `bin/env test php all`, `bin/env npm run test:assistants`). **Never run `php-cs-fixer`.**
 11. **No `DB` facade in services:** Wrap database transactions and `afterCommit` hooks via repository methods (`$repository->transaction(...)` / `$repository->afterCommit(...)`).
+12. **Handles lock at release, not on first write** (revised 2026-12-14, `3b62e79`): writable — repeatable, and `null` when emptied — while the identity has no review `open`/`in_progress`, no `approved` row and no `release` row; from then on every write is `422` with its cause (`review_pending`, `release_in_preparation`, `released`), permanent once a release row exists.
 
 ---
 
@@ -154,7 +155,7 @@
 - **Bugs the new tests found and fixed:**
   - `AssistantVersionsController` lacked the `Destroy` / `FetchRelated` / `FetchRelationship` actions (500 on decline and on related GETs); relationship requests validated against the wrong rule set.
   - Discarding a non-draft row answered 403 from the policy — the "draft only" rule is a record condition (422), evaluated after the tier check.
-  - A `null` handle cleared an already-set handle (the request rule alone did not catch it). Handles are now immutable on the one seam every write passes: `AssistantObserver::updating()`.
+  - A `null` handle cleared an already-set handle (the request rule alone did not catch it). Handles were made immutable on the one seam every write passes: `AssistantObserver::updating()` — *superseded by Stage 1.9: the seam stays, the rule is "locks at release"*.
   - Remix copied `ai_tools` across organizations before the organization gate ran.
   - `POST /assistants?include=draft` answered with a stale null `draft` linkage.
   - Nested includes bypassed the privileged tier (`release.assistant_attachments`, `release.assistant_setting_values`, `release.ai_tools`, `release.reviews` readable by any viewer). Sensitive segments below a content row are now authorized against that row, and the index narrows for nested sensitive paths.
@@ -205,7 +206,7 @@
   - Translations: 500 keys per language (470 before; 96 dead keys removed, ~80 added), both files identical in key set.
   - Tests (`tests/js/assistants/`, 101): new `assistantsSchema`, `assistantsClient`, `builderContext`, `builderExit`, `builderReleaseState`; rewritten `reviewClient`; extended `testChat`; `fields.test.ts` deleted with `admin/api/fields.ts`.
 - **Plan-gap decisions (plan-level, revisitable):**
-  1. **Handle is write-once, so it is never autosaved:** a name-derived handle used to be PATCHed on every debounce, which would now freeze it to the first slug typed. It is committed at explicit points only (leaving the field, leaving the General step, releasing, keeping on exit) and the field is read-only once the server holds one.
+  1. ~~**Handle is write-once, so it is never autosaved** (committed at explicit points instead).~~ *Superseded by Stage 1.9: upstream relaxed the rule to "locks at release", and the handle rides the autosave again.*
   2. **"Keep as private" on a public release is a demotion:** the private pipeline replaces the live release with a private version of the draft. The design asks for the three decisions always; the dialog copy states the consequence. Flagged for product review (hiding the option for public releases is a one-line change in `ExitDraftDialog.svelte`).
   3. **The detail page offers the publish dialog only for unreleased assistants:** a released one is re-released from the builder, where the exit decision governs its draft.
   4. **Locked builder = inert content column** rather than per-input `disabled` flags (the inputs have no shared read-only mode).
@@ -248,6 +249,35 @@
 - **Open — needs a person or a running dev stack:**
   - **Browser smoke walk** of builder → publish → exit decision → review admin (`04-07` lists it beside the JS tests). Not done: after the machine reboot the Vite dev server was not running and `UserSeeder` creates no accounts, so it would have meant starting the dev server and creating throwaway users in the dev database.
   - **"Keep as private" on a public release is a demotion** (Stage 1.7, decision 2) — product decision.
+
+---
+
+### Stage 1.9 — Handle locks at release (upstream revision `3b62e79`) + browser smoke walk
+- **Status:** `[x] Complete` — `bin/env test php all` green (PHPStan, unit 2 790, feature 715), `bin/env npm run test:assistants` 114/114, `bin/env npm run check` clean. No schema change, so `migrate:fresh --seed` was not repeated.
+- **Design docs validated at `3b62e79`:** `01-01-contracts-and-stability.md`, `04-01-data-model.md`, `04-05-json-api-surface.md` (+ `.example.md`), `04-06-content-resolution.md`, `04-07-frontend.md`, `06-implementation-phases.md`, `07-open-questions.md`.
+- **What changed:** the plan originally froze the handle on its first write; upstream now freezes it at release, so a generated handle stays correctable while drafting.
+- **Scope delivered:**
+  - `AssistantRepository::handleLockReason()` — the one source of the three causes (`draftLockReason()` ?? `released`).
+  - Identity PATCH guard (`AssistantController::updating()`): a written handle is `422` with the cause, before validation. `AssistantObserver::updating()` stays the model-level seam for any other write path.
+  - `AssistantRequest`: `handle` is `sometimes|nullable|…` on update (repeatable); an emptied handle (`null` *or* `""`) is stored as `null` — never an empty string, which the unique index would read as taken.
+  - Frontend: the handle rides the debounced autosave again, as its own identity request beside the draft row's (a refused handle still never blocks the content save); availability probe and `-2…` suffix retry as before; read-only once the identity has a release row; a lock `422` takes the server state over (locks the builder or freezes the field) instead of asking the user to fix it.
+- **Deviation from the upstream example:** `Str::make('handle')->readOnly(fn ($model) => $model->release()->exists())` is not available in the installed framework — `readOnly()` closures receive the *request*, and a written read-only field is *silently skipped*, not rejected. Enforcing the rule in the controller guard is the only way to get the promised `422` with a cause; the client schema keeps `handle` writable on PATCH.
+- **Tests:** `AssistantUpdateTest` (repeatable while drafting, emptied → `null` incl. a second one, `422` per cause, writable again after denial / abort, frozen after unpublish, the model-level seam), `AssistantShareTest` (an editor's handle write: drafting yes, released no).
+- **The browser smoke walk (`04-07` lists it; done with the Playwright MCP against the local stack) found five stage 1.7 defects**, none visible to a type check or the earlier unit tests:
+  1. `PublishSummary.svelte` addressed the renamed `publish.status.*` keys — the status tile read "Missing translation".
+  2. `PublishDialog.svelte` asked for a non-existent `ui.cancel` — the cancel button read "Missing translation".
+  3. `AssistantHandlesStore` still requested the identity-level `assistant_user_prompts` include (400) and, loading lazily from a `$derived`, retried the permanent error in an endless loop — 400+ failed requests on every chat page load.
+  4. `ragIngestion.ts` polled the identity-level `assistant_attachments` include (400, retried every 4 s) — on a RAG instance every uploaded file would have stayed "ingesting".
+  5. `GET /assistant-submission-blocks?sort=-created_at` answered 400 (no sortable field), and the block's `user` relation ran through the "known users" scope, so an org admin could not resolve whom a blocked user is (`testTheIndexIsPolicyScoped` passed only by suite order).
+  - Fixes: the two key references; `release.assistant_user_prompts`; `draft.assistant_attachments`; an on-demand retry after a 30 s pause (no background timer); sortable block timestamps; both block relations unscoped.
+  - Guards added so each class stays caught: `translations.test.ts` (every key the plugin passes to the translator exists in both languages, enum families complete), `includes.test.ts` (no identity-level content include at any assistant read; include constants mirrored), `assistantHandlesStore.test.svelte.ts` (a failed load is not retried by the reads that follow), and three backend mirrors of the frontend's include sets in `AssistantContentIncludeTest`.
+- **Verified in the browser (two full runs):** draft minted → name/handle autosave (identity + draft-row PATCHes 200) → handle renamed by hand, emptied to `null`, re-derived → model, behaviour, settings, starter prompt (child resources 201 through the row) → publish dialog (private preselected, note) → `actions/release` 200, draft locked `release_in_preparation` → handle PATCH `422 (release_in_preparation)` → pipeline swap → handle PATCH `422 (released)`, draft unlocked → reopened builder: handle read-only with the frozen hint, a draft rename does not move it → exit decision (three options; dismiss stays, decline deletes the draft row) → chat page and @-menu clean.
+- **Not verifiable on this dev instance (environment, not code):** knowledge upload (RAG on, but no knowledge tool and no model–tool assignments — the dropzone is disabled for every model by design); the admin block list and review queue tables (`tester` has no organization membership on this database, so the gate correctly denies); the public `review_pending` path with a second account (covered by `AssistantUpdateTest`).
+- **Environment findings (for whoever runs this next):**
+  - The dev database was 5 migrations behind the branch (migrated from a state without the feature) — applied with `bin/env artisan migrate`; `migrate:fresh --seed` would have removed the `tester` account.
+  - No queue worker runs in the dev stack, so a release stays "in preparation" until one does (`bin/env queue`); the walks drained it with a one-off `queue:work --stop-when-empty`.
+  - `node_modules` lacked `@tanstack/svelte-table`, `emoji-picker-element` and `@formkit/auto-animate` after the restart (`npm run check` failed on them) — restored with `bin/env npm install`, lockfile untouched.
+- **Session-testing suite (`hawki-agent-knowledge/assistant-session-testing`)** brought in line with the build: publish through the dialog (`lib/builder.mjs`), poll `draft.assistant_attachments` (`lib/upload.mjs`), wait for the async swap on the release row (`lib/cleanup.mjs`, `timeouts.releaseSettle`), `scripts/load.mjs`, README. Syntax-checked and its request shapes are the ones verified above; the suite itself was not executed end to end.
 
 ---
 

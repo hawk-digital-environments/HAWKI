@@ -65,6 +65,15 @@ class AssistantHandlesStore implements DataStore {
     /** The model list each row's availability is judged against (see `assistantUnavailability`). */
     private models: AiModelStore | null = null;
 
+    /**
+     * A failed load may be attempted again only after a pause, and only when
+     * something reads the store: the menus read it from a `$derived`, and a
+     * failure that left nothing behind would make every recompute load (and
+     * fail) again.
+     */
+    private retryAfter = 0;
+    private readonly RETRY_DELAY_MS = 30_000;
+
     public ready(app: HawkiApp): void {
         this.models = app.stores.get('ai-models');
     }
@@ -73,7 +82,7 @@ class AssistantHandlesStore implements DataStore {
      *  the last page. Idempotent: concurrent or repeated calls coalesce into
      *  the one in-flight load. */
     public async ensureLoaded(): Promise<void> {
-        if (this.loaded || this.loading) {
+        if (this.loaded || this.loading || Date.now() < this.retryAfter) {
             return;
         }
         this.loading = true;
@@ -83,8 +92,8 @@ class AssistantHandlesStore implements DataStore {
         try {
             for (let page = 1; page <= MAX_PAGES; page++) {
                 const result = await listAssistants({
-                    // The chat welcome hero renders the addressed assistant's starter prompts.
-                    include: [...ASSISTANT_LIST_INCLUDES, 'assistant_user_prompts'],
+                    // The chat welcome hero renders the addressed assistant's starter prompts (content of its live release row).
+                    include: [...ASSISTANT_LIST_INCLUDES, 'release.assistant_user_prompts'],
                     filter: {
                         // Note: Drafts are excluded from the menu
                         release_stage: [
@@ -109,6 +118,7 @@ class AssistantHandlesStore implements DataStore {
             // surfaced on the store for anyone who wants to report it.
             this.error = String(err);
             console.error('AssistantHandlesStore: loading assistants for the @ menu failed:', err);
+            this.retryAfter = Date.now() + this.RETRY_DELAY_MS;
         } finally {
             this.loading = false;
         }
@@ -119,6 +129,7 @@ class AssistantHandlesStore implements DataStore {
      *  page lands, so menus never flicker or empty out mid-refresh. */
     public invalidate(): void {
         this.loaded = false;
+        this.retryAfter = 0;
     }
 
     /** Toggles the user's favourite on one assistant and mirrors the new flag

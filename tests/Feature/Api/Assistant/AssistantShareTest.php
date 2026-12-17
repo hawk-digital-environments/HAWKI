@@ -552,7 +552,8 @@ class AssistantShareTest extends TestCase
     public function testEditorCannotRewriteSharesViaResourceUpdate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        // Drafting, so the handle write below is a legitimate edit (frozen from the first release on).
+        $assistant = Assistant::factory()->draftOnly()->create([
             'creator_id' => $owner->id,
             'handle' => null,
         ]);
@@ -582,6 +583,32 @@ class AssistantShareTest extends TestCase
             'handle' => 'renamed-by-sharee',
         ]);
         self::assertSame(2, $assistant->sharedUsers()->count());
+    }
+
+    public function testAnEditorCannotMoveTheHandleOfAReleasedAssistant(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create([
+            'creator_id' => $owner->id,
+            'handle' => 'live-handle',
+        ]);
+
+        $editor = User::factory()->create();
+        $assistant->sharedUsers()->sync([$editor->id => ['can_edit' => true]]);
+
+        $this->actingAsUser($editor);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", [
+            'data' => [
+                'type' => 'assistants',
+                'id' => (string) $assistant->id,
+                'attributes' => ['handle' => 'renamed-by-sharee'],
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (released) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'live-handle']);
     }
 
     /**

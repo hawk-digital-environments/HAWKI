@@ -26,6 +26,7 @@ use App\Policies\AssistantPolicy;
 use App\Policies\Traits\AuthorizesSensitiveIncludesTrait;
 use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\AssistantService;
+use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Assistant\Repositories\AssistantRepository;
@@ -76,6 +77,25 @@ class AssistantController extends Controller
         $assistant->unsetRelation('draft')->load('draft');
 
         $this->events->dispatch(new AssistantCreatedEvent($assistant));
+    }
+
+    /**
+     * The handle is writable while the assistant drafts. From the moment a
+     * release is initiated it is frozen: the write is rejected with the cause
+     * (`review_pending`, `release_in_preparation`, `released`) before
+     * anything is validated or written.
+     */
+    public function updating(Assistant $assistant, AssistantRequest $request, $query): void
+    {
+        if (!\in_array('handle', $request->writtenAttributeKeys(), true)) {
+            return;
+        }
+
+        $reason = $this->assistantRepository->handleLockReason((int) $assistant->getKey());
+
+        if (null !== $reason) {
+            throw AssistantHandleLockedException::forReason($reason);
+        }
     }
 
     /**

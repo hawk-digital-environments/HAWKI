@@ -456,8 +456,10 @@ export function createEmptyAssistant(): Assistant {
 
 /**
  * Domain-to-wire mapping for the **identity**: its one writable attribute is
- * the `handle`, and only while it is still `null` (first set wins). Every
- * other identity field is server-owned (`release_stage`, `draft_locked`,
+ * the `handle` — repeatable while the assistant drafts, frozen once a
+ * release is pending or exists (the server answers `422` with the cause).
+ * An emptied handle is sent as `null`, never as an empty string. Every other
+ * identity field is server-owned (`release_stage`, `draft_locked`,
  * timestamps, `is_favorite`), so it is never written — `release_stage` has
  * its own write path, the `actions/release` endpoint.
  */
@@ -467,7 +469,7 @@ export function assistantIdentityToApi(assistant: Assistant, changedKeys?: Set<A
         type: 'assistants',
         id: assistant.id,
         attributes: {
-            ...(include('handle') && { handle: assistant.handle })
+            ...(include('handle') && { handle: assistant.handle || null })
         }
     };
 }

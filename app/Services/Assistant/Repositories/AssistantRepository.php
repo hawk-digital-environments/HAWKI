@@ -122,6 +122,17 @@ class AssistantRepository extends AbstractRepository
      *
      * @return array<string, callable(\Illuminate\Database\Eloquent\Builder): \Illuminate\Database\Eloquent\Builder>
      */
+    /**
+     * Why the identity's handle cannot change, or `null` while the assistant
+     * drafts: a pending review, a release in preparation, or — for good — a
+     * release row.
+     */
+    public function handleLockReason(int $assistantId): ?string
+    {
+        return $this->draftLockReason($assistantId)
+            ?? (null !== $this->releaseRow($assistantId) ? 'released' : null);
+    }
+
     public function draftLockCountConstraints(): array
     {
         return [

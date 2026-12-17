@@ -171,6 +171,22 @@ class AssistantSubmissionBlockTest extends TestCase
         self::assertSame(1, AssistantSubmissionBlock::query()->where('user_id', $this->author->id)->count());
     }
 
+    /** The admin's block list and the builder's block-state read ask for the newest blocks first. */
+    public function testTheIndexSortsNewestFirst(): void
+    {
+        $this->actingAsUser($this->admin);
+        $this->block($this->author, 'Spam')->assertCreated();
+        $this->travel(1)->seconds();
+        $this->block($this->member, 'Flooding')->assertCreated();
+
+        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-submission-blocks?sort=-created_at&include=user')->assertOk();
+
+        self::assertSame(
+            [(string) $this->member->id, (string) $this->author->id],
+            [$response->json('data.0.relationships.user.data.id'), $response->json('data.1.relationships.user.data.id')]
+        );
+    }
+
     public function testTheIndexIsPolicyScoped(): void
     {
         $this->actingAsUser($this->admin);

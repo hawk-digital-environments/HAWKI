@@ -271,7 +271,7 @@
                 "tag_add": "Add tag",
                 "tag_input_aria": "Enter tag",
                 "tag_confirm_aria": "Confirm tag",
-                "input_handle_final_hint": "The handle is set. It cannot be changed later, because chats and links address the assistant by it."
+                "input_handle_frozen_hint": "This assistant is released, so its handle is fixed: chats and links address it by this name."
             },
             "behaviour": {
                 "title": "Behaviour",
@@ -611,7 +611,8 @@
                     "user": "User",
                     "reason": "Reason",
                     "blocked_by": "Blocked by",
-                    "since": "Since"
+                    "since": "Since",
+                    "status": "Status"
                 },
                 "status": {
                     "active": "Blocked",

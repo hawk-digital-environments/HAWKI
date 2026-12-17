@@ -103,7 +103,7 @@
 
     {#snippet footer()}
         <Button variant="stroke" size="sm" disabled={busy} onclick={() => handleOpenChange(false)}>
-            {__('ui.cancel')}
+            {__('assistants.publish_dialog.cancel')}
         </Button>
         <Button
             variant="fill"

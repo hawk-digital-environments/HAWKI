@@ -141,8 +141,8 @@
         <div class="tile-body stack">
             {#key status}
                 <div in:fly={swap()}>
-                    <p class="tile-value">{__(`assistants.builder.publish.status.${status}`)}</p>
-                    <p class="tile-hint">{__(`assistants.builder.publish.status_hint.${status}`)}</p>
+                    <p class="tile-value">{__(`assistants.builder.publish.state.${status}`)}</p>
+                    <p class="tile-hint">{__(`assistants.builder.publish.state_hint.${status}`)}</p>
                 </div>
             {/key}
         </div>

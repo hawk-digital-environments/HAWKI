@@ -7,8 +7,9 @@ namespace App\Services\Assistant\Observers;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
 use App\Models\User;
-use App\Services\Assistant\Exceptions\AssistantHandleImmutableException;
+use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 
 /**
@@ -21,6 +22,7 @@ class AssistantObserver
     public function __construct(
         private readonly AuthFactory $auth,
         private readonly AssistantOrganizationRepository $organizationRepository,
+        private readonly AssistantRepository $assistantRepository,
     ) {
     }
 
@@ -41,15 +43,19 @@ class AssistantObserver
     }
 
     /**
-     * Handles are immutable: the single write is null -> value. Every later
-     * change, clearing included, is rejected on the one seam all writes pass.
+     * The model-level seam of the handle rule: no write path around the
+     * JSON:API guard can move a frozen handle.
      */
     public function updating(Assistant $assistant): void
     {
-        $handle = $assistant->getOriginal('handle');
+        if (!$assistant->isDirty('handle')) {
+            return;
+        }
 
-        if (null !== $handle && $assistant->isDirty('handle')) {
-            throw AssistantHandleImmutableException::forAssistant((int) $assistant->getKey(), (string) $handle);
+        $reason = $this->assistantRepository->handleLockReason((int) $assistant->getKey());
+
+        if (null !== $reason) {
+            throw AssistantHandleLockedException::forReason($reason);
         }
     }
 

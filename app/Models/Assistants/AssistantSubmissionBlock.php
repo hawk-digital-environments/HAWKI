@@ -35,7 +35,8 @@ class AssistantSubmissionBlock extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id');
+        // Unscoped: whoever may see the block may see who is blocked, whether or not the "known users" scope would show them that user.
+        return $this->belongsTo(User::class, 'user_id')->withoutGlobalScopes();
     }
 
     /**
@@ -43,7 +44,7 @@ class AssistantSubmissionBlock extends Model
      */
     public function blockedBy(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'blocked_by_user_id');
+        return $this->belongsTo(User::class, 'blocked_by_user_id')->withoutGlobalScopes();
     }
 
     protected function casts(): array

@@ -9,20 +9,23 @@ use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantTag;
 use App\Models\Assistants\AssistantVersion;
+use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
+use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
 use Tests\TestCase;
 
 /**
- * Writes split along the identity/content line: the identity takes one
- * handle write, every content write lands on the draft row.
+ * Writes split along the identity/content line: the identity takes the
+ * handle (writable until release), every content write lands on the draft row.
  */
 #[CoversNothing()]
 class AssistantUpdateTest extends TestCase
@@ -37,12 +40,12 @@ class AssistantUpdateTest extends TestCase
         date_default_timezone_set('UTC');
     }
 
-    // --- Identity: the single handle write ---
+    // --- Identity: the handle, writable until release ---
 
-    public function testHandleCanBeSetWhileNullAndNeverAgain(): void
+    public function testTheHandleIsRepeatableWhileTheAssistantDrafts(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'handle' => null]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => null]);
 
         $this->actingAsUser($user);
 
@@ -53,28 +56,181 @@ class AssistantUpdateTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.attributes.handle', 'new-handle');
 
+        // Repeatable: a generated handle stays correctable while drafting.
         $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
             'handle' => 'renamed',
         ]))
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/handle');
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
 
-        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'new-handle']);
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'renamed']);
     }
 
-    public function testClearingASetHandleIsRejected(): void
+    public function testAnEmptiedHandleIsStoredAsNull(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'handle' => 'stable-handle']);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'stable-handle']);
 
         $this->actingAsUser($user);
 
         $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
             'handle' => null,
         ]))
-            ->assertUnprocessable();
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
 
-        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'stable-handle']);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => '',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
+
+        // Never an empty string: the unique index would read it as a taken handle.
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => null]);
+
+        // A second emptied handle is no duplicate, so it stores as null as well.
+        $other = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'second-handle']);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$other->id}", $this->identityDocument($other, [
+            'handle' => '',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
+    }
+
+    public function testAHandleWriteIsRejectedWhileAReviewIsPending(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'first-handle']);
+        $draft = $assistant->draft()->firstOrFail();
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
+            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $draft->id,
+            'status' => AssistantReviewStatus::OPEN,
+        ]));
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'renamed',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (review_pending) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'first-handle']);
+    }
+
+    public function testAHandleWriteIsRejectedWhileAReleaseIsInPreparation(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id, 'handle' => 'first-handle']);
+
+        $this->actingAsUser($owner);
+        $this->startPrivateRelease($assistant)->assertOk();
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'renamed',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (release_in_preparation) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'first-handle']);
+    }
+
+    public function testAHandleWriteIsRejectedOnceAReleaseRowExists(): void
+    {
+        $organization = Organization::create(['name' => 'Handle Org']);
+        $admin = User::factory()->create();
+        $organization->users()->attach($admin, ['role' => 'admin']);
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::ORGANIZATIONAL)->create([
+            'creator_id' => $user->id,
+            'organization_id' => $organization->id,
+            'handle' => 'live-handle',
+        ]);
+
+        $this->actingAsUser($user);
+
+        $rejectsRename = function () use ($assistant): void {
+            $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+                'handle' => 'renamed',
+            ]))
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (released) and cannot be changed.');
+        };
+
+        $rejectsRename();
+
+        // Whatever the stage: unpublishing does not give the handle back.
+        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/unpublish", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => []],
+        ])->assertOk();
+
+        $this->actingAsUser($user);
+        $rejectsRename();
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'live-handle']);
+    }
+
+    public function testADenialBeforeTheFirstReleaseReturnsTheHandleToWritable(): void
+    {
+        Queue::fake();
+
+        $organization = Organization::create(['name' => 'Handle Org']);
+        $author = User::factory()->create();
+        $organization->users()->attach($author);
+        $admin = User::factory()->create();
+        $organization->users()->attach($admin, ['role' => 'admin']);
+        $assistant = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $author->id,
+            'organization_id' => $organization->id,
+            'handle' => 'first-handle',
+        ]);
+
+        $this->actingAsUser($author);
+        $reviewId = $this->submitForReview($assistant);
+        $rename = fn () => $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, ['handle' => 'renamed']));
+
+        $rename()->assertUnprocessable();
+
+        $this->actingAsUser($admin);
+        $this->decideReview($reviewId, 'deny');
+
+        $this->actingAsUser($author);
+        $rename()
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
+    }
+
+    public function testAnAbortedPrivateReleaseReturnsTheHandleToWritable(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id, 'handle' => 'first-handle']);
+
+        $this->actingAsUser($owner);
+        $this->startPrivateRelease($assistant)->assertOk();
+        $rename = fn () => $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, ['handle' => 'renamed']));
+
+        $rename()->assertUnprocessable();
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/abort-release")->assertOk();
+
+        $rename()
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
+    }
+
+    public function testTheModelItselfRejectsAHandleChangeOnceReleased(): void
+    {
+        $assistant = Assistant::factory()->released()->create(['handle' => 'live-handle']);
+
+        $this->expectException(AssistantHandleLockedException::class);
+
+        $assistant->update(['handle' => 'moved']);
     }
 
     public function testCannotUpdateOthersAssistantIdentity(): void
@@ -504,6 +660,36 @@ class AssistantUpdateTest extends TestCase
         ]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');
+    }
+
+    private function startPrivateRelease(Assistant $assistant): TestResponse
+    {
+        return $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => ['release_stage' => 'private']],
+        ]);
+    }
+
+    private function submitForReview(Assistant $assistant): int
+    {
+        $response = $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => ['release_stage' => 'organizational']],
+        ])->assertOk();
+
+        return (int) $response->json('meta.review.id');
+    }
+
+    private function decideReview(int $reviewId, string $transition): void
+    {
+        // Deciding needs the review in progress: a reviewer picks it up first.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/open")->assertOk();
+
+        if ('deny' === $transition) {
+            $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$reviewId}", [
+                'data' => ['type' => 'assistant-reviews', 'id' => (string) $reviewId, 'attributes' => ['message' => 'Rework the name.']],
+            ])->assertOk();
+        }
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/{$transition}")->assertOk();
     }
 
     private function identityDocument(Assistant $assistant, array $attributes): array

@@ -153,75 +153,167 @@ test('autosave: content is PATCHed to the draft row, never to the identity', asy
     assert.equal(builder.isDirty, false);
 });
 
-test('handle: the debounced autosave never writes it; a commit point does, once', async () => {
-    const {builder, log} = await opened({handle: null});
+/** An unreleased identity: its handle is writable and follows the name until edited by hand. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the handlers are recorded loosely, like the RestApi fake they answer.
+const drafting = (overrides: Record<string, unknown> = {}, next: Record<string, any> = {}) => opened({release: null, handle: null, ...overrides}, next);
+
+/** Every write that reached the identity, as `[id, attributes]`. */
+const identityWrites = (log: Array<Record<string, unknown>>) =>
+    log.filter((call) => call.method === 'updateResource' && call.resourceType === 'assistants').map((call) => [call.id, call.attributes]);
+
+/** The server's validation verdict on the handle, as the transport delivers it. */
+const refused = (detail: string) =>
+    new ApiError('422', 422, [{source: {pointer: '/data/attributes/handle'}, detail}]);
+
+/** Lets fire-and-forget follow-ups (the state refetch after a lock) settle. */
+async function drain() {
+    for (let tick = 0; tick < 5; tick++) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+}
+
+test('handle: while drafting it rides the autosave — its own request to the identity, repeatable', async () => {
+    const {builder, log} = await drafting();
 
     builder.set('name', 'Fancy Assistant');
     await settle();
 
-    // The content landed…
+    // The derived handle landed on the identity, the content on the draft row.
     assert.deepEqual(log.filter((call) => call.method === 'updateResource').map((call) => [call.resourceType, call.id, call.attributes]), [
+        ['assistants', '10', {handle: 'fancy-assistant'}],
         ['assistant-versions', '11', {name: 'Fancy Assistant'}]
     ]);
-    // … but the derived handle is still only a local pick, and therefore dirty.
-    assert.equal(builder.draft.handle, 'fancy-assistant');
-    assert.equal(builder.handleFinal, false);
-    assert.equal(builder.isDirty, true);
-
-    await builder.commitHandle();
-
-    assert.deepEqual(log.filter((call) => call.resourceType === 'assistants').map((call) => [call.id, call.attributes]), [
-        ['10', {handle: 'fancy-assistant'}]
-    ]);
-    assert.equal(builder.handleFinal, true);
+    assert.equal(builder.handleFrozen, false);
     assert.equal(builder.isDirty, false);
     assert.equal(builder.handleAvailable, true);
+
+    // A rename moves the handle with it: nothing is frozen before a release.
+    builder.set('name', 'Other Name');
+    await settle();
+
+    assert.deepEqual(identityWrites(log), [
+        ['10', {handle: 'fancy-assistant'}],
+        ['10', {handle: 'other-name'}]
+    ]);
 });
 
-test('handle: once the server holds one, it is final — the field cannot move with a rename', async () => {
+test('handle: an emptied field is saved as null, never as an empty string', async () => {
+    const {builder, log} = await drafting();
+
+    builder.set('name', 'Named');
+    await builder.flushSave();
+
+    // Clearing the name clears the handle it derived.
+    builder.set('name', '');
+    await builder.flushSave();
+    assert.deepEqual(identityWrites(log), [
+        ['10', {handle: 'named'}],
+        ['10', {handle: null}]
+    ]);
+    assert.equal(builder.draft.handle, null);
+
+    // So does emptying the field by hand.
+    builder.set('handle', 'typed');
+    builder.set('handle', '');
+    await builder.flushSave();
+    assert.equal(builder.draft.handle, null);
+    assert.deepEqual(identityWrites(log).at(-1), ['10', {handle: null}]);
+    assert.equal(builder.isDirty, false);
+});
+
+test('handle: once the identity has a release row the handle is frozen — a rename does not move it', async () => {
     const {builder, log} = await opened();
 
     builder.set('name', 'A Completely Different Name');
     builder.set('handle', 'something-else');
     await settle();
 
-    assert.equal(builder.handleFinal, true);
+    assert.equal(builder.handleFrozen, true);
     assert.equal(builder.draft.handle, 'my-assistant');
-    assert.equal(log.some((call) => call.resourceType === 'assistants'), false);
+    assert.equal(identityWrites(log).length, 0);
     // The rename itself is not held back by it.
     assert.deepEqual(log.find((call) => call.method === 'updateResource')?.attributes, {name: 'A Completely Different Name'});
 });
 
 test('handle: a taken handle the user typed gets its inline error and stays unsaved', async () => {
-    const taken = () =>
-        new ApiError('422', 422, [{source: {pointer: '/data/attributes/handle'}, detail: 'validation.unique'}]);
-    const {builder, log} = await opened({handle: null});
+    const {builder, log} = await drafting({handle: 'first-handle'});
     install({
-        getResource: () => wire({handle: null}),
-        updateResource: (resourceType: string) => {
-            if (resourceType === 'assistants') throw taken();
+        getResource: () => wire({release: null, handle: 'first-handle'}),
+        updateResource: (resourceType: string, _id: string, attributes: {handle?: string}) => {
+            if (resourceType === 'assistants' && 'taken-handle' === attributes.handle) throw refused('validation.unique');
             return {};
         }
     });
 
     builder.set('handle', 'taken-handle');
-    await builder.commitHandle();
+    await builder.flushSave();
 
-    assert.deepEqual(log.filter((call) => call.method === 'updateResource').map((call) => [call.resourceType, call.id, call.attributes]), [
-        ['assistants', '10', {handle: 'taken-handle'}]
-    ]);
-    assert.equal(builder.handleFinal, false);
+    assert.deepEqual(identityWrites(log), [['10', {handle: 'taken-handle'}]]);
+    assert.equal(builder.handleFrozen, false);
     assert.equal(builder.validator.errorFor('handle'), 'assistants.builder.general.handle_taken');
     assert.equal(builder.isDirty, true);
 
-    // Not re-sent at the next commit point until the user edits it.
-    await builder.commitHandle();
-    assert.equal(log.filter((call) => call.method === 'updateResource').length, 1);
+    // Not re-sent by the next save until the user edits it.
+    await builder.flushSave();
+    assert.equal(identityWrites(log).length, 1);
 
     // … and once they do, the new pick is judged.
     builder.set('handle', 'free-handle');
-    await builder.commitHandle();
-    assert.equal(log.filter((call) => call.method === 'updateResource').length, 2);
+    await builder.flushSave();
+    assert.equal(identityWrites(log).length, 2);
+    assert.equal(builder.isDirty, false);
+});
+
+test('handle: a taken handle derived from the name is retried with a suffix', async () => {
+    const {builder, log} = await drafting();
+    install({
+        getResource: () => wire({release: null, handle: null}),
+        updateResource: (_resourceType: string, _id: string, attributes: {handle?: string}) => {
+            if ('popular' === attributes.handle) throw refused('validation.unique');
+            return {};
+        }
+    });
+
+    builder.set('name', 'Popular');
+    await builder.flushSave();
+
+    assert.deepEqual(identityWrites(log), [
+        ['10', {handle: 'popular'}],
+        ['10', {handle: 'popular-2'}]
+    ]);
+    // The accepted candidate is what the draft shows; nothing is left to fix.
+    assert.equal(builder.draft.handle, 'popular-2');
+    assert.equal(builder.validator.errorFor('handle'), undefined);
+    assert.equal(builder.isDirty, false);
+});
+
+test('handle: a lock rejection is the server\'s call — its state is taken over', async () => {
+    let locked = false;
+    const refuseWhileLocked = (resourceType: string) => {
+        if (resourceType !== 'assistants') return {};
+        locked = true;
+        throw new ApiError('422', 422, [{detail: 'Assistant handle is locked (review_pending) and cannot be changed.'}]);
+    };
+    await drafting({handle: 'first-handle'}, {updateResource: refuseWhileLocked});
+    install({
+        getResource: () => (locked ? wire({release: null, handle: 'first-handle', draft_locked: true, lock_reason: 'review_pending'}) : wire({release: null, handle: 'first-handle'})),
+        updateResource: refuseWhileLocked
+    });
+    const builder = newBuilder();
+    await builder.edit('10');
+    const log = calls;
+
+    builder.set('handle', 'renamed');
+    await builder.flushSave();
+    await drain();
+
+    assert.deepEqual(identityWrites(log), [['10', {handle: 'renamed'}]]);
+    // The pick was not the user's to fix: the server's state wins, the draft is locked.
+    assert.equal(builder.draft.handle, 'first-handle');
+    assert.equal(builder.draftLocked, true);
+    assert.equal(builder.lockReason, 'review_pending');
+    assert.equal(toasts.length, 1);
+    assert.ok(toasts[0]!.startsWith('error:assistants.builder.toast.save_failed Assistant handle is locked (review_pending)'));
 });
 
 test('release: the action lands pending edits first and takes the server\'s state over', async () => {

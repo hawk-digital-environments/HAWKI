@@ -204,11 +204,12 @@ export class BuilderContext {
   readonly hasLiveRelease = $derived(this.draft.release !== null);
 
   /**
-   * The server holds a handle, and a handle is write-once (first set wins):
-   * the field is read-only from here on. `baseline` is the last *saved*
-   * state, and the handle only ever reaches it through a successful write.
+   * The identity has a release row, so its handle is frozen for good: chats
+   * and links address the assistant by it. While the assistant only drafts
+   * the handle is writable (also while a review or release is pending in the
+   * server's eyes — but then the whole draft is locked, see `draftLocked`).
    */
-  readonly handleFinal = $derived(this.baseline.handle !== null && this.baseline.handle !== '');
+  readonly handleFrozen = $derived(this.draft.release !== null);
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly DEBOUNCE_MS = 1000;
@@ -221,11 +222,9 @@ export class BuilderContext {
    *  verdict; the handle input stays empty until then and reveals the handle
    *  that was actually free. */
   handleChecking = $state(false);
-  /** True while a handle commit is on its way to the server; the handle
-   *  input shows a spinner until the verdict is in (see `commitHandle`). */
+  /** True while the handle is on its way to the server; the handle input
+   *  shows a spinner until the verdict is in (see `patchHandle`). */
   handlePending = $state(false);
-  /** The handle commit in flight, if any — commit points await it instead of racing it. */
-  private handleCommit: Promise<void> | null = null;
 
   private isNewDraft = false;
 
@@ -573,8 +572,10 @@ export class BuilderContext {
       return;
     }
     if (key === 'handle') {
-      // Write-once: once the server holds a handle, no edit can land.
-      if (this.handleFinal) return;
+      // Frozen for good: a released assistant is addressed by this handle.
+      if (this.handleFrozen) return;
+      // An emptied field means "no handle": null, never an empty string.
+      if (value === '') return this.set(key, null as Assistant[K]);
       this.handleEdited = true;
       this.handleChecking = false;
     }
@@ -594,20 +595,6 @@ export class BuilderContext {
   }
 
   /**
-   * Commit the handle the user just picked by leaving its field: the one
-   * interaction besides the session's commit points (leaving the step,
-   * releasing, keeping on exit) that writes it — see {@link commitHandle}.
-   */
-  commitHandleOnBlur(): void {
-    if (this.handleUnsaved) void this.commitHandle();
-  }
-
-  /** A handle is picked locally but not on the server yet. */
-  readonly handleUnsaved = $derived(
-    !this.handleFinal && !valuesEqual(this.draft.handle ?? null, this.baseline.handle)
-  );
-
-  /**
    * Set the name and, while the handle is still untouched, derive it from the
    * name. "Untouched" means empty or still the slug of the previous name
    * (see {@link handleFollowsName}) — so the handle follows the name until the
@@ -616,12 +603,12 @@ export class BuilderContext {
   private setName(name: Assistant['name']): void {
     const patch: Partial<Assistant> = { name };
     if (this.handleFollowsName()) {
-      patch.handle = this.handleFromName(name);
+      patch.handle = this.handleFromName(name) || null;
       this.handleEdited = false;
-      this.handleChecking = patch.handle !== '';
+      this.handleChecking = patch.handle !== null;
       // One availability request for all suffix candidates, so the handle
-      // shown is usually one the server accepts when it is committed (the
-      // retry loop in `writeHandle` remains for races).
+      // shown is usually one the server accepts (the retry loop in
+      // `saveHandle` remains for races).
       if (patch.handle) void this.resolveDerivedHandle(patch.handle);
     }
 
@@ -634,9 +621,8 @@ export class BuilderContext {
   /**
    * Resolves a name-derived handle to the first free candidate: asks the
    * server once which of the candidates exist and adopts the first unknown
-   * one. A pure availability probe — nothing is written (see
-   * {@link commitHandle}). Superseded by a newer edit (or any network
-   * problem) without a touch.
+   * one. A pure availability probe — nothing is written. Superseded by a
+   * newer edit (or any network problem) without a touch.
    */
   private async resolveDerivedHandle(base: string): Promise<void> {
     const candidates = handleCandidates(base, this.MAX_HANDLE_SUFFIX);
@@ -666,11 +652,11 @@ export class BuilderContext {
    * Whether the handle is still the one derived from the name: empty, or —
    * unless the user edited it directly — the name's slug, with or without the
    * `-2`, `-3`, ... suffix it got because the slug was taken (see
-   * {@link writeHandle}). Never once the server holds a handle: it is
-   * write-once then and must not move because of a rename.
+   * {@link saveHandle}). Never on a released assistant: its handle is frozen
+   * and must not move because of a rename.
    */
   private handleFollowsName(): boolean {
-    if (this.handleFinal) {
+    if (this.handleFrozen) {
       return false;
     }
     const handle = this.draft.handle ?? '';
@@ -777,7 +763,7 @@ export class BuilderContext {
   /** One save cycle — only ever started by {@link updateServer}, which takes
    *  the `saving` lock and publishes the cycle as {@link currentSave} around
    *  it. Everything here addresses the draft **row**; the identity's one
-   *  writable attribute, the handle, has its own path ({@link commitHandle}). */
+   *  writable attribute, the handle, has its own path ({@link patchHandle}). */
   private async runUpdateCycle(): Promise<void> {
     const draftRowId = this.draftRowId;
     if (!draftRowId) {
@@ -850,9 +836,10 @@ export class BuilderContext {
         }
       }
 
-      // The handle is the identity's attribute and write-once: it never
-      // rides the debounced autosave, only its explicit commit.
-      changedKeys.delete("handle");
+      if (changedKeys.has("handle")) {
+        changedKeys.delete("handle");
+        await this.patchHandle();
+      }
 
       if (changedKeys.size) {
         currentField = undefined;
@@ -898,95 +885,65 @@ export class BuilderContext {
   }
 
   /**
-   * Writes the handle to the identity — the one moment it can change.
+   * Saves the handle to the identity. It is its own request, next to the
+   * content row's, so a handle the server refuses never takes the content
+   * save down with it.
    *
-   * A handle is write-once (the server rejects any change to a set one), so
-   * it is committed at the points where the user stands by it — leaving its
-   * field ({@link commitHandleOnBlur}), leaving the General step, releasing,
-   * keeping the draft on exit ({@link flushSave}) — and never by the
-   * debounced autosave: a name-derived suggestion would otherwise be frozen
-   * to the first slug the name produced.
-   *
-   * A taken handle derived from the name is retried with a suffix
-   * ({@link writeHandle}). Any other rejected handle gets its inline error
-   * and stays unsaved (and dirty) until the user picks one the server
-   * accepts; the content saves are separate requests and never blocked by it.
+   * A refused handle (format, or taken) gets its inline error and stays
+   * unsaved — and dirty — until the user picks one the server accepts. The
+   * handle lock is different: while the assistant is under review, releasing
+   * or released that is the server's call, and its state is taken over
+   * instead (see {@link reportSaveError}).
    */
-  async commitHandle(): Promise<void> {
-    // One commit at a time: a second commit point awaits the first instead
-    // of racing it, then re-judges against the state it left behind.
-    while (this.handleCommit) {
-      await this.handleCommit;
-    }
-    if (this.handleFinal || this.draftLocked || !this.draft.id) return;
+  private async patchHandle(): Promise<void> {
+    // Already refused and not edited since: don't re-send it with every save.
+    if (this.validator.errorFor('handle')) return;
 
-    const handle = this.draft.handle ?? '';
-    // Nothing picked yet, or already rejected and not edited since: don't
-    // re-send it at every commit point.
-    if (handle === '' || this.validator.errorFor('handle')) return;
-
-    const commit = this.runHandleCommit(handle);
-    this.handleCommit = commit;
-    try {
-      await commit;
-    } finally {
-      if (this.handleCommit === commit) this.handleCommit = null;
-    }
-  }
-
-  private async runHandleCommit(handle: string): Promise<void> {
     this.handlePending = true;
-    let landed = false;
     try {
-      landed = await this.writeHandle(handle);
+      const landed = await this.saveHandle(this.draft.handle ?? '');
+      // A newer pick typed while this one was in flight stays dirty for the queued re-run.
+      if ((this.draft.handle ?? '') === landed) {
+        this.commitKeys(['handle']);
+        this.revealResolvedHandle();
+      }
     } catch (err) {
       this.reportSaveError(err, 'handle');
     } finally {
       this.handlePending = false;
     }
-    if (landed) {
-      this.commitKeys(['handle']);
-      // Same reveal as a field the guide filled in (`AiFillReveal`).
-      if (this.handleChecking) {
-        this.handleChecking = false;
-        this.markAiFilled(['handle']);
-      }
-    }
   }
 
   /**
-   * One attempt to write `handle`. A taken name-derived handle is re-sent
-   * with `-2`, `-3`, ... appended — the same scheme the builder guide uses
+   * One attempt to save `handle`; resolves with the handle that landed (none
+   * as `''`). A taken name-derived handle is re-sent with `-2`, `-3`, ...
+   * appended — the same scheme the builder guide uses
    * (`AssistantBuilderGuideService::uniqueHandle`); one the user typed is
-   * theirs to change, so it is rejected as it stands.
+   * theirs to change, so it is refused as it stands. An emptied handle is
+   * stored as `null`, never as an empty string.
    *
-   * Resolves whether the write went through. A free handle is only written
-   * to the draft once the server accepted it, so the input doesn't cycle
-   * through the taken candidates.
+   * A free candidate is only written to the draft once the server accepted
+   * it, so the input doesn't cycle through the taken ones.
    */
-  private async writeHandle(handle: string): Promise<boolean> {
+  private async saveHandle(handle: string): Promise<string> {
     const identityId = this.draft.id!;
     const write = (value: string) =>
-      updateAssistant(identityId, assistantIdentityToApi({ ...this.draft, id: identityId, handle: value }));
+      updateAssistant(identityId, assistantIdentityToApi({ ...this.draft, id: identityId, handle: value }, new Set(['handle'])));
 
     try {
       await write(handle);
+      return handle;
     } catch (err) {
-      const rejected = (error: unknown) => {
-        const apiErr = ApiError.from(error);
-        return apiErr.isValidation && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle');
-      };
-      if (!rejected(err)) {
+      if (!this.isRefusedHandle(err)) {
         throw err;
       }
 
       const base = this.handleFromName(this.draft.name);
-      if (!this.handleEdited && base !== '' && this.handleFollowsName()) {
+      if (!this.handleEdited && base !== '' && handle !== '' && this.handleFollowsName()) {
         for (let suffix = 2; suffix <= this.MAX_HANDLE_SUFFIX; suffix++) {
-          // Renamed or edited by hand while a candidate was in flight: that
-          // newer handle is the one to judge.
+          // Renamed or edited by hand while a candidate was in flight: that newer handle is the one to judge.
           if (this.draft.handle !== handle) {
-            return this.writeHandle(this.draft.handle ?? '');
+            return this.saveHandle(this.draft.handle ?? '');
           }
           const candidate = `${base.slice(0, 255 - `-${suffix}`.length)}-${suffix}`;
           if (candidate === handle) {
@@ -995,7 +952,7 @@ export class BuilderContext {
           try {
             await write(candidate);
           } catch (candidateErr) {
-            if (rejected(candidateErr)) {
+            if (this.isRefusedHandle(candidateErr)) {
               continue;
             }
             throw candidateErr;
@@ -1005,22 +962,35 @@ export class BuilderContext {
             this.draft = {...this.draft, handle: candidate};
             this.setToSession();
           }
-          // Otherwise the newer handle stays dirty for the next commit point.
-          return true;
+          return candidate;
         }
       }
 
-      // Typed by the user, or every candidate taken: rejected as it stands.
-      this.validator.recordServerErrors(err);
-      // The server's message is untranslated. A handle within its format
-      // rules (see `AssistantRequest`) can only have failed on uniqueness.
-      if (/^[a-zA-Z0-9_-]{1,255}$/.test(handle)) {
-        this.validator.recordFieldError('handle', this.translate('assistants.builder.general.handle_taken'));
-      }
+      this.refuseHandle(err, handle);
       throw err;
     }
+  }
 
-    return true;
+  /** A validation verdict on the handle itself (format, or taken) — as opposed to the handle lock. */
+  private isRefusedHandle(err: unknown): boolean {
+    const apiErr = ApiError.from(err);
+    return apiErr.isValidation && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle');
+  }
+
+  private refuseHandle(err: unknown, handle: string): void {
+    this.validator.recordServerErrors(err);
+    // The server's message is untranslated. A handle within its format rules (see `AssistantRequest`) can only have failed on uniqueness.
+    if (/^[a-zA-Z0-9_-]{1,255}$/.test(handle)) {
+      this.validator.recordFieldError('handle', this.translate('assistants.builder.general.handle_taken'));
+    }
+  }
+
+  /** The picked handle is on the server now: revealed like a field the guide filled in (`AiFillReveal`). */
+  private revealResolvedHandle(): void {
+    if (this.handleChecking) {
+      this.handleChecking = false;
+      this.markAiFilled(['handle']);
+    }
   }
 
   /**
@@ -1056,7 +1026,14 @@ export class BuilderContext {
     }
 
     if (fieldKey === 'handle') {
-      // `writeHandle` already recorded the translated verdict.
+      if (this.isRefusedHandle(err)) {
+        // `saveHandle` already recorded the translated verdict.
+        return;
+      }
+      // The handle lock (under review, releasing, released) is the server's call: its state is taken over, which locks the builder or freezes the field.
+      this.draft = { ...this.draft, handle: this.baseline.handle ?? null };
+      void this.refreshServerState();
+      this.toast.error(`${this.translate('assistants.builder.toast.save_failed')} ${apiErr.userMessage}`);
       return;
     }
 
@@ -1153,8 +1130,7 @@ export class BuilderContext {
    * Saves immediately, cancelling any pending debounced autosave. Used when
    * the user stands by the current state: keeping the draft on exit, leaving
    * a step, releasing, starting a test chat — the server record (and the
-   * lists built on it) must reflect the latest edits first. It also commits
-   * a picked-but-unsaved handle (see {@link commitHandle}).
+   * lists built on it) must reflect the latest edits first.
    *
    * Never rejects: a failed save is reported by the pipeline itself (toast /
    * inline field error) with the dirty state kept — callers that need to know
@@ -1174,7 +1150,6 @@ export class BuilderContext {
       await this.currentSave;
     }
     await this.updateServer();
-    await this.commitHandle();
   }
 
   /**
@@ -1305,8 +1280,8 @@ export class BuilderContext {
    * draft lock, the review history, the live stage and the permission
    * verdicts — on the draft, the baseline and the session origin alike, so
    * nothing of it reads as a local edit. Locally edited content is kept: the
-   * autosave still owns it. A handle the server holds is taken over too,
-   * since it is write-once and the local one may predate it.
+   * autosave still owns it. The server's handle is taken over too, unless a
+   * local pick is still waiting to be saved.
    */
   private applyServerState(fresh: Assistant): void {
     const serverState: Partial<Assistant> = {
@@ -1321,7 +1296,8 @@ export class BuilderContext {
       warning: fresh.warning,
       actionPermissions: fresh.actionPermissions,
     };
-    if (fresh.handle !== null) serverState.handle = fresh.handle;
+    // The server's handle is taken over unless a local pick is still waiting to be saved.
+    if ((this.draft.handle || null) === (this.baseline.handle || null)) serverState.handle = fresh.handle || null;
 
     this.draft = { ...this.draft, ...serverState };
     this.baseline = { ...this.baseline, ...serverState };

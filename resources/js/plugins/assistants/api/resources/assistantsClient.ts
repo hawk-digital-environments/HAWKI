@@ -203,9 +203,9 @@ export async function createAssistant(assistant: Assistant): Promise<Assistant> 
 
 /**
  * Persists a change to the assistant's **identity** — which means its
- * `handle`, and only while that is still unset (first set wins; every later
- * write is rejected). Content never travels through here, see
- * {@link updateAssistantVersion}.
+ * `handle`. Repeatable until the assistant is released; from then on the
+ * server answers `422` with the cause. Content never travels through here,
+ * see {@link updateAssistantVersion}.
  */
 export async function updateAssistant(id: string, body: JsonApiResourceBody): Promise<Assistant> {
     try {

@@ -35,8 +35,8 @@ class AssistantSubmissionBlockSchema extends Schema
             ID::make(),
             Str::make('reason')->readOnly(),
             DateTime::make('lifted_at')->readOnly(),
-            DateTime::make('created_at')->readOnly(),
-            DateTime::make('updated_at')->readOnly(),
+            DateTime::make('created_at')->readOnly()->sortable(),
+            DateTime::make('updated_at')->readOnly()->sortable(),
             BelongsTo::make('user', 'user')->type('users')->readOnly(),
             BelongsTo::make('blocked_by_user', 'blockedBy')->type('users')->readOnly(),
         ];
