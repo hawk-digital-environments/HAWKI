@@ -6,6 +6,7 @@ import {aiPacketText} from '$lib/kernel/ai/AiApi.js';
 import type {AiMessage} from '$lib/kernel/ai/types.js';
 import type {SendMessageResponse} from '$plugins/core/modules/chat/components/composer/contexts/sending/SendMessageResponse.svelte.js';
 import {applyThinkingEvent, emptyThinkingTimeline} from '$plugins/core/modules/chat/utils/thinkingEvents.js';
+import {buildMessageHistory} from '$plugins/core/modules/chat/utils/messageHistory.js';
 import type {UrlCitation} from '$lib/components/ui/citations/types.js';
 
 interface ChatTransportOptions {
@@ -345,21 +346,7 @@ export class ChatTransport implements MessageSenderTransportInterface {
     }
 
     private messageHistory(conversationSlug: string, systemPrompt: string, threadId: number, beforeMessageId?: string): AiMessage[] {
-        const messages = this.store.messagesFor(conversationSlug);
-        const cutoff = beforeMessageId ? messages.findIndex(message => message.message_id === beforeMessageId) : messages.length;
-        const selected = messages
-            .slice(0, cutoff < 0 ? messages.length : cutoff)
-            .filter(message => {
-                const [whole, decimal = 0] = message.message_id.split('.').map(Number);
-                return threadId === 0 ? decimal === 0 : whole === threadId;
-            })
-            .slice(-20);
-        return [
-            {role: 'system', content: {text: systemPrompt}},
-            ...selected
-                .filter(message => !message.isStreaming && message.content.text.trim())
-                .map(message => ({role: message.message_role, content: {text: message.content.text}}))
-        ];
+        return buildMessageHistory(this.store.messagesFor(conversationSlug), {systemPrompt, threadId, beforeMessageId});
     }
 
     private threadIdForMessage(messageId: string): number {
