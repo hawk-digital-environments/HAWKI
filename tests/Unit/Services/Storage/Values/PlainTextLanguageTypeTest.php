@@ -70,6 +70,7 @@ class PlainTextLanguageTypeTest extends TestCase
         yield 'text/javascript' => ['text/javascript', PlainTextLanguageType::JS];
         yield 'application/x-sh' => ['application/x-sh', PlainTextLanguageType::BASH];
         yield 'text/x-kotlin' => ['text/x-kotlin', PlainTextLanguageType::KOTLIN];
+        yield 'application/x-wine-extension-ini (libmagic INI heuristic)' => ['application/x-wine-extension-ini', PlainTextLanguageType::INI];
     }
 
     #[DataProvider('provideTestItTryFromMimetypeData')]
@@ -106,6 +107,7 @@ class PlainTextLanguageTypeTest extends TestCase
         static::assertContains('text/plain', $result);
         static::assertContains('text/html', $result);
         static::assertContains('application/json', $result);
+        static::assertContains('application/x-wine-extension-ini', $result);
     }
 
     public function testItGetMimeTypesAreAllStrings(): void

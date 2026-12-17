@@ -97,6 +97,10 @@ readonly class ContentExtractor
         }
 
         if (!$this->fileConverter->canConvertMimetype($mimeType)) {
+            $this->logger->warning(
+                "Content extraction skipped for file {$file->getOriginalFilename()} ({$file->getDiskFilePath()}): "
+                . "the configured file converter does not support the MIME type {$mimeType}"
+            );
             return new FileCollection();
         }
 

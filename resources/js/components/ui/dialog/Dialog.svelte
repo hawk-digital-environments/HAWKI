@@ -174,11 +174,11 @@
         box-shadow: var(--elevation-2);
 
         &[data-state="open"] {
-            animation: dialog-content-in var(--duration-normal, 200ms) var(--easing-default, ease);
+            animation: dialog-content-in var(--duration-extra-fast) var(--easing-default, ease);
         }
 
         &[data-state="closed"] {
-            animation: dialog-content-out var(--duration-normal, 200ms) var(--easing-default, ease);
+            animation: dialog-content-out var(--duration-extra-fast) var(--easing-default, ease);
         }
     }
 
@@ -241,11 +241,11 @@
         background-color: color-mix(in oklch, var(--color-bg) 80%, transparent);
 
         &[data-state="open"] {
-            animation: dialog-fade-in var(--duration-normal, 200ms) var(--easing-default, ease);
+            animation: dialog-fade-in var(--duration-extra-fast) var(--easing-default, ease);
         }
 
         &[data-state="closed"] {
-            animation: dialog-fade-out var(--duration-normal, 200ms) var(--easing-default, ease);
+            animation: dialog-fade-out var(--duration-extra-fast) var(--easing-default, ease);
         }
     }
 

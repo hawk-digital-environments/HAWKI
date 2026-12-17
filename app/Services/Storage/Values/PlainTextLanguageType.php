@@ -607,6 +607,10 @@ enum PlainTextLanguageType: string
         // HTML
         'text/html' => self::HTML,
         'application/xhtml+xml' => self::HTML,
+        // INI — libmagic (file >= 5.4x) reports INI-style files with ';' comment lines
+        // (typically with CRLF line endings) as 'application/x-wine-extension-ini'
+        // instead of 'text/plain', so this MIME type has to be known here explicitly.
+        'application/x-wine-extension-ini' => self::INI,
         // JADE
         'text/jade' => self::JADE,
         // JAVA

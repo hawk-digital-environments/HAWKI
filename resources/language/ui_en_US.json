@@ -115,6 +115,10 @@
                     "statsForNerds": {
                         "title": "Stats for nerds",
                         "description": "Shows token counts, tokens per second and timing details below every AI response."
+                    },
+                    "htmlPreviewScripts": {
+                        "title": "Scripts in HTML previews",
+                        "description": "Runs the JavaScript of previewed HTML documents in a sandboxed frame, so interactive content works directly in the preview."
                     }
                 }
             }
