@@ -70,6 +70,26 @@ return [
 
         /*
         |--------------------------------------------------------------------------
+        | Staan
+        |--------------------------------------------------------------------------
+        |
+        | Configuration for Staan Search API access. `market` is one of fr-fr,
+        | en-us, de-de. `extra_snippets` enables "Web Search for AI": Staan
+        | fetches the result pages and returns the passages most relevant to the
+        | query instead of the short SERP snippet (slower, billed separately).
+        |
+        */
+
+        'staan' => [
+            'class' => \App\Services\WebSearch\Providers\StaanSearch::class,
+            'api_key' => env('STAAN_SEARCH_API_KEY', ''),
+            'api_url' => env('STAAN_SEARCH_API_URL', 'https://api.staan.ai/v2/search/web'),
+            'market' => env('STAAN_SEARCH_MARKET', 'de-de'),
+            'extra_snippets' => (bool)env('STAAN_SEARCH_EXTRA_SNIPPETS', true),
+        ],
+
+        /*
+        |--------------------------------------------------------------------------
         | SearXNG
         |--------------------------------------------------------------------------
         |

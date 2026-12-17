@@ -133,12 +133,16 @@ Backend of the built-in web search tool, which models without native web search 
 
 | Variable                      | Default Value                                   | Description                                                                                      |
 |-------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------------------|
-| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave", "tavily" or "searxng". Empty = the tool returns an error when a model calls it |
-| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave", "tavily" or "searxng". Empty = no fallback         |
+| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave", "tavily", "staan" or "searxng". Empty = the tool returns an error when a model calls it |
+| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave", "tavily", "staan" or "searxng". Empty = no fallback         |
 | BRAVE_SEARCH_API_KEY          |                                                 | Brave Search API subscription token                                                              |
 | BRAVE_SEARCH_API_URL          | https://api.search.brave.com/res/v1/web/search  | Brave Search API endpoint                                                                        |
 | TAVILY_SEARCH_API_KEY         |                                                 | Tavily API key                                                                                   |
 | TAVILY_SEARCH_API_URL         | https://api.tavily.com/search                   | Tavily Search API endpoint                                                                       |
+| STAAN_SEARCH_API_KEY          |                                                 | Staan API key                                                                                    |
+| STAAN_SEARCH_API_URL          | https://api.staan.ai/v2/search/web              | Staan Web Search API endpoint                                                                    |
+| STAAN_SEARCH_MARKET           | de-de                                           | Staan search market: "de-de", "en-us" or "fr-fr"                                                 |
+| STAAN_SEARCH_EXTRA_SNIPPETS   | true                                            | true = Staan fetches each result page and returns its passages most relevant to the query ("Web Search for AI"; slower, billed separately). false = short search-result snippets only |
 | SEARXNG_SEARCH_API_URL        |                                                 | Search endpoint of a self-hosted SearXNG instance, e.g. https://searx.example.org/search          |
 
 Example with Tavily as default and Brave as fallback:
