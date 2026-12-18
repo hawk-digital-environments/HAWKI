@@ -47,10 +47,17 @@
         return '' === joined ? null : joined;
     }
 
+    /** What the author's select showed for a stored setting value: the option's label, or the value itself. */
+    function settingValueLabel(value: NonNullable<ReviewTargetWire['assistant_setting_values']>[number]): string {
+        const option = value.setting?.ui_options?.find((candidate) => candidate.value === value.value);
+        if (option?.label) return __(option.label);
+        return value.value ? value.value : '—';
+    }
+
     /** The setting values as "label: value" lines, formality/language/answer style. */
     const settingLines = $derived(
         join(target.assistant_setting_values?.map(
-            value => `${__(`assistants.settings.${value.setting?.key ?? '?'}.label`)}: ${String(value.value ?? '—')}`
+            value => `${__(`assistants.settings.${value.setting?.key ?? '?'}.label`)}: ${settingValueLabel(value)}`
         ), '\n')
     );
 

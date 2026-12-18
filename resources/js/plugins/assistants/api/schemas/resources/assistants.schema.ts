@@ -10,6 +10,7 @@ import {
     type Review
 } from '$plugins/assistants/types/assistant';
 import { AssistantCategorySchema } from '$plugins/assistants/types/assistant/AssistantCategory';
+import { AssistantSettingOptionSchema } from '$plugins/assistants/types/assistant/AssistantSetting';
 import { AssistantTagSchema } from '$plugins/assistants/types/assistant/AssistantTag';
 import type { UploadFile } from '$plugins/assistants/types/UploadFile';
 import { WireLinkSchema, WireUserSchema, type JsonApiResourceBody } from '../wireFragments';
@@ -108,7 +109,9 @@ const WireSettingValueSchema = z.object({
     setting: z
         .object({
             id: z.string(),
-            key: z.string()
+            key: z.string(),
+            /** Kept for views that name a value by the option its select offered. */
+            ui_options: z.array(AssistantSettingOptionSchema).nullable().optional()
         })
         .nullable()
         .optional()
