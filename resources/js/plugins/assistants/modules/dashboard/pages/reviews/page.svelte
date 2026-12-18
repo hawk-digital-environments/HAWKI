@@ -7,6 +7,7 @@
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {createAssistantListContext} from "$plugins/assistants/modules/dashboard/contexts/AssistantListContext.svelte.js";
+    import {ASSISTANT_DRAFT_DISPLAY_INCLUDES} from "$plugins/assistants/api/resources/assistantsClient.js";
     import {assistantOptionsStore} from "$plugins/assistants/stores/AssistantOptionsStore.svelte"
     import Page from '$lib/components/ui/page/Page.svelte';
     import DashboardHeader from '$plugins/assistants/components/breadcrumb/DashboardHeader.svelte';
@@ -29,7 +30,8 @@
     // or org admin) and narrows the collection to the user's own
     // submissions — which is exactly this page's scope. A card shows its
     // newest submission's verdict, and the filter follows that same row.
-    const list = createAssistantListContext(useApp(), useToastContext(), ['reviews']);
+    // An unreleased assistant's content lives on its draft row: the cards read it from there.
+    const list = createAssistantListContext(useApp(), useToastContext(), ['reviews', ...ASSISTANT_DRAFT_DISPLAY_INCLUDES]);
 
     /** The "All" pseudo-state: every review status, mixed. */
     type ReviewFilter = ReviewStage | 'all';

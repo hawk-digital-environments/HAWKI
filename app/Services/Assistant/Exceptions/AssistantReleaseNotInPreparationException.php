@@ -10,4 +10,9 @@ final class AssistantReleaseNotInPreparationException extends AssistantUnprocess
     {
         return new self(\sprintf('Assistant %d has no release currently in preparation.', $assistantId));
     }
+
+    public static function forReview(int $reviewId): self
+    {
+        return new self(\sprintf('The release approved by review %d is not the one in preparation.', $reviewId));
+    }
 }

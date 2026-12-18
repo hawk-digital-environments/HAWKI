@@ -139,6 +139,11 @@ readonly class AssistantReviewService
             if (null === $approvedRow) {
                 throw AssistantReleaseNotInPreparationException::forAssistant($identity->id);
             }
+            // An identity has one prepared row: once this review's release is live,
+            // that row is a later submission's — not this review's to take back.
+            if ((int) $approvedRow->id !== (int) $locked->assistant_version_id) {
+                throw AssistantReleaseNotInPreparationException::forReview((int) $locked->id);
+            }
 
             $this->reviewMachine->definition()->apply($locked, 'abort');
             $locked->assistant_version_id = $this->assistantRepository->draftRow($identity->id)?->id;

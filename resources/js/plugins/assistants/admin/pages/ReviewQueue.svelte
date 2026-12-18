@@ -17,6 +17,7 @@
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import Alert from '$lib/components/ui/alert/Alert.svelte';
+    import ConfirmDialog from '$lib/components/ui/dialog/ConfirmDialog.svelte';
     import Tabs from '$lib/components/ui/tabs/Tabs.svelte';
     import DataTable from '$lib/components/ui/data-table/DataTable.svelte';
     import type {DataTableColumn, PaginationState} from '$lib/components/ui/data-table/types.js';
@@ -50,6 +51,9 @@
     let pagination = $state<PaginationState>({pageIndex: 0, pageSize: 25});
     /** The submission whose approval is being withdrawn — disables every row action meanwhile. */
     let aborting = $state<string | null>(null);
+    let abortConfirmOpen = $state(false);
+    /** The approved row about to go back into review; the confirmation dialog's subject. */
+    let abortTarget = $state<ReviewQueueRow | null>(null);
 
     // The admin surface is gated by the permissions probe; while it is
     // unanswered (null) the loading state shows instead of a no-access flash.
@@ -106,6 +110,7 @@
     /**
      * The reviewer's abort: an approved submission whose release is still
      * being prepared goes back into review (the prepared release is dropped).
+     * Confirmed first, like the decision page's abort.
      */
     async function abort(row: ReviewQueueRow): Promise<void> {
         aborting = row.reviewId;
@@ -203,12 +208,24 @@
             variant="stroke"
             size="xs"
             disabled={aborting !== null}
-            onclick={() => void abort(row)}
+            onclick={() => {
+                abortTarget = row;
+                abortConfirmOpen = true;
+            }}
         >
             {__('assistants.admin.detail.abort')}
         </Button>
     {/if}
 {/snippet}
+
+<ConfirmDialog
+    bind:open={abortConfirmOpen}
+    title={__('assistants.admin.detail.abort_confirm_title')}
+    description={__('assistants.admin.detail.abort_description')}
+    okLabel={__('assistants.admin.detail.abort')}
+    busy={aborting !== null}
+    onConfirm={() => abortTarget && abort(abortTarget)}
+/>
 
 <style>
     .page-content {

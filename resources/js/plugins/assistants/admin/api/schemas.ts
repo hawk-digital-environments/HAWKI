@@ -2,7 +2,7 @@ import z from 'zod';
 import type { ReleaseMode } from '$plugins/assistants/types/assistant/ReleaseMode';
 import type { AssistantVersion } from '$plugins/assistants/types/assistant/Version';
 import type { DraftLockReason, Review, ReviewStage } from '$plugins/assistants/types/assistant';
-import { ReviewRowWireSchema, toReview } from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
+import { ReviewRowWireSchema, isPreparedRow, toReview } from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
 import { WireVersionRowSchema } from '$plugins/assistants/api/schemas/resources/assistants.schema.js';
 import { toAssistantVersion } from '$plugins/assistants/api/schemas/resources/assistant-versions.schema.js';
 import { WireUserSchema } from '$plugins/assistants/api/schemas/wireFragments.js';
@@ -72,6 +72,8 @@ export interface ReviewTarget {
     assistant: ReviewTargetAssistant;
     /** The submitted content; `null` once that row is gone (a decided review is history). */
     submitted: ReviewTargetWire | null;
+    /** The release this review approved is the one being prepared — its approval can still be taken back. */
+    inPreparation: boolean;
 }
 
 function toCreator(wire: z.infer<typeof WireUserSchema> | null | undefined): { id: string; displayName: string } | null {
@@ -101,7 +103,8 @@ export function toReviewTarget(wire: ReviewDetailWire): ReviewTarget {
             pendingRelease: assistant?.pending_release ? toAssistantVersion(assistant.pending_release) : null,
             reviews: newestFirst((assistant?.reviews ?? []).map(toReview))
         },
-        submitted: row ? { ...row, handle: assistant?.handle ?? null } : null
+        submitted: row ? { ...row, handle: assistant?.handle ?? null } : null,
+        inPreparation: isPreparedRow(assistant?.pending_release?.id, row?.id)
     };
 }
 

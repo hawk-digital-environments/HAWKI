@@ -279,6 +279,10 @@ export class BuilderContext {
     }
     this.mode = "init";
 
+    // Every session reads it, whatever it was opened for: the publish step's
+    // status and the release action depend on it.
+    void this.loadSubmissionBlock();
+
     const intent = consumeBuilderIntent();
     if (intent?.type === "create") {
       // "Erstellen" from the sidebar: always mint a fresh assistant instead
@@ -305,8 +309,6 @@ export class BuilderContext {
         // Fall through to the normal restore-or-create path below.
       }
     }
-
-    void this.loadSubmissionBlock();
 
     if (this.restoreFromSession()) {
       // Refresh the server-owned state (rows, lock, reviews)

@@ -37,7 +37,7 @@
     const isOpen = $derived(targetReview?.status === ReviewStage.OPEN);
     const isInReview = $derived(targetReview?.status === ReviewStage.IN_PROGRESS);
     /** The release is still being prepared: the approval can be withdrawn. */
-    const canAbort = $derived(targetReview?.status === ReviewStage.APPROVED && !!detail?.assistant.pendingRelease);
+    const canAbort = $derived(targetReview?.status === ReviewStage.APPROVED && !!detail?.inPreparation);
 
     const DECISIONS = [
         {value: ReviewStage.APPROVED, icon: CheckmarkBadge01Icon},

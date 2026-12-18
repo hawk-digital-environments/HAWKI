@@ -40,6 +40,7 @@
     import { useTranslator } from '$lib/app/hooks/useTranslator.svelte';
     import {
         ASSISTANT_DETAIL_INCLUDES,
+        ASSISTANT_DRAFT_DETAIL_INCLUDES,
         deleteAssistant,
         getAssistant,
         requestAssistantRelease,
@@ -190,26 +191,53 @@
     }
 
     /**
-     * `reviews` and `pending_release` are privileged includes (creator or org
-     * admin) that 403 the whole fetch for other viewers — so, like the
-     * feedback load, they ride their own request. A 403 is not an error here:
-     * the review section simply stays hidden for strangers.
+     * The privileged half of the detail, read in its own request: `reviews`
+     * and `pending_release` (creator or org admin) 403 the whole fetch for
+     * other viewers, so, like the feedback load, they ride separately — a 403
+     * is not an error here (the review section simply stays hidden). For an
+     * **unreleased** assistant the same request reads the draft row's content:
+     * that is what its owner's detail shows, and the public read has no
+     * release row to take content from.
      */
     async function loadCreatorState(assistantId: string | null, signal?: AbortSignal): Promise<void> {
         if (!assistantId) return;
+        // Nothing released yet: the detail is the draft row.
+        const unreleased = !assistant?.release;
         try {
             const withState = await getAssistant(
                 assistantId,
-                { include: ['reviews', 'pending_release'] },
+                {
+                    include: [
+                        'reviews',
+                        'pending_release',
+                        ...(unreleased ? ['draft', ...ASSISTANT_DRAFT_DETAIL_INCLUDES] : [])
+                    ]
+                },
                 signal
             );
             if (signal?.aborted || assistant?.id !== assistantId) return;
             assistant.reviews = withState.reviews;
             assistant.review = withState.review;
             assistant.pendingRelease = withState.pendingRelease;
+            if (unreleased && withState.draft) adoptDraftContent(withState);
         } catch {
             // Not privileged (or transient failure) — no review section.
         }
+    }
+
+    /** Takes the content fields of `from` over: the flat fields the wire mapping reads off a content row. */
+    function adoptDraftContent(from: Assistant): void {
+        if (!assistant) return;
+        const {
+            name, systemPrompt, greeting, description, detailDescription, allowRemix, allowModelSelect,
+            starterPrompts, model, maxTokens, temp, topP, formality, answerStyle, language,
+            avatar, category, tags
+        } = from;
+        Object.assign(assistant, {
+            name, systemPrompt, greeting, description, detailDescription, allowRemix, allowModelSelect,
+            starterPrompts, model, maxTokens, temp, topP, formality, answerStyle, language,
+            avatar, category, tags
+        });
     }
 
     /** The detail after one of its own actions changed it: the public detail
@@ -573,7 +601,9 @@
                                 lines={2}
                             />
                         </h2>
-                        <p class="handle">@{assistant.handle}</p>
+                        {#if assistant.handle}
+                            <p class="handle">@{assistant.handle}</p>
+                        {/if}
                     </div>
                 </div>
 

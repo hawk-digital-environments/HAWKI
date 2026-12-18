@@ -98,6 +98,26 @@ export const ASSISTANT_EDIT_INCLUDES: readonly string[] = [
 /** The content-row relationships the builder reads; addressed on the row itself. */
 export const ASSISTANT_ROW_INCLUDES = CONTENT_ROW_INCLUDES;
 
+
+/**
+ * What a card needs of an **unreleased** assistant. Its content lives on the
+ * draft row (nothing is released), so owner-facing lists of unreleased
+ * assistants — drafts, own submissions — read the draft's display
+ * relationships. Privileged: creator, edit-granted sharee, org admin.
+ */
+export const ASSISTANT_DRAFT_DISPLAY_INCLUDES = [
+    'draft.assistant_category',
+    'draft.assistant_avatar',
+    'draft.assistant_tags'
+] as const;
+
+/** The detail page's content of an unreleased assistant: the display relationships plus what only the detail shows. */
+export const ASSISTANT_DRAFT_DETAIL_INCLUDES = [
+    ...ASSISTANT_DRAFT_DISPLAY_INCLUDES,
+    'draft.assistant_user_prompts',
+    'draft.assistant_setting_values.setting'
+] as const;
+
 export type { SubmissionBlock } from '$plugins/assistants/api/schemas/resources/assistant-submission-blocks.schema.js';
 
 /** One page of assistants plus the server's paging metadata. */

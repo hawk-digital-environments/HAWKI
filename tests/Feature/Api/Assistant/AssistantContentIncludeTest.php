@@ -225,6 +225,52 @@ class AssistantContentIncludeTest extends TestCase
         $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=reviews,pending_release")->assertOk();
     }
 
+    /**
+     * An unreleased assistant's content lives on its draft row, so the reads
+     * behind its cards and detail ("Entwürfe", "Meine Einreichungen", the
+     * detail page's privileged read) take it from there — a release-only read
+     * leaves them nameless.
+     */
+    public function testTheListOfUnreleasedAssistantsReadsTheDraftRow(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly(['name' => 'Unreleased name'])->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $draft->assistantAvatar()->create(['name' => '🎓', 'icon_css' => '']);
+        $draft->assistantTags()->create(['text' => 'draft-tag']);
+
+        $this->actingAsUser($owner);
+
+        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistants?' . http_build_query([
+            'include' => 'creator,assistant_category,release.assistant_avatar,release.assistant_tags,remixed_assistant.release,reviews,draft.assistant_category,draft.assistant_avatar,draft.assistant_tags',
+            'filter' => ['is_draft_only' => 'true', 'is_creator' => 'true'],
+        ]))->assertOk()->assertJsonCount(1, 'data');
+
+        $row = collect($response->json('included'))->firstWhere('type', 'assistant-versions');
+        self::assertSame((string) $draft->id, $row['id']);
+        self::assertSame('Unreleased name', $row['attributes']['name']);
+        $types = collect($response->json('included'))->pluck('type')->unique()->values()->all();
+        self::assertContains('assistant-avatars', $types);
+        self::assertContains('assistant-tags', $types);
+    }
+
+    /** The detail page's privileged read for the owner of an unreleased assistant. */
+    public function testTheDetailOfAnUnreleasedAssistantReadsItsDraft(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly(['name' => 'Unreleased name'])->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
+        $draft->assistantUserPrompts()->create(['text' => 'Starter']);
+
+        $this->actingAsUser($owner);
+
+        $response = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=draft,draft.assistant_category,draft.assistant_avatar,draft.assistant_tags,draft.assistant_user_prompts,draft.assistant_setting_values.setting,reviews,pending_release")->assertOk();
+
+        self::assertSame((string) $draft->id, $response->json('data.relationships.draft.data.id'));
+        self::assertNull($response->json('data.relationships.release.data'));
+        self::assertSame('Unreleased name', collect($response->json('included'))->firstWhere('type', 'assistant-versions')['attributes']['name']);
+    }
+
     public function testTheDraftOnlyFilterSeparatesUnreleasedFromReleased(): void
     {
         $owner = User::factory()->create();

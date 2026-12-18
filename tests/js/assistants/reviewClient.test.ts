@@ -112,7 +112,7 @@ test('schemas: a queue row maps its submission, the identity and the live stage'
     const row = toQueueRow(
         ReviewQueueWireSchema.parse({
             id: '77',
-            status: 'in_progress',
+            status: 'approved',
             requested_release_stage: 'organizational',
             submitted_at: '2026-12-05T10:00:00Z',
             message: null,
@@ -121,7 +121,7 @@ test('schemas: a queue row maps its submission, the identity and the live stage'
                 id: '10',
                 handle: 'my-assistant',
                 release: {release_stage: 'private'},
-                pending_release: {id: '13'}
+                pending_release: {id: '11'}
             }
         })
     );
@@ -136,6 +136,29 @@ test('schemas: a queue row maps its submission, the identity and the live stage'
     assert.equal(row.submittedAt, '2026-12-05T10:00:00Z');
     assert.equal(row.versionId, '11');
     assert.equal(row.inPreparation, true);
+});
+
+test('schemas: only the review whose own row is the prepared one is in preparation', () => {
+    // One identity, two submissions: the earlier review's release is live, the later one is being prepared.
+    const assistant = {id: '10', handle: 'my-assistant', release: {release_stage: 'organizational'}, pending_release: {id: '15'}};
+
+    const earlier = toQueueRow(ReviewQueueWireSchema.parse({id: '4', status: 'approved', assistant_version: {id: '12'}, assistant}));
+    const later = toQueueRow(ReviewQueueWireSchema.parse({id: '5', status: 'approved', assistant_version: {id: '15'}, assistant}));
+
+    assert.equal(earlier.inPreparation, false);
+    assert.equal(later.inPreparation, true);
+});
+
+test('schemas: the review target is in preparation only while its own row is the prepared one', () => {
+    const wire = detailWire();
+    const prepared = (id: string) => ({...wire.assistant_version, id});
+    const target = (pending: object) => toReviewTarget(
+        ReviewDetailWireSchema.parse({...wire, status: 'approved', assistant: {...wire.assistant, pending_release: pending}})
+    );
+
+    assert.equal(target(prepared('11')).inPreparation, true);
+    // The identity is preparing a later submission's release — not this review's.
+    assert.equal(target(prepared('15')).inPreparation, false);
 });
 
 test('schemas: a queue row without includes still maps', () => {

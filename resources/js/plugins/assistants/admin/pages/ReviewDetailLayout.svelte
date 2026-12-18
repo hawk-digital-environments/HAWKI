@@ -110,7 +110,7 @@
                     {#if targetReview}
                         <StatusPill tone={reviewPillTone(targetReview.status)} label={__(`assistants.review.status.${targetReview.status}`)}/>
                     {/if}
-                    {#if assistant?.pendingRelease}
+                    {#if detail.inPreparation}
                         <StatusPill tone="info" label={__('assistants.admin.detail.pending_release')}/>
                     {/if}
                     <p class="meta">

@@ -77,7 +77,7 @@ const QueueAssistantWireSchema = z.object({
     handle: z.string().nullable().optional(),
     creator: WireUserSchema.nullable().optional(),
     release: z.object({ release_stage: ReleaseModeSchema.nullable().optional() }).nullable().optional(),
-    /** The approved row while a release is being prepared — an approved submission the reviewer can still take back. */
+    /** The approved row while a release is being prepared; it belongs to one review only — see `isPreparedRow`. */
     pending_release: z.object({ id: z.string() }).nullable().optional()
 });
 
@@ -87,6 +87,16 @@ export const ReviewQueueWireSchema = ReviewRowWireSchema.extend({
     assistant_version: z.object({ id: z.string(), name: z.string().nullable().optional() }).nullable().optional()
 });
 export type ReviewQueueWire = z.infer<typeof ReviewQueueWireSchema>;
+
+/**
+ * Whether the release that is being prepared is the row `rowId` stands for.
+ * A review may take back only the release it approved itself, and an
+ * identity has at most one prepared row — a later submission's is not an
+ * earlier, already released review's to abort.
+ */
+export function isPreparedRow(preparedId: string | null | undefined, rowId: string | null | undefined): boolean {
+    return null != preparedId && null != rowId && preparedId === rowId;
+}
 
 /** A submission as the review queue lists it. */
 export interface ReviewQueueRow {
@@ -124,7 +134,7 @@ export function toQueueRow(wire: ReviewQueueWire): ReviewQueueRow {
         submittedAt: wire.submitted_at ?? wire.created_at ?? null,
         message: wire.message ?? null,
         versionId: wire.assistant_version?.id ?? null,
-        inPreparation: wire.assistant?.pending_release !== null && wire.assistant?.pending_release !== undefined
+        inPreparation: isPreparedRow(wire.assistant?.pending_release?.id, wire.assistant_version?.id)
     };
 }
 

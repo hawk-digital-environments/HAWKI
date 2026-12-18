@@ -4,17 +4,18 @@
   `builderReleaseState.ts`) — a blocked user, a submission under review, a
   release in preparation, a denial — plus the submission history. The release
   itself is requested from the step footer, which opens the shared publish
-  dialog (stage + note).
+  dialog (stage + note); withdrawing a submission or stopping a private
+  release happens in the layout's lock banner (`BuilderLockActions`), because
+  this page is inert while the draft is locked.
 -->
 <script lang="ts">
 import Alert from "$lib/components/ui/alert/Alert.svelte";
-import Button from "$lib/components/ui/button/Button.svelte";
 import BuilderInput from "$plugins/assistants/modules/builder/components/BuilderInput.svelte";
 import PublishSummary from "$plugins/assistants/modules/builder/components/PublishSummary.svelte";
 import StatusPill from "$plugins/assistants/components/status/StatusPill.svelte";
 import {reviewPillTone} from "$plugins/assistants/components/status/reviewTones.js";
 import {useBuilderContext} from "$plugins/assistants/modules/builder/contexts/BuilderContext.svelte.js";
-import {canAbortRelease, canCancelSubmission} from "$plugins/assistants/modules/builder/contexts/builderReleaseState";
+import {canAbortRelease} from "$plugins/assistants/modules/builder/contexts/builderReleaseState";
 import TaskEdit01Icon from "$lib/components/ui/icons/iconset/TaskEdit01Icon.svelte";
 import CheckListIcon from "$lib/components/ui/icons/iconset/CheckListIcon.svelte";
 import SquareLock02Icon from "$lib/components/ui/icons/iconset/SquareLock02Icon.svelte";
@@ -40,9 +41,9 @@ const review = $derived(builder.draft.review ?? null);
 const denied = $derived(status === 'denied' ? review : null);
 const underReview = $derived(builder.draftLocked && builder.lockReason === 'review_pending');
 const prepared = $derived(builder.draft.pendingRelease);
-
+/** Only the author's own private release can be stopped (from the lock banner); a public one is the reviewers' to control. */
 const canAbort = $derived(canAbortRelease(builder.draft));
-const canCancel = $derived(canCancelSubmission(builder.draft));
+
 /** The submission history, newest first. */
 const timeline = $derived(builder.draft.reviews);
 </script>
@@ -78,13 +79,6 @@ const timeline = $derived(builder.draft.reviews);
                 title={__('assistants.builder.publish.state.under_review')}
                 description={__('assistants.builder.publish.locked_hint')}
             />
-            {#if canCancel}
-                <div>
-                    <Button variant="stroke" size="sm" onclick={() => void builder.cancelSubmission()}>
-                        {__('assistants.builder.publish.cancel_review')}
-                    </Button>
-                </div>
-            {/if}
         {:else if prepared}
             <Alert
                 icon={TaskEdit01Icon}
@@ -94,13 +88,7 @@ const timeline = $derived(builder.draft.reviews);
                     ? __('assistants.builder.publish.pipeline_files_failed')
                     : __('assistants.builder.publish.pipeline_in_preparation')}
             />
-            {#if canAbort}
-                <div>
-                    <Button variant="stroke" size="sm" onclick={() => void builder.abortRelease()}>
-                        {__('assistants.builder.publish.abort_release')}
-                    </Button>
-                </div>
-            {:else}
+            {#if !canAbort}
                 <p class="meta">{__('assistants.builder.publish.pipeline_public_hint')}</p>
             {/if}
         {:else if denied}

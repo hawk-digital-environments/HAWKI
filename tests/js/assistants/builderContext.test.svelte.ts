@@ -29,6 +29,10 @@ setHawkiApp({
             calls.push({method: 'getResource', resourceType, id, options});
             return AssistantsSchema.parse(handlers.getResource?.(resourceType, id, options));
         },
+        getResourceCollection: async (resourceType: string, options: any) => {
+            calls.push({method: 'getResourceCollection', resourceType, options});
+            return handlers.getResourceCollection?.(resourceType, options) ?? [];
+        },
         createResource: async (resourceType: string, attributes: unknown, options: unknown) => {
             calls.push({method: 'createResource', resourceType, attributes, options});
             return handlers.createResource?.(resourceType, attributes, options) ?? {};
@@ -136,6 +140,38 @@ test('session start: a released assistant without a draft gets one before editin
     assert.equal(create?.resourceType, 'assistant-versions');
     assert.deepEqual((create?.options as any).relationships, {assistant: {data: {type: 'assistants', id: '10'}}});
     assert.equal(builder.draftRowId, '11');
+});
+
+/** The block row the builder's lookup accepts: an org admin's block, still in force. */
+const activeBlock = {id: '50', reason: 'Spam', lifted_at: null, user: {id: '5', display_name: 'Ada'}};
+
+test('session start: the user\'s submission block is read whatever the session was opened for', async (t) => {
+    t.after(() => sessionStorage.removeItem('assistant_builder_intent'));
+    let blocks: Array<Record<string, unknown>> = [];
+    install({
+        getResource: () => wire(),
+        getResourceCollection: (resourceType: string) => (resourceType === 'assistant-submission-blocks' ? blocks : [])
+    });
+    const blockReads = () => calls.filter((call) => call.method === 'getResourceCollection' && call.resourceType === 'assistant-submission-blocks').length;
+
+    // Opened through the builder's edit intent — the path the detail page uses, and the one that used to skip the lookup.
+    sessionStorage.setItem('assistant_builder_intent', JSON.stringify({type: 'edit', id: '10'}));
+    const free = newBuilder();
+    calls.length = 0;
+    await free.init();
+    assert.equal(blockReads(), 1);
+    assert.equal(free.releaseStatus, 'released');
+
+    // The same opening under a block in force: read once, and the publish step follows it.
+    blocks = [activeBlock];
+    sessionStorage.setItem('assistant_builder_intent', JSON.stringify({type: 'edit', id: '10'}));
+    const blocked = newBuilder();
+    calls.length = 0;
+    await blocked.init();
+    await drain();
+    assert.equal(blockReads(), 1);
+    assert.equal(blocked.submissionBlock?.reason, 'Spam');
+    assert.equal(blocked.releaseStatus, 'blocked');
 });
 
 test('autosave: content is PATCHed to the draft row, never to the identity', async () => {

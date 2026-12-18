@@ -11,6 +11,8 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\AssistantKnowledge\Jobs\MonitorAssistantReleaseIngestion;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -299,6 +301,72 @@ class AssistantReviewTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/abort", [])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.detail', "Assistant {$this->assistant->id} has no release currently in preparation.");
+    }
+
+    /**
+     * An identity has one prepared row. Once a review's own release is live,
+     * that row belongs to a later submission — taking it back would drop it
+     * and strand the later review, approved with nothing in preparation.
+     */
+    public function testAbortIsRefusedOnceTheReviewOwnReleaseIsLive(): void
+    {
+        Queue::fake();
+
+        $first = $this->submit('organizational');
+        $this->transition($first->id, 'open');
+        $this->transition($first->id, 'approve');
+        $releasedId = (int) AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->value('id');
+        app(Dispatcher::class)->dispatchSync(new MonitorAssistantReleaseIngestion($this->assistant->id, $releasedId));
+
+        // The author's next submission is approved and still being prepared.
+        $second = $this->submit('organizational');
+        $this->transition($second->id, 'open');
+        $this->transition($second->id, 'approve');
+        $preparedId = (int) AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->value('id');
+
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$first->id}/transitions/abort", [])->assertUnprocessable();
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $first->id, 'status' => AssistantReviewStatus::APPROVED->value]);
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $second->id, 'status' => AssistantReviewStatus::APPROVED->value]);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $releasedId, 'release_state' => 'release']);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $preparedId, 'release_state' => 'approved']);
+
+        // The review that approved the prepared row may still take it back.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$second->id}/transitions/abort", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'in_progress');
+    }
+
+    /** The review queue reads newest first; a sort the schema does not declare is a 400, never ignored. */
+    public function testTheQueueSortsByCreationTimeNewestFirst(): void
+    {
+        $first = $this->submit('organizational');
+        $this->travel(1)->seconds();
+        // The first submission locks its draft, so the second one comes from another assistant.
+        $other = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $this->author->id,
+            'organization_id' => $this->assistant->organization_id,
+        ]);
+        $second = $this->submitAssistant($other, $this->author, 'organizational');
+
+        $this->actingAsUser($this->admin);
+
+        $newestFirst = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=-created_at')->assertOk();
+        self::assertSame(
+            [(string) $second->id, (string) $first->id],
+            array_column($newestFirst->json('data'), 'id')
+        );
+
+        $oldestFirst = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=created_at')->assertOk();
+        self::assertSame(
+            [(string) $first->id, (string) $second->id],
+            array_column($oldestFirst->json('data'), 'id')
+        );
+
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=-message')
+            ->assertStatus(400)
+            ->assertJsonPath('errors.0.detail', 'jsonapi-validation::validation.allowed_sort_parameters.singular');
     }
 
     public function testTheTransitionNameSpaceIsClosed(): void

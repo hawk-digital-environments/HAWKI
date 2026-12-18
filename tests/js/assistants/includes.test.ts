@@ -5,6 +5,8 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {
     ASSISTANT_DETAIL_INCLUDES,
+    ASSISTANT_DRAFT_DETAIL_INCLUDES,
+    ASSISTANT_DRAFT_DISPLAY_INCLUDES,
     ASSISTANT_EDIT_INCLUDES,
     ASSISTANT_LIST_INCLUDES,
     ASSISTANT_ROW_INCLUDES
@@ -131,10 +133,28 @@ test('include constants: the plugin requests content below the rows, mirrored in
         'assistant_attachments',
         'ai_tools'
     ]);
+    // An unreleased assistant's cards and detail read its draft row — without these they render nameless.
+    assert.deepEqual([...ASSISTANT_DRAFT_DISPLAY_INCLUDES], [
+        'draft.assistant_category',
+        'draft.assistant_avatar',
+        'draft.assistant_tags'
+    ]);
+    assert.deepEqual([...ASSISTANT_DRAFT_DETAIL_INCLUDES], [
+        'draft.assistant_category',
+        'draft.assistant_avatar',
+        'draft.assistant_tags',
+        'draft.assistant_user_prompts',
+        'draft.assistant_setting_values.setting'
+    ]);
 });
 
 test('include constants: no identity-level content relationship is requested', () => {
-    for (const path of [...ASSISTANT_LIST_INCLUDES, ...ASSISTANT_DETAIL_INCLUDES, ...ASSISTANT_EDIT_INCLUDES]) {
+    for (const path of [
+        ...ASSISTANT_LIST_INCLUDES,
+        ...ASSISTANT_DETAIL_INCLUDES,
+        ...ASSISTANT_EDIT_INCLUDES,
+        ...ASSISTANT_DRAFT_DETAIL_INCLUDES
+    ]) {
         assert.ok(!ROW_ONLY.includes(path), `${path} only exists below a content row`);
     }
 });
@@ -149,6 +169,7 @@ test('the includes written at assistant reads are the ones the backend contract 
     assert.deepEqual([...atReads].sort(), [
         'assistant_feedback',
         'assistant_feedback.user',
+        'draft',
         'draft.assistant_attachments',
         'pending_release',
         'release.assistant_user_prompts',

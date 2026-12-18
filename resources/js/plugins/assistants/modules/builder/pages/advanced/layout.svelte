@@ -10,6 +10,7 @@
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import BuilderStepFooter from "$plugins/assistants/modules/builder/components/BuilderStepFooter.svelte";
+    import BuilderLockActions from "$plugins/assistants/modules/builder/components/BuilderLockActions.svelte";
     import ConfirmBuilderExit from "$plugins/assistants/modules/builder/components/ConfirmBuilderExit.svelte";
     import Alert from '$lib/components/ui/alert/Alert.svelte';
     import Button from '$lib/components/ui/button/Button.svelte';
@@ -37,8 +38,9 @@
      *   — a button retries; nothing editable is shown, since there is
      *   nothing to save to.
      * - **locked**: a review is pending or a release is being prepared. The
-     *   content stays readable but the whole column is `inert`: the server
-     *   would reject every save, so the builder offers none.
+     *   page body stays readable but is `inert` — the server would reject
+     *   every save, so the builder offers none — while the lock banner above
+     *   it keeps the actions the author may still take (`BuilderLockActions`).
      */
     const noDraft = $derived(!!builder.draft.id && !builder.draftRowId && !builder.draftCreating);
 
@@ -56,7 +58,7 @@
 
 
 <div class="wrapper-grid" class:test-open={testOpen}>
-    <div class="content-col" inert={builder.draftLocked || undefined}>
+    <div class="content-col">
         {#if builder.draftLocked}
             <div class="session-state">
                 <Alert
@@ -69,6 +71,7 @@
                         ? 'assistants.builder.state.locked_pipeline_description'
                         : 'assistants.builder.state.locked_review_description')}
                 />
+                <BuilderLockActions />
             </div>
         {/if}
 
@@ -85,7 +88,9 @@
                 </div>
             </div>
         {:else}
-            {@render children()}
+            <div class="page-body" inert={builder.draftLocked || undefined}>
+                {@render children()}
+            </div>
         {/if}
     </div>
     <BuilderStepFooter />
@@ -179,9 +184,19 @@
        same gutter as the section pages. */
     .session-state {
         box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-3);
         max-width: var(--builder-content-w);
         margin: 0 auto;
         padding: var(--space-8) var(--space-8) 0;
+    }
+
+    /* The page itself: inert while the draft is locked. Its height is the
+       column's, so the section pages keep filling (and then scrolling) it. */
+    .page-body {
+        height: 100%;
     }
 
     .content-col::-webkit-scrollbar,
