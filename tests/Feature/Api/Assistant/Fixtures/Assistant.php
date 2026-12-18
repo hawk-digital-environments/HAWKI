@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\DB;
 
 trait Assistant
 {
+    /**
+     * Default content attributes of a content row (draft / release).
+     */
     private function createPayload(array $overrides = []): array
     {
         return array_merge([
@@ -36,6 +39,9 @@ trait Assistant
         ], $overrides);
     }
 
+    /**
+     * Relationship members shared by content-row payloads.
+     */
     private function createRelationships(array $rels = []): array
     {
         $defaults = [];
@@ -52,28 +58,63 @@ trait Assistant
             $defaults['ai_tools'] = ['data' => array_map(static fn ($id) => ['type' => 'ai-tools', 'id' => (string) $id], $rels['ai_tools'])];
         }
 
-        if (isset($rels['assistant_user_prompts'])) {
-            $defaults['assistant_user_prompts'] = ['data' => array_map(static fn ($id) => ['type' => 'assistant-user-prompts', 'id' => (string) $id], $rels['assistant_user_prompts'])];
-        }
-
         return $defaults;
     }
 
-    private function createJsonApiPayload(array $attrOverrides = [], array $relOverrides = []): array
+    /**
+     * `POST /assistants` — the identity carries only `handle`; the backend
+     * seeds the empty draft row.
+     */
+    private function identityPayload(array $overrides = []): array
     {
-        $doc = [
-            'data' => [
-                'type' => 'assistants',
-                'attributes' => $this->createPayload($attrOverrides),
-            ],
-        ];
-        $rels = $this->createRelationships($relOverrides);
+        $data = ['type' => 'assistants'];
 
-        if ($rels) {
-            $doc['data']['relationships'] = $rels;
+        if ([] !== $overrides) {
+            $data['attributes'] = $overrides;
         }
 
-        return $doc;
+        return ['data' => $data];
+    }
+
+    /**
+     * A content-row document (`assistant-versions`): PATCH the draft's
+     * content, or POST to create a draft for the identity in `assistant`.
+     */
+    private function versionPayload(?int $versionId, array $attributes = [], array $relationships = []): array
+    {
+        $data = ['type' => 'assistant-versions'];
+
+        if (null !== $versionId) {
+            $data['id'] = (string) $versionId;
+        }
+
+        if ([] !== $attributes) {
+            $data['attributes'] = $attributes;
+        }
+
+        if ([] !== $relationships) {
+            $data['relationships'] = $relationships;
+        }
+
+        return ['data' => $data];
+    }
+
+    /**
+     * @return array{data: array{type: string, id: string}}
+     */
+    private function toOne(string $type, int|string $id): array
+    {
+        return ['data' => ['type' => $type, 'id' => (string) $id]];
+    }
+
+    /**
+     * @param list<int|string> $ids
+     *
+     * @return array{data: list<array{type: string, id: string}>}
+     */
+    private function toMany(string $type, array $ids): array
+    {
+        return ['data' => array_map(static fn ($id): array => ['type' => $type, 'id' => (string) $id], $ids)];
     }
 
     /**

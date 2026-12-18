@@ -25,10 +25,18 @@ export class AssistantAdminModule implements HawkiModule, AdminSectionProvider {
                     {name: 'admin.assistants.index'}
                 );
 
-                // The two-step detail flow: Changes, then Review. The group
-                // layout owns the shared review fetch; the root redirects to
-                // the first step (see ReviewDetailIndex).
-                registrar.group('/:assistantId', (detail) => {
+                // The org admin's submission blocks: who may not create
+                // assistants or submit releases.
+                registrar.lazyRoute(
+                    '/blocks',
+                    () => import('$plugins/assistants/admin/pages/SubmissionBlocks.svelte'),
+                    {name: 'admin.assistants.blocks'}
+                );
+
+                // The two-step detail flow — Changes, then Review — for one
+                // submission. The group layout owns the shared fetch; the
+                // root redirects to the first step (see ReviewDetailIndex).
+                registrar.group('/:reviewId', (detail) => {
                     detail.lazyRoute(
                         '/',
                         () => import('$plugins/assistants/admin/pages/ReviewDetailIndex.svelte'),

@@ -42,10 +42,11 @@
  */
 import { createStableContext } from '$lib/utils/stableContext.js';
 import type { Assistant } from "$plugins/assistants/types/assistant/Assistant";
-import type { Review } from "$plugins/assistants/types/assistant/Review";
 import { ReleaseMode } from "$plugins/assistants/types/assistant/ReleaseMode";
 import { ReviewStage } from "$plugins/assistants/types/assistant/ReviewStage";
+import { publishStateOf, type PublishState } from "./builderReleaseState.js";
 import {
+  assistantIdentityToApi,
   assistantToApi,
   createEmptyAssistant,
   ASSISTANT_SETTING_KEYS
@@ -54,9 +55,14 @@ import {avatarToApi} from "$plugins/assistants/api/schemas/resources/assistant-a
 import {
   createAssistant,
   updateAssistant,
+  updateAssistantVersion,
   deleteAssistant,
+  discardDraft as deleteDraftRow,
+  createDraft,
   requestAssistantRelease,
-  getAssistantReview,
+  abortRelease as requestReleaseAbort,
+  cancelReview,
+  listSubmissionBlocks,
   updateAssistantSetting,
   createAssistantPrompts,
   removeAssistantPrompts,
@@ -153,7 +159,8 @@ export class BuilderContext {
    * therefore absorbs every autosaved edit as it lands ({@link commitKeys}) —
    * by the time the user leaves, `baseline` has drifted to match `draft` and
    * no longer remembers what they started from. This one stays put for the
-   * session's lifetime, and is what {@link revertToSessionOrigin} restores.
+   * session's lifetime: it is what {@link hasSessionChanges} compares against
+   * to decide whether leaving is worth asking about at all.
    */
   sessionOrigin = $state<Assistant>(createEmptyAssistant());
 
@@ -162,6 +169,47 @@ export class BuilderContext {
   /** True while `startNew()` is waiting on the server to mint the record. */
   loading = $state(false);
   error = $state<string | null>(null);
+
+  /** True while the session start creates the draft row an identity lacks. */
+  draftCreating = $state(false);
+
+  /**
+   * The active submission block on the signed-in user, read from
+   * `assistant-submission-blocks` at session start: they may still edit, but
+   * neither create assistants nor submit releases. `null` when unblocked or
+   * not yet known.
+   */
+  submissionBlock = $state<{ reason: string } | null>(null);
+
+  /**
+   * The content row this session edits. An assistant is an identity whose
+   * content lives in rows (`types/assistant/Version.ts`); the builder always
+   * edits the `draft` row, so every content write is addressed by this id —
+   * `null` only before the first draft exists, or after it was discarded.
+   */
+  get draftRowId(): string | null {
+    return this.draft.draft?.id ?? null;
+  }
+
+  /**
+   * The draft is read-only: a review is pending on it, or a release is being
+   * prepared from it. Derived server-side (`draft_locked`); the layout makes
+   * the content area inert and every save is skipped while it holds.
+   */
+  readonly draftLocked = $derived(this.draft.draftLocked);
+  /** Why the draft is locked: a pending review, or a release prepared from it. */
+  readonly lockReason = $derived(this.draft.lockReason);
+
+  /** The identity has a live release — its draft is "changes next to a released version". */
+  readonly hasLiveRelease = $derived(this.draft.release !== null);
+
+  /**
+   * The identity has a release row, so its handle is frozen for good: chats
+   * and links address the assistant by it. While the assistant only drafts
+   * the handle is writable (also while a review or release is pending in the
+   * server's eyes — but then the whole draft is locked, see `draftLocked`).
+   */
+  readonly handleFrozen = $derived(this.draft.release !== null);
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly DEBOUNCE_MS = 1000;
@@ -174,8 +222,8 @@ export class BuilderContext {
    *  verdict; the handle input stays empty until then and reveals the handle
    *  that was actually free. */
   handleChecking = $state(false);
-  /** True while any changed handle — derived or typed — is on its way to the
-   *  server; the handle input shows a spinner until the verdict is in. */
+  /** True while the handle is on its way to the server; the handle input
+   *  shows a spinner until the verdict is in (see `patchHandle`). */
   handlePending = $state(false);
 
   private isNewDraft = false;
@@ -231,6 +279,10 @@ export class BuilderContext {
     }
     this.mode = "init";
 
+    // Every session reads it, whatever it was opened for: the publish step's
+    // status and the release action depend on it.
+    void this.loadSubmissionBlock();
+
     const intent = consumeBuilderIntent();
     if (intent?.type === "create") {
       // "Erstellen" from the sidebar: always mint a fresh assistant instead
@@ -253,15 +305,15 @@ export class BuilderContext {
         return;
       } catch (err) {
         const apiErr = ApiError.from(err);
-        this.toast.error(`Could not open the assistant. ${apiErr.userMessage}`);
+        this.toast.error(`${this.translate('assistants.builder.toast.open_failed')} ${apiErr.userMessage}`);
         // Fall through to the normal restore-or-create path below.
       }
     }
 
     if (this.restoreFromSession()) {
-      // Refresh review state from server
+      // Refresh the server-owned state (rows, lock, reviews)
       if (this.draft.id) {
-        void this.refreshReviewState();
+        void this.refreshServerState();
       }
     } else {
       await this.startNew();
@@ -282,7 +334,7 @@ export class BuilderContext {
     } catch (err) {
       const apiErr = ApiError.from(err);
       this.error = apiErr.message;
-      this.toast.error(`Could not create a new assistant. ${apiErr.userMessage}`);
+      this.toast.error(`${this.translate('assistants.builder.toast.create_failed')} ${apiErr.userMessage}`);
     } finally {
       this.loading = false;
       if (this.error) {
@@ -292,20 +344,63 @@ export class BuilderContext {
   }
 
   /**
-   * Open one of the user's own assistants for editing. Refetches the assistant
+   * Open one of the user's own assistants for editing. Refetches the identity
    * with {@link ASSISTANT_EDIT_INCLUDES} — the privileged relationships the
-   * owner-only edit path may load (knowledge files, prompts, setting values,
-   * attached `ai_tools`), plus the same relationships the detail page loads.
-   * The public detail page intentionally omits the privileged ones to avoid a
-   * 403 for non-creators. Mirrors the fetch-then-begin shape of {@see remix}
-   * and {@see startNew}.
+   * owner-only edit path may load (the draft row with its knowledge files,
+   * prompts, setting values and attached `ai_tools`, plus the other rows and
+   * the review history). The public detail page intentionally omits the
+   * privileged ones to avoid a 403 for non-creators. Mirrors the
+   * fetch-then-begin shape of {@see remix} and {@see startNew}.
+   *
+   * A released assistant need not have a draft row — it is created here, so
+   * the builder never opens on something it cannot save.
    */
   async edit(id: string): Promise<void> {
     const detailed = await getAssistant(id, {
       include: [...ASSISTANT_EDIT_INCLUDES],
     });
     this.begin(detailed, "edit");
+    if (!this.draftRowId) {
+      await this.createDraftFromRelease();
+    }
   }
+
+  /**
+   * Creates the draft row an identity lacks: cloned from its live release,
+   * or empty when nothing is released. Resolves whether the session can edit
+   * afterwards; a failure is reported and leaves the `no draft yet` state,
+   * whose button calls this again.
+   */
+  async createDraftFromRelease(): Promise<boolean> {
+    const id = this.draft.id;
+    if (!id || this.draftRowId) return false;
+
+    this.draftCreating = true;
+    try {
+      await createDraft(id);
+      this.begin(await getAssistant(id, { include: [...ASSISTANT_EDIT_INCLUDES] }), this.mode);
+      return true;
+    } catch (err) {
+      const apiErr = ApiError.from(err);
+      this.toast.error(`${this.translate('assistants.builder.state.no_draft_failed')} ${apiErr.userMessage}`);
+      return false;
+    } finally {
+      this.draftCreating = false;
+    }
+  }
+
+  /** The publish step's status: the rows' state, with the user's submission block on top. */
+  readonly releaseStatus = $derived<PublishState>(
+    this.submissionBlock ? 'blocked' : publishStateOf(this.draft)
+  );
+
+  /**
+   * Whether this session edits a draft that sits next to a live release —
+   * the state whose exit is always a decision (decline / request review /
+   * keep as private), never silent. A locked draft is not decidable, so it
+   * does not count.
+   */
+  readonly hasDecidableChanges = $derived(this.hasLiveRelease && this.draftRowId !== null && !this.draftLocked);
 
   /** Start a remix: a fresh record seeded from another assistant, then tweaked. */
   async remix(id: string): Promise<void> {
@@ -333,8 +428,8 @@ export class BuilderContext {
    * from a fresh empty assistant and a remix from a server-side clone — both
    * are new records nobody has seen yet, so discarding one means deleting it
    * ({@link discardDraft}). An edit opened a record that already existed —
-   * possibly published — which must never be deleted on the way out; its
-   * discard reverts instead ({@link revertToSessionOrigin}).
+   * possibly published — which is never deleted on the way out; what can be
+   * discarded there is its draft row ({@link discardChanges}).
    */
   get ownsDraftRecord(): boolean {
     return this.mode === "create" || this.mode === "remix";
@@ -353,32 +448,6 @@ export class BuilderContext {
     }
     return false;
   });
-
-  /**
-   * Puts the assistant back the way this session found it, on the server.
-   *
-   * Reuses the ordinary save pipeline rather than adding a second write path:
-   * restoring the session-start snapshot over the draft makes every field the
-   * user touched read as "changed" again — in the opposite direction — so
-   * {@link flushSave} sends exactly the requests needed to undo them
-   * (settings, starter prompts, avatar and the main PATCH alike).
-   *
-   * Never rejects; like {@link flushSave} a failure is reported by the
-   * pipeline itself, and callers check {@link isDirty} to see whether the
-   * revert actually landed.
-   */
-  async revertToSessionOrigin(): Promise<void> {
-    if (this.debounceTimer !== null) {
-      clearTimeout(this.debounceTimer);
-      this.debounceTimer = null;
-    }
-    this.draft = clone(this.sessionOrigin);
-    this.validator.clearError(
-      ...(Object.keys(this.draft) as (keyof Assistant)[]),
-    );
-    this.setToSession();
-    await this.flushSave();
-  }
 
   /**
    * The `ai_tools` the server is allowed to hold right now: the draft's tools
@@ -497,14 +566,20 @@ export class BuilderContext {
   }
 
   set<K extends keyof Assistant>(key: K, value: Assistant[K]): void {
+    // A locked draft is read-only (see `draftLocked`); the layout already
+    // makes the content inert, this keeps programmatic writers honest too.
+    if (this.draftLocked) return;
     if (key === 'name') {
       this.setName(value as Assistant['name']);
       return;
     }
     if (key === 'handle') {
+      // Frozen for good: a released assistant is addressed by this handle.
+      if (this.handleFrozen) return;
+      // An emptied field means "no handle": null, never an empty string.
+      if (value === '') return this.set(key, null as Assistant[K]);
       this.handleEdited = true;
       this.handleChecking = false;
-      this.handlePending = !!value;
     }
     this.draft = { ...this.draft, [key]: value };
     this.validator.clearError(key);
@@ -530,13 +605,12 @@ export class BuilderContext {
   private setName(name: Assistant['name']): void {
     const patch: Partial<Assistant> = { name };
     if (this.handleFollowsName()) {
-      patch.handle = this.handleFromName(name);
+      patch.handle = this.handleFromName(name) || null;
       this.handleEdited = false;
-      this.handleChecking = patch.handle !== '';
-      this.handlePending = this.handleChecking;
-      // One availability request for all suffix candidates, so the debounced
-      // save usually carries a handle the server accepts instead of probing
-      // it away one rejected PATCH at a time (the retry loop remains for races).
+      this.handleChecking = patch.handle !== null;
+      // One availability request for all suffix candidates, so the handle
+      // shown is usually one the server accepts (the retry loop in
+      // `saveHandle` remains for races).
       if (patch.handle) void this.resolveDerivedHandle(patch.handle);
     }
 
@@ -549,22 +623,25 @@ export class BuilderContext {
   /**
    * Resolves a name-derived handle to the first free candidate: asks the
    * server once which of the candidates exist and adopts the first unknown
-   * one. Superseded by a newer edit (or any network problem) without a
-   * touch — the save cycle's own validation stays the authority.
+   * one. A pure availability probe — nothing is written. Superseded by a
+   * newer edit (or any network problem) without a touch.
    */
   private async resolveDerivedHandle(base: string): Promise<void> {
     const candidates = handleCandidates(base, this.MAX_HANDLE_SUFFIX);
     const existing = await fetchExistingHandles(candidates).catch(() => null);
 
-    if (existing === null) return;
-    if (this.handleEdited || this.draft.handle !== base) return;
+    if (existing !== null && !this.handleEdited && this.draft.handle === base) {
+      const free = firstFreeHandle(candidates, existing);
+      if (free && free !== base) {
+        this.draft = { ...this.draft, handle: free };
+        this.setToSession();
+      }
+    }
 
-    const free = firstFreeHandle(candidates, existing);
-    if (free && free !== base) {
-      // The pending debounced save reads the draft when it fires, so it
-      // carries the resolved handle without re-arming the timer.
-      this.draft = { ...this.draft, handle: free };
-      this.setToSession();
+    // The resolved handle is revealed like a field the guide filled in.
+    if (this.handleChecking) {
+      this.handleChecking = false;
+      this.markAiFilled(['handle']);
     }
   }
 
@@ -577,12 +654,11 @@ export class BuilderContext {
    * Whether the handle is still the one derived from the name: empty, or —
    * unless the user edited it directly — the name's slug, with or without the
    * `-2`, `-3`, ... suffix it got because the slug was taken (see
-   * {@link patchWithSuffixedHandle}). Only drafts are derived: a released
-   * assistant's handle is already addressed from chats and must not move
-   * because of a rename.
+   * {@link saveHandle}). Never on a released assistant: its handle is frozen
+   * and must not move because of a rename.
    */
   private handleFollowsName(): boolean {
-    if (this.draft.releaseStage !== ReleaseMode.DRAFT) {
+    if (this.handleFrozen) {
       return false;
     }
     const handle = this.draft.handle ?? '';
@@ -665,6 +741,10 @@ export class BuilderContext {
     if (this.discarded) {
       return;
     }
+    // A locked draft is read-only server-side; the PATCH would answer 422.
+    if (this.draftLocked) {
+      return;
+    }
     // Never let two save cycles overlap: they'd diff against the same
     // not-yet-committed baseline and send duplicate ops. Queue a re-run.
     if (this.saving) {
@@ -672,9 +752,9 @@ export class BuilderContext {
       return;
     }
     // `updateServer` only ever runs after `begin()` has installed a
-    // server-issued draft, so a missing id here means it fired before that —
-    // skip rather than send a request the backend can't route.
-    if (!this.draft.id) {
+    // server-issued draft row, so a missing id here means it fired before
+    // that — skip rather than send a request the backend can't route.
+    if (!this.draftRowId) {
       return;
     }
     this.saving = true;
@@ -684,17 +764,18 @@ export class BuilderContext {
 
   /** One save cycle — only ever started by {@link updateServer}, which takes
    *  the `saving` lock and publishes the cycle as {@link currentSave} around
-   *  it. */
+   *  it. Everything here addresses the draft **row**; the identity's one
+   *  writable attribute, the handle, has its own path ({@link patchHandle}). */
   private async runUpdateCycle(): Promise<void> {
-    const draftId = this.draft.id;
-    if (!draftId) {
+    const draftRowId = this.draftRowId;
+    if (!draftRowId) {
       this.saving = false;
       return;
     }
 
     // Tracks which single `Assistant` field the in-flight request is for, so
     // a validation error can be routed straight to that field's inline error.
-    // Left `undefined` for the main assistant PATCH below, which can touch
+    // Left `undefined` for the content-row PATCH below, which can touch
     // several fields in one request — that one is routed by parsing the
     // JSON:API error pointer instead (see `reportSaveError`).
     let currentField: keyof Assistant | undefined;
@@ -706,12 +787,13 @@ export class BuilderContext {
       if (this.isNewDraft) this.isNewDraft = false;
 
       // Split the changed keys to field updates and relationship groups.
-      // Fields are updated on the assistant itself.
+      // Fields are updated on the draft row itself.
       // Relationships are grouped by "relationship assingment", "relationship update", "relationship creation"
       // The groups are:
       // - assistant settings (relationship update )
       // - starter prompts (relationship create/delete)
-      // add/remove endpoint, everything else through `assistantToApi`.
+      // - the avatar (its own resource)
+      // Everything else goes through `assistantToApi`.
       const assistantSettingKeys = ASSISTANT_SETTING_KEYS.filter((key) =>
         changedKeys.has(key),
       );
@@ -719,7 +801,7 @@ export class BuilderContext {
         changedKeys.delete(settingKey);
         currentField = settingKey;
         await updateAssistantSetting(
-          draftId,
+          draftRowId,
           settingKey as "formality" | "language" | "answerStyle",
           this.draft[settingKey] as string,
         );
@@ -736,10 +818,10 @@ export class BuilderContext {
         const removed = before.filter((p) => !after.includes(p));
 
         if (added.length) {
-          await createAssistantPrompts(draftId, added);
+          await createAssistantPrompts(draftRowId, added);
         }
         if (removed.length) {
-          await removeAssistantPrompts(draftId, removed);
+          await removeAssistantPrompts(draftRowId, removed);
         }
         this.commitKeys(["starterPrompts"]);
       }
@@ -749,18 +831,17 @@ export class BuilderContext {
         currentField = "avatar";
         if(this.draft.avatar){
           const avatar = await createOrUpdateAssistantAvatar(
-              draftId,
-              avatarToApi(this.draft, this.draft.avatar))
+              draftRowId,
+              avatarToApi(draftRowId, this.draft.avatar))
           this.draft.avatar.id = avatar.id;
           this.commitKeys(["avatar"]);
         }
       }
 
-      // The release note never rides the autosave PATCH — it is sent by the
-      // release action (see `requestRelease`). Dropping it here keeps a
-      // note-only edit from firing an empty PATCH, while `isDirty` (which
-      // reads the unfiltered `changedKeys`) still flags it as unsent.
-      changedKeys.delete("submissionNote");
+      if (changedKeys.has("handle")) {
+        changedKeys.delete("handle");
+        await this.patchHandle();
+      }
 
       if (changedKeys.size) {
         currentField = undefined;
@@ -781,15 +862,15 @@ export class BuilderContext {
         if (effectiveCapabilities !== null && !valuesEqual(effectiveCapabilities, this.lastSyncedCapabilities)) {
           changedKeys.add('capabilities');
         }
-        await this.patchAssistant(
-          draftId,
-          changedKeys,
-          effectiveAiTools,
-          effectiveCapabilities ?? this.draft.capabilities ?? [],
-        );
-        this.lastSyncedAiToolIds = effectiveAiToolIds;
-        this.lastSyncedCapabilities = effectiveCapabilities ?? this.lastSyncedCapabilities;
-        this.commitKeys([...changedKeys]);
+        if (changedKeys.size) {
+          await updateAssistantVersion(draftRowId, assistantToApi(
+            {...this.draft, aiTools: effectiveAiTools, capabilities: effectiveCapabilities ?? this.draft.capabilities ?? []},
+            changedKeys,
+          ));
+          this.lastSyncedAiToolIds = effectiveAiToolIds;
+          this.lastSyncedCapabilities = effectiveCapabilities ?? this.lastSyncedCapabilities;
+          this.commitKeys([...changedKeys]);
+        }
       }
 
     } catch (err) {
@@ -797,15 +878,6 @@ export class BuilderContext {
       this.reportSaveError(err, currentField);
     } finally {
       this.saving = false;
-      // Settled either way — unless a newer edit is still waiting to be sent.
-      if (!this.saveAgain && this.debounceTimer === null) {
-        this.handlePending = false;
-        if (this.handleChecking) {
-          this.handleChecking = false;
-          // Same reveal as a field the guide filled in (`AiFillReveal`).
-          this.markAiFilled(['handle']);
-        }
-      }
       // Flush any change that arrived while this cycle was in flight.
       if (this.saveAgain) {
         this.saveAgain = false;
@@ -815,123 +887,116 @@ export class BuilderContext {
   }
 
   /**
-   * The main assistant PATCH. A rejected handle must not take the rest of the
-   * request down with it — the server validates the whole body, so one taken
-   * handle would otherwise leave name, description etc. unsaved too.
+   * Saves the handle to the identity. It is its own request, next to the
+   * content row's, so a handle the server refuses never takes the content
+   * save down with it.
    *
-   * A taken handle that was derived from the name is retried with a suffix
-   * (see {@link patchWithSuffixedHandle}). Any other rejected handle gets its
-   * inline error and is dropped from `changedKeys`, so it stays unsaved (and
-   * dirty) while the remaining fields are saved without it. The error keeps
-   * the General step from being left (see
-   * `BuilderValidatorContext.firstIncompleteStep`) until the user picks a
-   * handle the server accepts.
+   * A refused handle (format, or taken) gets its inline error and stays
+   * unsaved — and dirty — until the user picks one the server accepts. The
+   * handle lock is different: while the assistant is under review, releasing
+   * or released that is the server's call, and its state is taken over
+   * instead (see {@link reportSaveError}).
    */
-  private async patchAssistant(
-    draftId: string,
-    changedKeys: Set<keyof Assistant>,
-    aiTools: Assistant['aiTools'],
-    capabilities: string[],
-  ): Promise<void> {
-    // Already rejected and not edited since: don't re-send it with every save.
-    if (this.validator.errorFor('handle')) {
-      changedKeys.delete('handle');
-    }
-    if (!changedKeys.size) {
-      return;
-    }
+  private async patchHandle(): Promise<void> {
+    // Already refused and not edited since: don't re-send it with every save.
+    if (this.validator.errorFor('handle')) return;
 
-    const body = () => assistantToApi({...this.draft, aiTools, capabilities}, changedKeys);
+    this.handlePending = true;
     try {
-      await updateAssistant(draftId, body());
+      const landed = await this.saveHandle(this.draft.handle ?? '');
+      // A newer pick typed while this one was in flight stays dirty for the queued re-run.
+      if ((this.draft.handle ?? '') === landed) {
+        this.commitKeys(['handle']);
+        this.revealResolvedHandle();
+      }
     } catch (err) {
-      const apiErr = ApiError.from(err);
-      const handleRejected = apiErr.isValidation
-        && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle');
-      if (!changedKeys.has('handle') || !handleRejected) {
-        throw err;
-      }
-
-      if (await this.patchWithSuffixedHandle(draftId, changedKeys, aiTools, capabilities)) {
-        return;
-      }
-
-      this.validator.recordServerErrors(err);
-      // The server's message is untranslated. A handle within its format
-      // rules (see `AssistantRequest`) can only have failed on uniqueness.
-      if (/^[a-zA-Z0-9_-]{1,255}$/.test(this.draft.handle ?? '')) {
-        this.validator.recordFieldError('handle', this.translate('assistants.builder.general.handle_taken'));
-      }
-
-      changedKeys.delete('handle');
-      if (changedKeys.size) {
-        await updateAssistant(draftId, body());
-      }
+      this.reportSaveError(err, 'handle');
+    } finally {
+      this.handlePending = false;
     }
   }
 
   /**
-   * Re-sends the assistant PATCH with `-2`, `-3`, ... appended to a handle the
-   * server rejected as taken — the same scheme the builder guide uses
-   * (`AssistantBuilderGuideService::uniqueHandle`). Only a handle derived from
-   * the name is suffixed; one the user typed is theirs to change, so it keeps
-   * its inline error instead.
+   * One attempt to save `handle`; resolves with the handle that landed (none
+   * as `''`). A taken name-derived handle is re-sent with `-2`, `-3`, ...
+   * appended — the same scheme the builder guide uses
+   * (`AssistantBuilderGuideService::uniqueHandle`); one the user typed is
+   * theirs to change, so it is refused as it stands. An emptied handle is
+   * stored as `null`, never as an empty string.
    *
-   * Returns whether the PATCH went through. The free handle is only written
-   * to the draft once the server accepted it, so the input doesn't cycle
-   * through the taken candidates.
+   * A free candidate is only written to the draft once the server accepted
+   * it, so the input doesn't cycle through the taken ones.
    */
-  private async patchWithSuffixedHandle(
-    draftId: string,
-    changedKeys: Set<keyof Assistant>,
-    aiTools: Assistant['aiTools'],
-    capabilities: string[],
-  ): Promise<boolean> {
-    const taken = this.draft.handle ?? '';
-    const base = this.handleFromName(this.draft.name);
-    if (base === '' || taken === '' || !this.handleFollowsName()) {
-      return false;
-    }
+  private async saveHandle(handle: string): Promise<string> {
+    const identityId = this.draft.id!;
+    const write = (value: string) =>
+      updateAssistant(identityId, assistantIdentityToApi({ ...this.draft, id: identityId, handle: value }, new Set(['handle'])));
 
-    for (let suffix = 2; suffix <= this.MAX_HANDLE_SUFFIX; suffix++) {
-      // Renamed or edited by hand while a candidate was in flight: that newer
-      // handle is saved (and judged) by the queued re-run.
-      if (this.draft.handle !== taken) {
-        changedKeys.delete('handle');
-        if (changedKeys.size) {
-          await updateAssistant(draftId, assistantToApi({...this.draft, aiTools, capabilities}, changedKeys));
-        }
-        return true;
-      }
-      const handle = `${base.slice(0, 255 - `-${suffix}`.length)}-${suffix}`;
-      if (handle === taken) {
-        continue;
-      }
-      try {
-        await updateAssistant(draftId, assistantToApi({...this.draft, aiTools, capabilities, handle}, changedKeys));
-      } catch (err) {
-        const apiErr = ApiError.from(err);
-        if (apiErr.isValidation && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle')) {
-          continue;
-        }
+    try {
+      await write(handle);
+      return handle;
+    } catch (err) {
+      if (!this.isRefusedHandle(err)) {
         throw err;
       }
 
-      if (this.draft.handle === taken) {
-        this.draft = {...this.draft, handle};
-        this.setToSession();
-      } else {
-        // Keep the newer handle dirty for the queued re-run.
-        changedKeys.delete('handle');
-      }
-      return true;
-    }
+      const base = this.handleFromName(this.draft.name);
+      if (!this.handleEdited && base !== '' && handle !== '' && this.handleFollowsName()) {
+        for (let suffix = 2; suffix <= this.MAX_HANDLE_SUFFIX; suffix++) {
+          // Renamed or edited by hand while a candidate was in flight: that newer handle is the one to judge.
+          if (this.draft.handle !== handle) {
+            return this.saveHandle(this.draft.handle ?? '');
+          }
+          const candidate = `${base.slice(0, 255 - `-${suffix}`.length)}-${suffix}`;
+          if (candidate === handle) {
+            continue;
+          }
+          try {
+            await write(candidate);
+          } catch (candidateErr) {
+            if (this.isRefusedHandle(candidateErr)) {
+              continue;
+            }
+            throw candidateErr;
+          }
 
-    return false;
+          if (this.draft.handle === handle) {
+            this.draft = {...this.draft, handle: candidate};
+            this.setToSession();
+          }
+          return candidate;
+        }
+      }
+
+      this.refuseHandle(err, handle);
+      throw err;
+    }
+  }
+
+  /** A validation verdict on the handle itself (format, or taken) — as opposed to the handle lock. */
+  private isRefusedHandle(err: unknown): boolean {
+    const apiErr = ApiError.from(err);
+    return apiErr.isValidation && apiErr.fieldErrors.some(fieldError => fieldError.field === 'handle');
+  }
+
+  private refuseHandle(err: unknown, handle: string): void {
+    this.validator.recordServerErrors(err);
+    // The server's message is untranslated. A handle within its format rules (see `AssistantRequest`) can only have failed on uniqueness.
+    if (/^[a-zA-Z0-9_-]{1,255}$/.test(handle)) {
+      this.validator.recordFieldError('handle', this.translate('assistants.builder.general.handle_taken'));
+    }
+  }
+
+  /** The picked handle is on the server now: revealed like a field the guide filled in (`AiFillReveal`). */
+  private revealResolvedHandle(): void {
+    if (this.handleChecking) {
+      this.handleChecking = false;
+      this.markAiFilled(['handle']);
+    }
   }
 
   /**
-   * Routes a failed autosave to where the user will actually see it.
+   * Routes a failed save to where the user will actually see it.
    *
    * - Connection/server errors (not validation) always go to a toast — the
    *   save runs in the background with no other UI signal, and there's no
@@ -939,9 +1004,9 @@ export class BuilderContext {
    * - A validation error on a sub-resource request (settings/prompts/avatar)
    *   is routed straight to the known `fieldKey` — those requests' own
    *   attribute names (`value`, `text`, `icon_css`, ...) belong to a
-   *   different JSON:API resource than `assistants` and would never match
+   *   different JSON:API resource and would never match
    *   `apiFieldToAssistantKey`'s pointer-based lookup.
-   * - A validation error on the main assistant PATCH (`fieldKey` undefined,
+   * - A validation error on the content-row PATCH (`fieldKey` undefined,
    *   since it can touch several fields at once) is routed by parsing the
    *   error pointer via `recordServerErrors`. If that can't match any known
    *   field — an unmapped or unexpected pointer — it falls back to a toast
@@ -958,7 +1023,19 @@ export class BuilderContext {
     console.error("Failed to save assistant:", apiErr);
 
     if (!apiErr.isValidation) {
-      this.toast.error(`Could not save your changes. ${apiErr.userMessage}`);
+      this.toast.error(`${this.translate('assistants.builder.toast.save_failed')} ${apiErr.userMessage}`);
+      return;
+    }
+
+    if (fieldKey === 'handle') {
+      if (this.isRefusedHandle(err)) {
+        // `saveHandle` already recorded the translated verdict.
+        return;
+      }
+      // The handle lock (under review, releasing, released) is the server's call: its state is taken over, which locks the builder or freezes the field.
+      this.draft = { ...this.draft, handle: this.baseline.handle ?? null };
+      void this.refreshServerState();
+      this.toast.error(`${this.translate('assistants.builder.toast.save_failed')} ${apiErr.userMessage}`);
       return;
     }
 
@@ -968,47 +1045,37 @@ export class BuilderContext {
     }
 
     if (!this.validator.recordServerErrors(err)) {
-      this.toast.error(`Could not save your changes. ${apiErr.userMessage}`);
+      this.toast.error(`${this.translate('assistants.builder.toast.save_failed')} ${apiErr.userMessage}`);
     }
   }
 
-  /** Releases the draft at its chosen stage; resolves whether it went through. */
-  async requestRelease(): Promise<boolean> {
+  /**
+   * Submits the draft for release at `stage`. A public target opens a review
+   * and locks the draft; a private one starts the release pipeline. Either
+   * way the live release is untouched — the new content goes live through
+   * the pipeline's swap — and the action's response is the identity as the
+   * server holds it afterwards, taken over wholesale (the draft is locked
+   * now, the new review is in the history, a private release shows as the
+   * prepared release).
+   *
+   * Resolves whether it went through. Pending edits are landed first, so the
+   * release describes what is actually on the server; anything that could
+   * not be saved stops the release instead of submitting stale content.
+   */
+  async requestRelease(stage: ReleaseMode, note?: string | null): Promise<boolean> {
+    const id = this.draft.id;
+    if (!id) return false;
     try {
-      // Land any edit still pending in the debounce pipeline first, so the
-      // release (and its note) describes what is actually on the server.
       await this.flushSave();
-      if (!(await requestAssistantRelease(this.draft))) {
+      if (this.isDirty) {
         this.toast.error(this.translate("assistants.builder.publish.save_failed"));
         return false;
       }
-      // Fetch the servers review state for the assistant.
-      let review: Review | null;
-      try {
-        review = await getAssistantReview(this.draft.id);
-      } catch {
-        review = this.draft.releaseStage === ReleaseMode.ORGANIZATIONAL
-          || this.draft.releaseStage === ReleaseMode.FEDERATED
-          ? { status: ReviewStage.PENDING, reason: null, reviewedAt: null }
-          : null;
-      }
-      this.draft = {
-        ...this.draft,
-        requested_release_stage: this.draft.releaseStage,
-        submissionNote: '', // Resets note for next publish
-        review,
-      };
-      // The publish is this session's new starting point: snapshot it so
-      // `hasSessionChanges` stops reporting the release itself as an edit.
-      this.sessionOrigin = clone(this.draft);
-      this.commitKeys(['submissionNote']);
+      this.applyServerState(await requestAssistantRelease(id, stage, note));
       this.committed = true;
-      this.setToSession();
-      // Draft and private are applied right away; the other stages go through
-      // the admin review.
       this.toast.success(
-        this.draft.releaseStage === ReleaseMode.DRAFT || this.draft.releaseStage === ReleaseMode.PRIVATE
-          ? this.translate("assistants.builder.publish.saved")
+        stage === ReleaseMode.PRIVATE
+          ? this.translate("assistants.builder.publish.release_started")
           : this.translate("assistants.builder.publish.submitted"),
       );
       return true;
@@ -1019,12 +1086,53 @@ export class BuilderContext {
     }
   }
 
+  /**
+   * Stops the author's own **private** release while it is still being
+   * prepared: the prepared row is deleted and the draft is editable again.
+   * Resolves whether it went through.
+   */
+  async abortRelease(): Promise<boolean> {
+    const id = this.draft.id;
+    if (!id || !this.draft.pendingRelease) return false;
+    try {
+      await requestReleaseAbort(id);
+      this.applyServerState(await getAssistant(id, { include: [...ASSISTANT_EDIT_INCLUDES] }));
+      this.committed = false;
+      this.toast.success(this.translate("assistants.builder.publish.release_aborted"));
+      return true;
+    } catch (err) {
+      const apiErr = ApiError.from(err);
+      this.toast.error(`${this.translate("assistants.builder.publish.save_failed")} ${apiErr.userMessage}`);
+      return false;
+    }
+  }
+
+  /**
+   * Withdraws a submission no reviewer has picked up yet (`open`): the
+   * review is closed as withdrawn and the draft unlocks. Resolves whether it
+   * went through.
+   */
+  async cancelSubmission(): Promise<boolean> {
+    const review = this.draft.review;
+    if (!this.draft.id || review?.status !== ReviewStage.OPEN) return false;
+    try {
+      await cancelReview(review.id);
+      this.applyServerState(await getAssistant(this.draft.id, { include: [...ASSISTANT_EDIT_INCLUDES] }));
+      this.committed = false;
+      this.toast.success(this.translate("assistants.builder.publish.canceled"));
+      return true;
+    } catch (err) {
+      const apiErr = ApiError.from(err);
+      this.toast.error(`${this.translate("assistants.builder.publish.save_failed")} ${apiErr.userMessage}`);
+      return false;
+    }
+  }
 
   /**
    * Saves immediately, cancelling any pending debounced autosave. Used when
-   * the user chooses to keep the draft on exit: the server record (and the
-   * "Entwürfe" list built on it) must reflect the latest edits before the
-   * builder is left.
+   * the user stands by the current state: keeping the draft on exit, leaving
+   * a step, releasing, starting a test chat — the server record (and the
+   * lists built on it) must reflect the latest edits first.
    *
    * Never rejects: a failed save is reported by the pipeline itself (toast /
    * inline field error) with the dirty state kept — callers that need to know
@@ -1047,13 +1155,13 @@ export class BuilderContext {
   }
 
   /**
-   * Permanently discards the draft: deletes the server-side record and the
-   * session copy. Marks the session discarded *before* deleting so an
-   * autosave still in flight failing against the deleted record is muted
-   * rather than toasted as a save error.
+   * Permanently discards the assistant: deletes the server-side identity
+   * with every content row, and the session copy. Marks the session
+   * discarded *before* deleting so an autosave still in flight failing
+   * against the deleted record is muted rather than toasted as a save error.
    *
    * Rejects when the server delete fails — callers should keep the user in
-   * the builder then, since the draft still exists.
+   * the builder then, since the assistant still exists.
    */
   async discardDraft(): Promise<void> {
     if (this.debounceTimer !== null) {
@@ -1066,6 +1174,26 @@ export class BuilderContext {
     if (draftId) {
       await deleteAssistant(draftId);
     }
+  }
+
+  /**
+   * Declines the changes of a draft that sits next to a live release: the
+   * draft row is deleted, the released version stays exactly as it is. The
+   * counterpart of `discardDraft` for assistants that have something to lose.
+   *
+   * Rejects when the server delete fails — the draft still exists then, so
+   * the user must not be navigated away believing it was dealt with.
+   */
+  async discardChanges(): Promise<void> {
+    if (this.debounceTimer !== null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    const draftRowId = this.draftRowId;
+    if (!draftRowId) return;
+    this.discarded = true;
+    this.removeStoredData();
+    await deleteDraftRow(draftRowId);
   }
 
   readonly isDirty = $derived(this.changedKeys.size > 0);
@@ -1105,6 +1233,8 @@ export class BuilderContext {
         sessionOrigin?: Assistant;
         mode: BuilderMode;
       };
+      // A snapshot from before the row split has no draft row to save to.
+      if (draft.draft === undefined || baseline.draft === undefined) return false;
       this.draft = draft;
       this.baseline = baseline;
       // Sessions stored before the snapshot existed fall back to the last
@@ -1120,30 +1250,75 @@ export class BuilderContext {
   }
 
   /**
-   * Refreshes the server-truth review state onto a restored draft.
+   * Refreshes the server-owned state onto a restored session.
    *
-   * A restored session resumes from the sessionStorage snapshot, review
-   * state included — which may be stale: an admin can approve, deny or flag
-   * the assistant while the session sits in storage, and the publish page's
-   * status card would keep showing the snapshot's verdict. `review` is an
-   * identity key (see `IDENTITY_KEYS`), so writing it neither dirties the
-   * draft nor touches change-tracking; the refreshed state is persisted
-   * back into the snapshot.
+   * A restored session resumes from the sessionStorage snapshot, row state
+   * included — which may be stale: a reviewer can approve or deny, or a
+   * release can go live, while the session sits in storage, and the publish
+   * page would keep showing the snapshot's state. Every key taken over here
+   * is an identity key (see `IDENTITY_KEYS`), so writing them neither
+   * dirties the draft nor touches change tracking.
    *
    * Best-effort by design: a failed fetch keeps the snapshot's state rather
    * than breaking `init()`, and a session discarded while the request was
    * in flight is left alone.
    */
-  private async refreshReviewState(): Promise<void> {
+  private async refreshServerState(): Promise<void> {
+    const id = this.draft.id;
+    if (!id) return;
     try {
-      const review = await getAssistantReview(this.draft.id);
+      const fresh = await getAssistant(id, { include: [...ASSISTANT_EDIT_INCLUDES] });
       if (this.discarded) {
         return;
       }
-      this.draft = { ...this.draft, review };
-      this.setToSession();
+      this.applyServerState(fresh);
     } catch {
-      // Keep the snapshot's review state.
+      // Keep the snapshot's state.
+    }
+  }
+
+  /**
+   * Takes the server-owned state of `fresh` over — which rows exist, the
+   * draft lock, the review history, the live stage and the permission
+   * verdicts — on the draft, the baseline and the session origin alike, so
+   * nothing of it reads as a local edit. Locally edited content is kept: the
+   * autosave still owns it. The server's handle is taken over too, unless a
+   * local pick is still waiting to be saved.
+   */
+  private applyServerState(fresh: Assistant): void {
+    const serverState: Partial<Assistant> = {
+      releaseStage: fresh.releaseStage,
+      draftLocked: fresh.draftLocked,
+      lockReason: fresh.lockReason,
+      draft: fresh.draft,
+      release: fresh.release,
+      pendingRelease: fresh.pendingRelease,
+      reviews: fresh.reviews,
+      review: fresh.review,
+      warning: fresh.warning,
+      actionPermissions: fresh.actionPermissions,
+    };
+    // The server's handle is taken over unless a local pick is still waiting to be saved.
+    if ((this.draft.handle || null) === (this.baseline.handle || null)) serverState.handle = fresh.handle || null;
+
+    this.draft = { ...this.draft, ...serverState };
+    this.baseline = { ...this.baseline, ...serverState };
+    this.sessionOrigin = { ...this.sessionOrigin, ...serverState };
+    this.validator.sessionBaseline = { ...this.validator.sessionBaseline, ...serverState };
+    this.setToSession();
+  }
+
+  /**
+   * Reads the signed-in user's submission block (best effort): the block
+   * index is policy-scoped, so everyone sees at least their own row. The
+   * publish step shows the `blocked` state while one is in force.
+   */
+  private async loadSubmissionBlock(): Promise<void> {
+    try {
+      const block = (await listSubmissionBlocks()).find((entry) => entry.liftedAt === null);
+      if (!this.discarded) this.submissionBlock = block ? { reason: block.reason } : null;
+    } catch {
+      // Unknown block state: the server still enforces it on release.
     }
   }
 
@@ -1151,20 +1326,6 @@ export class BuilderContext {
     sessionStorage.removeItem(this.STORAGE_KEY);
   }
 
-  // Register once when the store is initialized
-  private registerUnloadCleanup(): void {
-    window.addEventListener("visibilitychange", () => {
-      if (
-        document.visibilityState === "hidden" &&
-        this.isNewDraft &&
-        !this.isDirty
-      ) {
-        const url = `/api/assistants/${this.draft.id}`;
-        // sendBeacon survives tab close; fetch() does not
-        navigator.sendBeacon(url, JSON.stringify({ _method: "DELETE" }));
-      }
-    });
-  }
 }
 
 // HMR-safe: a hot-reloaded builder module keeps talking to the mounted layout's session.

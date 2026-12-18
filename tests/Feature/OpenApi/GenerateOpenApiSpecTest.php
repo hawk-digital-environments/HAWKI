@@ -13,12 +13,15 @@ use App\Services\OpenApi\OpenApiGenerator;
 use LaravelJsonApi\Core\Server\Server as BaseServer;
 use LaravelJsonApi\Core\Support\AppResolver;
 use Tests\Feature\OpenApi\Fixtures\TestingController;
+use Tests\Feature\OpenApi\Fixtures\StubsFileStorageMimeTypes;
 use Tests\Feature\OpenApi\Fixtures\TestServer;
 use Tests\TestCase;
 
 #[CoversClass(OpenApiGenerator::class)]
 class GenerateOpenApiSpecTest extends TestCase
 {
+    use StubsFileStorageMimeTypes;
+
     private array $spec;
 
     protected function setUp(): void
@@ -32,6 +35,7 @@ class GenerateOpenApiSpecTest extends TestCase
             return $server;
         });
 
+        $this->stubFileStorageMimeTypes();
         $this->registerTestingRoutes();
     }
 

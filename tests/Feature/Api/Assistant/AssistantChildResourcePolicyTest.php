@@ -41,13 +41,15 @@ class AssistantChildResourcePolicyTest extends TestCase
         ]);
 
         $setting = AssistantSetting::factory()->create();
+        $ownedVersion = $owned->release()->first();
+        $inaccessibleVersion = $inaccessible->release()->first();
         $ownedValue = AssistantSettingValue::forceCreate([
-            'assistant_id' => $owned->id,
+            'assistant_version_id' => $ownedVersion->id,
             'setting_id' => $setting->id,
             'value' => ['formality' => 'professional'],
         ]);
         AssistantSettingValue::forceCreate([
-            'assistant_id' => $inaccessible->id,
+            'assistant_version_id' => $inaccessibleVersion->id,
             'setting_id' => $setting->id,
             'value' => ['formality' => 'casual'],
         ]);
@@ -59,7 +61,7 @@ class AssistantChildResourcePolicyTest extends TestCase
 
         $ids = collect($response->json('data'))->pluck('id');
         static::assertContains((string) $ownedValue->id, $ids);
-        static::assertNotContains((string) AssistantSettingValue::where('assistant_id', $inaccessible->id)->value('id'), $ids);
+        static::assertNotContains((string) AssistantSettingValue::where('assistant_version_id', $inaccessibleVersion->id)->value('id'), $ids);
     }
 
     public function testItForbidsSettingValuesShowToNonPrivilegedViewers(): void
@@ -73,18 +75,18 @@ class AssistantChildResourcePolicyTest extends TestCase
         ]);
         $setting = AssistantSetting::factory()->create();
         $value = AssistantSettingValue::forceCreate([
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $assistant->release()->first()->id,
             'setting_id' => $setting->id,
             'value' => ['formality' => 'professional'],
         ]);
 
-        // A shared user can view the assistant but is not privileged for settings.
+        // A shared user without edit grant can view the assistant but is not privileged for settings.
         $shared = User::factory()->create();
         $assistant->sharedUsers()->sync([$shared->id]);
 
         $this->actingAsUser($shared);
         $this->jsonApiRaw('get', "/api/hawki/v1/assistant-setting-values/{$value->id}")
-            ->assertOk();
+            ->assertForbidden();
 
         $this->actingAsUser($owner);
         $this->jsonApiRaw('get', "/api/hawki/v1/assistant-setting-values/{$value->id}")
@@ -122,7 +124,7 @@ class AssistantChildResourcePolicyTest extends TestCase
         ]);
         $setting = AssistantSetting::factory()->create();
         $value = AssistantSettingValue::forceCreate([
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $assistant->release()->first()->id,
             'setting_id' => $setting->id,
             'value' => ['formality' => 'professional'],
         ]);
@@ -159,11 +161,11 @@ class AssistantChildResourcePolicyTest extends TestCase
 
         $ownedReview = AssistantReview::forceCreate([
             'assistant_id' => $owned->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
         AssistantReview::forceCreate([
             'assistant_id' => $inaccessible->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
 
         // The index lists accessible reviews: creators see their own
@@ -190,7 +192,7 @@ class AssistantChildResourcePolicyTest extends TestCase
         ]);
         $review = AssistantReview::forceCreate([
             'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
 
         $admin = User::factory()->create();
@@ -215,7 +217,7 @@ class AssistantChildResourcePolicyTest extends TestCase
                 'organization_id' => $org->id,
                 'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
             ])->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
         $foreignReview = AssistantReview::forceCreate([
             'assistant_id' => Assistant::factory()->create([
@@ -223,7 +225,7 @@ class AssistantChildResourcePolicyTest extends TestCase
                 'organization_id' => $otherOrg->id,
                 'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
             ])->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
 
         $admin = User::factory()->create();
@@ -247,7 +249,7 @@ class AssistantChildResourcePolicyTest extends TestCase
         ]);
         AssistantReview::forceCreate([
             'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'status' => AssistantReviewStatus::OPEN->value,
         ]);
 
         $unrelated = User::factory()->create();

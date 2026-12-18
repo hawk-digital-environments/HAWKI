@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Assistant\Agents;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Ai\Agents\Contracts\AgentFactoryInterface;
 use App\Services\Ai\Agents\Contracts\AgentInterface;
@@ -12,6 +13,7 @@ use App\Services\Ai\Agents\Implementations\Chat\ChatAgentFromLegacyRequestFactor
 use App\Services\Ai\Agents\Implementations\Chat\LegacyChatRequestPayload;
 use App\Services\Assistant\AssistantRunComposer;
 use App\Services\Assistant\Repositories\AssistantRepository;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Psr\Log\LoggerInterface;
@@ -55,8 +57,9 @@ class AssistantChatAgentFactory implements AgentFactoryInterface
 
     /**
      * Returns an assistant-driven {@see ChatAgent} when the request carries
-     * an explicit `hawkiExtensions.assistant_handle` referencing a visible
-     * assistant, null otherwise.
+     * `hawkiExtensions.assistant_handle` (resolves the release row) or
+     * `hawkiExtensions.assistant_version` (resolves a draft row for privileged
+     * actors — the builder test chat), null otherwise.
      */
     public function createAgent(mixed $request): AgentInterface|null
     {
@@ -65,17 +68,29 @@ class AssistantChatAgentFactory implements AgentFactoryInterface
             return null;
         }
 
-        // The slice's own extension field (declared through the
-        // HawkiExtensionsRegistry): the handle of the assistant this run is
-        // driven by.
-        $handle = $payload->hawkiExtensions()['assistant_handle'] ?? null;
-        if (!\is_string($handle) || $handle === '') {
+        $extensions = $payload->hawkiExtensions();
+        $handle = $extensions['assistant_handle'] ?? null;
+        $versionId = $extensions['assistant_version'] ?? null;
+
+        $hasHandle = \is_string($handle) && $handle !== '';
+        $hasVersion = \is_int($versionId) || (\is_string($versionId) && ctype_digit($versionId));
+
+        // Carrying both keys is invalid (also rejected by request validation).
+        if ($hasHandle && $hasVersion) {
+            return null;
+        }
+
+        if (!$hasHandle && !$hasVersion) {
             return null;
         }
 
         $actor = $this->currentUser();
-        $assistant = $this->assistantRepository->findOneByHandle($handle);
 
+        if ($hasVersion) {
+            return $this->createAgentForDraftVersion($payload, (int) $versionId, $actor);
+        }
+
+        $assistant = $this->assistantRepository->findOneByHandle((string) $handle);
         if ($assistant === null) {
             return null;
         }
@@ -89,30 +104,61 @@ class AssistantChatAgentFactory implements AgentFactoryInterface
             return null;
         }
 
+        $releaseRow = $this->assistantRepository->releaseRow($assistant->id);
+        if ($releaseRow === null) {
+            $this->logger->warning(
+                'The requested assistant has no published release row; live chat cannot resolve a draft.',
+                ['assistant_handle' => $handle],
+            );
+
+            return null;
+        }
+
         return $this->chatFactory->createAgent(
-            $this->rewriteRequest($payload, $assistant, $actor),
+            $this->rewriteRequest($payload, $releaseRow, $assistant->handle ?? '', $actor),
+        );
+    }
+
+    private function createAgentForDraftVersion(LegacyChatRequestPayload $payload, int $versionId, ?User $actor): ?AgentInterface
+    {
+        if ($actor === null) {
+            return null;
+        }
+
+        $version = $this->assistantRepository->findVersionRow($versionId);
+        if ($version === null || $version->release_state !== AssistantReleaseState::DRAFT) {
+            return null;
+        }
+
+        $assistant = $version->assistant;
+        if (!$this->assistantRepository->isPrivileged($actor, $assistant)) {
+            $this->logger->warning(
+                'The acting user is not permitted to test-chat this assistant draft.',
+                ['assistant_version_id' => $versionId],
+            );
+
+            return null;
+        }
+
+        return $this->chatFactory->createAgent(
+            $this->rewriteRequest($payload, $version, $assistant->handle ?? '', $actor),
         );
     }
 
     /**
-     * Rewrites the legacy payload for the delegated chat factory: the
-     * assistant-composed instructions replace the first system message (one
-     * is prepended when absent), the model follows the assistant's selection
-     * policy, its sampling parameters merge over the client's, its tools
-     * merge with the client's, the mention token is stripped, and history
-     * attributions to this assistant are elided.
+     * Rewrites the legacy payload for the delegated chat factory.
      *
      * @return array{payload: array<string, mixed>}
      */
-    private function rewriteRequest(LegacyChatRequestPayload $payload, Assistant $assistant, ?User $actor): array
+    private function rewriteRequest(LegacyChatRequestPayload $payload, AssistantVersion $contentRow, string $handle, ?User $actor): array
     {
         $inner = $payload->toArray();
-        $run = $this->runComposer->compose($assistant, $actor);
+        $run = $this->runComposer->compose($contentRow, $actor);
 
-        $inner['model'] = $this->resolveModelId($payload->modelId(), $assistant);
+        $inner['model'] = $this->resolveModelId($payload->modelId(), $contentRow);
         $inner['messages'] = $this->stripHandleFromUserMessages(
-            $this->applySystemInstructions($this->elideOwnHistoryAttributions($payload->messages(), $assistant->handle), $run->systemPrompt),
-            $assistant->handle,
+            $this->applySystemInstructions($this->elideOwnHistoryAttributions($payload->messages(), $handle), $run->systemPrompt),
+            $handle,
         );
         $inner['params'] = array_merge($payload->params(), $run->params);
         $inner['tools'] = array_values(array_unique([
@@ -158,13 +204,13 @@ class AssistantChatAgentFactory implements AgentFactoryInterface
      * The client-requested model only wins when the assistant allows model
      * selection; otherwise the assistant's own model is used.
      */
-    private function resolveModelId(string $payloadModelId, Assistant $assistant): string
+    private function resolveModelId(string $payloadModelId, AssistantVersion $contentRow): string
     {
-        if ($payloadModelId !== '' && $assistant->allow_model_select) {
+        if ($payloadModelId !== '' && $contentRow->allow_model_select) {
             return $payloadModelId;
         }
 
-        return $assistant->model;
+        return $contentRow->model;
     }
 
     /**

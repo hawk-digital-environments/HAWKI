@@ -1,13 +1,26 @@
+<!--
+  @component The builder's Publish step: the release + review + pipeline
+  status page. What it shows follows the assistant's rows (see
+  `builderReleaseState.ts`) — a blocked user, a submission under review, a
+  release in preparation, a denial — plus the submission history. The release
+  itself is requested from the step footer, which opens the shared publish
+  dialog (stage + note); withdrawing a submission or stopping a private
+  release happens in the layout's lock banner (`BuilderLockActions`), because
+  this page is inert while the draft is locked.
+-->
 <script lang="ts">
-import ReleaseStage from "$plugins/assistants/modules/builder/components/ReleaseStage.svelte";
 import Alert from "$lib/components/ui/alert/Alert.svelte";
 import BuilderInput from "$plugins/assistants/modules/builder/components/BuilderInput.svelte";
 import PublishSummary from "$plugins/assistants/modules/builder/components/PublishSummary.svelte";
+import StatusPill from "$plugins/assistants/components/status/StatusPill.svelte";
+import {reviewPillTone} from "$plugins/assistants/components/status/reviewTones.js";
 import {useBuilderContext} from "$plugins/assistants/modules/builder/contexts/BuilderContext.svelte.js";
-import { ReleaseMode } from "$plugins/assistants/types/assistant/ReleaseMode";
-import { ReviewStage } from "$plugins/assistants/types/assistant/ReviewStage";
+import {canAbortRelease} from "$plugins/assistants/modules/builder/contexts/builderReleaseState";
 import TaskEdit01Icon from "$lib/components/ui/icons/iconset/TaskEdit01Icon.svelte";
 import CheckListIcon from "$lib/components/ui/icons/iconset/CheckListIcon.svelte";
+import SquareLock02Icon from "$lib/components/ui/icons/iconset/SquareLock02Icon.svelte";
+import AlertCircleIcon from "$lib/components/ui/icons/iconset/AlertCircleIcon.svelte";
+import {formatDate} from "$lib/utils/date.js";
 import {useTranslator} from "$lib/app/hooks/useTranslator.svelte.js";
 
 /**
@@ -21,25 +34,18 @@ interface Props {
 const {}: Props = $props();
 const {__} = useTranslator();
 const builder = useBuilderContext();
-let assistant = $derived(builder.draft);
 
-// Denial states from the creator's own review (include=assistant_review).
-// DENIED is permanent: choices, note and submit are hidden. NEEDS_REVISION is
-// a soft denial: the reason is shown, the submit controls remain.
-let review = $derived(assistant.review ?? null);
-let permanentlyDenied = $derived(review?.status === ReviewStage.DENIED);
-let needsRevision = $derived(review?.status === ReviewStage.NEEDS_REVISION);
-let denialReason = $derived(
-    (permanentlyDenied || needsRevision) ? (review?.reason ?? null) : null
-);
+const status = $derived(builder.releaseStatus);
+/** The newest submission — its verdict is the one the creator is told about. */
+const review = $derived(builder.draft.review ?? null);
+const denied = $derived(status === 'denied' ? review : null);
+const underReview = $derived(builder.draftLocked && builder.lockReason === 'review_pending');
+const prepared = $derived(builder.draft.pendingRelease);
+/** Only the author's own private release can be stopped (from the lock banner); a public one is the reviewers' to control. */
+const canAbort = $derived(canAbortRelease(builder.draft));
 
-// The review triggers and the "start review" hint only apply to release paths
-// that actually kick off a review (organisational / federated).
-let requiresReview = $derived(
-    assistant.releaseStage === ReleaseMode.ORGANIZATIONAL ||
-    assistant.releaseStage === ReleaseMode.FEDERATED
-);
-
+/** The submission history, newest first. */
+const timeline = $derived(builder.draft.reviews);
 </script>
 
 <div class="page-wrapper">
@@ -48,46 +54,94 @@ let requiresReview = $derived(
         <div class="page-header">
             <h3 class="page-title">{__('assistants.builder.publish.title')}</h3>
             <p class="page-description">
-                {permanentlyDenied
+                {denied
                     ? __('assistants.builder.publish.denied.description')
                     : __('assistants.builder.publish.description')}
             </p>
         </div>
 
-        {#if needsRevision}
+        {#if status === 'blocked'}
             <Alert
-                icon={TaskEdit01Icon}
+                tone="error"
+                icon={SquareLock02Icon}
                 size="small"
-                title={__('assistants.builder.publish.needs_revision.title')}
-                description={__('assistants.builder.publish.needs_revision.hint')}
+                title={__('assistants.builder.publish.state.blocked')}
+                description={builder.submissionBlock?.reason}
             />
         {/if}
 
-        {#if denialReason}
-            <div class="denial-reason">
-                <p class="u-label">{__('assistants.builder.publish.denied.reason_label')}</p>
-                <p class="reason-text">{denialReason}</p>
-            </div>
+        <PublishSummary showTriggers={true}/>
+
+        {#if underReview}
+            <Alert
+                icon={TaskEdit01Icon}
+                size="small"
+                title={__('assistants.builder.publish.state.under_review')}
+                description={__('assistants.builder.publish.locked_hint')}
+            />
+        {:else if prepared}
+            <Alert
+                icon={TaskEdit01Icon}
+                size="small"
+                title={__('assistants.builder.publish.state.in_preparation')}
+                description={prepared.filesFailed
+                    ? __('assistants.builder.publish.pipeline_files_failed')
+                    : __('assistants.builder.publish.pipeline_in_preparation')}
+            />
+            {#if !canAbort}
+                <p class="meta">{__('assistants.builder.publish.pipeline_public_hint')}</p>
+            {/if}
+        {:else if denied}
+            <Alert
+                tone="error"
+                icon={AlertCircleIcon}
+                size="small"
+                title={__('assistants.builder.publish.state.denied')}
+                description={denied.message ?? undefined}
+            />
+            <p class="meta">{__('assistants.builder.publish.denied.hint')}</p>
         {/if}
 
-        {#if !permanentlyDenied}
-            <ReleaseStage/>
-
-            <BuilderInput
-                type="fullWidthToggle"
-                label={__('assistants.builder.publish.input_allow_remix')}
-                description={__('assistants.builder.publish.input_allow_remix_description')}
-                assistantValueKey="allowRemix"
-                />
-        {/if}
+        <BuilderInput
+            type="fullWidthToggle"
+            label={__('assistants.builder.publish.input_allow_remix')}
+            description={__('assistants.builder.publish.input_allow_remix_description')}
+            assistantValueKey="allowRemix"
+            disabled={builder.draftLocked}
+        />
 
         <!--  ------------------------------------   -->
 
-        <PublishSummary showTriggers={requiresReview}/>
+        <section class="timeline" aria-labelledby="publish-timeline-title">
+            <h4 class="u-label" id="publish-timeline-title">{__('assistants.builder.publish.timeline_title')}</h4>
+            {#if timeline.length === 0}
+                <p class="meta">{__('assistants.builder.publish.timeline_empty')}</p>
+            {:else}
+                <ol class="rows">
+                    {#each timeline as submission (submission.id)}
+                        <li class="row">
+                            <StatusPill
+                                tone={reviewPillTone(submission.status)}
+                                label={__(`assistants.review.status.${submission.status}`)}
+                            />
+                            {#if submission.requestedReleaseStage}
+                                <span class="stage">{__(`assistants.release_stage.${submission.requestedReleaseStage}`)}</span>
+                            {/if}
+                            {#if submission.submittedAt}
+                                <time datetime={submission.submittedAt}>{formatDate(submission.submittedAt)}</time>
+                            {/if}
+                            {#if submission.message}
+                                <p class="message">{submission.message}</p>
+                            {/if}
+                        </li>
+                    {/each}
+                </ol>
+            {/if}
+        </section>
 
         <!--  ------------------------------------   -->
 
-        {#if requiresReview}
+        {#if status !== 'blocked'}
             <Alert
                 icon={CheckListIcon}
                 size="small"
@@ -95,33 +149,49 @@ let requiresReview = $derived(
                 description={`${__('assistants.builder.publish.review_info.description')} ${__('assistants.builder.publish.review_info.note')}`}
             />
         {/if}
-
-        <!--  ------------------------------------   -->
-
-        {#if !permanentlyDenied}
-            <BuilderInput
-                type="textarea"
-                label={__('assistants.builder.publish.input_version_note')}
-                name="versionshinweis"
-                placeholder={__('assistants.builder.publish.input_version_note_placeholder')}
-                hint={__('assistants.builder.publish.input_version_note_hint')}
-                assistantValueKey="submissionNote"
-                />
-
-        {/if}
-
     </div>
 </div>
 
 <style>
-    .denial-reason {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-    }
-    .denial-reason .reason-text {
+    .meta {
         margin: 0;
         font-size: var(--font-size-sm);
+        color: var(--color-text-muted);
+    }
+
+    .timeline {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .rows {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    /* One submission per row: verdict, the stage it asked for, when, and what the reviewer said. */
+    .row {
+        display: grid;
+        grid-template-columns: auto auto 1fr;
+        align-items: center;
+        gap: var(--space-3);
+        font-size: var(--font-size-sm);
+    }
+
+    .row time {
+        color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
+        justify-self: end;
+    }
+
+    .message {
+        grid-column: 1 / -1;
+        margin: 0;
         color: var(--color-text-muted);
     }
 </style>

@@ -4,16 +4,14 @@ import type { Assistant } from "$plugins/assistants/types/assistant";
 /**
  * The assistant under test. Callers hand in an accessor (not a snapshot) so
  * the test chat always reflects the current value — the builder passes its
- * live `draft` so unsaved edits stream immediately, the store's detail page
- * passes its fetched assistant.
+ * live `draft`, the store's detail page passes its fetched assistant.
  *
- * Saved assistants (a non-null `handle`) stream through the assistant
- * route: the payload carries `hawkiExtensions.assistant_handle`, and the
- * backend composes the run from the assistant row (system prompt module
- * stack, ambient knowledge tool, capabilities, attached tools, model
- * selection policy). Only never-saved drafts fall back to the legacy
- * raw-fields payload — and knowledge files cannot exist before the first
- * save anyway, since attachments need an assistant row.
+ * Both stream through the assistant route, and the backend composes the run
+ * from the row the payload addresses (system prompt module stack, ambient
+ * knowledge tool, capabilities, attached tools, model selection policy) —
+ * see `buildStreamRequestBody`: the builder addresses its **draft row**, the
+ * detail page the **live release** by handle. Tools therefore never come
+ * from the payload on either surface.
  */
 /**
  * What the chat talks to: `test` chats with the assistant under test, `guide`
@@ -47,10 +45,17 @@ export type ChatConfigApi = {
      * chips render without a jump target.
      */
     readonly openField: ((key: RequiredFieldKey) => void) | undefined;
+    /**
+     * Runs before a turn is sent. The builder flushes its autosave here: the
+     * backend composes the run from the saved draft row, so an edit still in
+     * the debounce pipeline would otherwise not be in the conversation.
+     */
+    readonly beforeSend?: () => unknown | Promise<unknown>;
 };
 
 export type ChatConfigOptions = {
     readonly openField?: (key: RequiredFieldKey) => void;
+    readonly beforeSend?: () => unknown | Promise<unknown>;
 };
 
 const KEY = Symbol("chat-config");
@@ -84,6 +89,7 @@ export const createChatConfig = (
         return variant === "test" ? deriveMissingRequired(getAssistant()) : [];
     },
     openField: options.openField,
+    beforeSend: options.beforeSend,
 });
 
 export const provideChatConfig = (

@@ -16,17 +16,19 @@ export type ReviewPillTone = 'info' | 'safe' | 'warning' | 'error';
 export type ReviewAlertTone = 'neutral' | 'info' | 'warning' | 'error';
 
 const PILL_TONES: Record<string, ReviewPillTone> = {
-    pending: 'warning',
+    open: 'info',
+    in_progress: 'warning',
     approved: 'safe',
-    needs_revision: 'error',
-    denied: 'error'
+    denied: 'error',
+    canceled: 'info'
 };
 
 const ALERT_TONES: Record<string, ReviewAlertTone> = {
-    pending: 'warning',
+    open: 'info',
+    in_progress: 'info',
     approved: 'neutral',
-    needs_revision: 'error',
-    denied: 'error'
+    denied: 'error',
+    canceled: 'neutral'
 };
 
 /** StatusPill's tone for a review status (pill form: approved = safe). */

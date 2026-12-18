@@ -1,0 +1,127 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Assistant;
+
+use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
+use App\Services\Assistant\Events\AssistantDraftCreatedEvent;
+use App\Services\Assistant\Events\AssistantDraftDiscardedEvent;
+use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
+use App\Services\Assistant\Exceptions\AssistantDraftNotDiscardableException;
+use App\Services\Assistant\Exceptions\AssistantReleaseRowMissingException;
+use App\Services\Assistant\Repositories\AssistantDraftRepository;
+use App\Services\Assistant\Repositories\AssistantRepository;
+use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
+use Illuminate\Container\Attributes\Singleton;
+use Illuminate\Contracts\Events\Dispatcher;
+
+/**
+ * @api
+ */
+#[Singleton]
+readonly class AssistantDraftService
+{
+    public function __construct(
+        private AssistantRepository $assistantRepository,
+        private AssistantDraftRepository $draftRepository,
+        private Dispatcher $events,
+    ) {
+    }
+
+    /**
+     * The builder's "create draft" entry point: a fresh draft from the
+     * release row when one exists, an empty draft otherwise (an assistant
+     * that never released, or whose only draft was discarded).
+     */
+    public function createDraft(Assistant $identity): AssistantVersion
+    {
+        if (null === $this->assistantRepository->releaseRow($identity->id)) {
+            return $this->createEmpty($identity);
+        }
+
+        return $this->createFromRelease($identity);
+    }
+
+    public function createEmpty(Assistant $identity): AssistantVersion
+    {
+        return $this->draftRepository->transaction(function () use ($identity): AssistantVersion {
+            $locked = $this->assistantRepository->lockForUpdate($identity) ?? $identity;
+            $this->assertDraftUnlocked($locked->id);
+
+            $existing = $this->assistantRepository->draftRow($locked->id);
+            if (null !== $existing) {
+                $this->draftRepository->deleteCascade($existing);
+            }
+
+            $draft = $this->draftRepository->createEmpty($locked);
+
+            $this->draftRepository->afterCommit(function () use ($locked, $draft): void {
+                $this->events->dispatch(new AssistantDraftCreatedEvent($locked, $draft));
+            });
+
+            return $draft;
+        });
+    }
+
+    public function createFromRelease(Assistant $identity): AssistantVersion
+    {
+        return $this->draftRepository->transaction(function () use ($identity): AssistantVersion {
+            $locked = $this->assistantRepository->lockForUpdate($identity) ?? $identity;
+            $this->assertDraftUnlocked($locked->id);
+
+            $releaseRow = $this->assistantRepository->releaseRow($locked->id);
+            if (null === $releaseRow) {
+                throw AssistantReleaseRowMissingException::forAssistant($locked->id);
+            }
+
+            $existing = $this->assistantRepository->draftRow($locked->id);
+            if (null !== $existing) {
+                $this->draftRepository->deleteCascade($existing);
+            }
+
+            $draft = $this->draftRepository->cloneRow(
+                $releaseRow,
+                AssistantReleaseState::DRAFT,
+                AssistantReleaseStage::DRAFT,
+            );
+            $copyMap = $this->draftRepository->cloneChildren($releaseRow, $draft);
+
+            $this->draftRepository->afterCommit(function () use ($locked, $draft, $copyMap): void {
+                $this->events->dispatch(new AssistantDraftCreatedEvent($locked, $draft, $copyMap));
+            });
+
+            return $draft;
+        });
+    }
+
+    public function discard(AssistantVersion $draft): void
+    {
+        if (AssistantReleaseState::DRAFT !== $draft->release_state) {
+            throw AssistantDraftNotDiscardableException::forState($draft->release_state);
+        }
+
+        $this->draftRepository->transaction(function () use ($draft): void {
+            $identity = $draft->assistant;
+            $locked = $this->assistantRepository->lockForUpdate($identity) ?? $identity;
+            $this->assertDraftUnlocked($locked->id);
+
+            $discardedId = $draft->id;
+            $this->draftRepository->deleteCascade($draft);
+
+            $this->draftRepository->afterCommit(function () use ($locked, $discardedId): void {
+                $this->events->dispatch(new AssistantDraftDiscardedEvent($locked, $discardedId));
+            });
+        });
+    }
+
+    private function assertDraftUnlocked(int $assistantId): void
+    {
+        $reason = $this->assistantRepository->draftLockReason($assistantId);
+        if (null !== $reason) {
+            throw AssistantDraftLockedException::forReason($reason);
+        }
+    }
+}

@@ -34,12 +34,15 @@ class UserRemovalListenerTest extends TestCase
         ]);
         // A private assistant with a pending publication request: the current
         // stage decides, so it is deleted along with its review request.
-        $pendingRelease = Assistant::factory()->create([
+        $pendingRelease = Assistant::factory()->withDraft()->create([
             'creator_id' => $user->id,
             'release_stage' => AssistantReleaseStage::PRIVATE,
-            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL,
         ]);
-        $pendingRelease->assistantReview()->create();
+        $pendingRelease->reviews()->create([
+            'assistant_version_id' => $pendingRelease->draft()->firstOrFail()->id,
+            'requested_release_stage' => AssistantReleaseStage::ORGANIZATIONAL,
+            'status' => 'open',
+        ]);
 
         $this->fireListener($user);
 
@@ -64,8 +67,18 @@ class UserRemovalListenerTest extends TestCase
 
         $this->fireListener($user);
 
-        static::assertDatabaseHas('assistants', ['id' => $organizational->id, 'release_stage' => 'organizational']);
-        static::assertDatabaseHas('assistants', ['id' => $federated->id, 'release_stage' => 'federated']);
+        static::assertDatabaseHas('assistants', ['id' => $organizational->id]);
+        static::assertDatabaseHas('assistant_versions', [
+            'assistant_id' => $organizational->id,
+            'release_state' => 'release',
+            'release_stage' => 'organizational',
+        ]);
+        static::assertDatabaseHas('assistants', ['id' => $federated->id]);
+        static::assertDatabaseHas('assistant_versions', [
+            'assistant_id' => $federated->id,
+            'release_state' => 'release',
+            'release_stage' => 'federated',
+        ]);
         static::assertDatabaseHas('users', ['id' => $user->id, 'isRemoved' => 0]);
     }
 
@@ -78,8 +91,9 @@ class UserRemovalListenerTest extends TestCase
             'creator_id' => $user->id,
             'release_stage' => AssistantReleaseStage::PRIVATE,
         ]);
+        $privateVersion = $private->release()->firstOrFail();
         $private->sharedUsers()->attach($other->id);
-        $private->assistantAttachments()->create([
+        $privateVersion->assistantAttachments()->create([
             'uuid' => 'user-removal-listener-test-uuid',
             'name' => 'knowledge.pdf',
             'type' => 'document',
@@ -90,7 +104,7 @@ class UserRemovalListenerTest extends TestCase
         $this->fireListener($user);
 
         static::assertDatabaseMissing('assistants', ['id' => $private->id]);
-        static::assertDatabaseMissing('assistant_attachments', ['assistant_id' => $private->id]);
+        static::assertDatabaseMissing('assistant_attachments', ['assistant_version_id' => $privateVersion->id]);
         static::assertDatabaseMissing('assistant_shared_users', ['assistant_id' => $private->id, 'user_id' => $other->id]);
     }
 

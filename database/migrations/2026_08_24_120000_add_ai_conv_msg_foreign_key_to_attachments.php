@@ -14,9 +14,11 @@ return new class() extends Migration {
     public function up(): void
     {
         Schema::table('attachments', static function (Blueprint $table): void {
+            // Compared without separators: MySQL unescapes backslashes inside
+            // string literals, SQLite does not — both engines agree this way.
             $table->unsignedBigInteger('ai_conv_msg_id')
                 ->nullable()
-                ->storedAs("CASE WHEN attachable_type = 'App\\\\Models\\\\AiConvMsg' THEN attachable_id ELSE NULL END")
+                ->storedAs("CASE WHEN REPLACE(attachable_type, CHAR(92), '') = 'AppModelsAiConvMsg' THEN attachable_id ELSE NULL END")
                 ->after('attachable_type');
 
             $table->foreign('ai_conv_msg_id')

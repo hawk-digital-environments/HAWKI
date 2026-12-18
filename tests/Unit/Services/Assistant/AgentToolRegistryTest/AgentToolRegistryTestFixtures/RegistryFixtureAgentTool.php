@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\Assistant\AgentToolRegistryTest\AgentToolRegistryTestFixtures;
 
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Assistant\Contracts\AgentTool;
 
@@ -19,17 +19,17 @@ final class RegistryFixtureAgentTool implements AgentTool
         return 'fixture_capability';
     }
 
-    public function isAvailable(Assistant $assistant, ?User $actor = null): bool
+    public function isAvailable(AssistantVersion $version, ?User $actor = null): bool
     {
         return true;
     }
 
-    public function toolTransferStrings(Assistant $assistant, ?User $actor = null): array
+    public function toolTransferStrings(AssistantVersion $version, ?User $actor = null): array
     {
         return [];
     }
 
-    public function usageInstructions(Assistant $assistant, ?User $actor = null): ?string
+    public function usageInstructions(AssistantVersion $version, ?User $actor = null): ?string
     {
         return null;
     }

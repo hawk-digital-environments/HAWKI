@@ -35,8 +35,12 @@ class ClientSchemaGenerator
      * Mirrors SchemaBuilder::DB_ENUMS so the client schema includes them.
      */
     private const DB_ENUMS = [
-        'assistants' => [
+        'assistant-versions' => [
+            'release_state' => ['draft', 'approved', 'release'],
             'release_stage' => ['draft', 'private', 'organizational', 'federated'],
+        ],
+        'assistant-reviews' => [
+            'status' => ['open', 'in_progress', 'approved', 'denied', 'canceled'],
         ],
         'ai-tools' => [
             'type' => ['mcp', 'function'],
@@ -57,9 +61,6 @@ class ClientSchemaGenerator
                 'is_favorite' => [
                     ['method' => 'POST', 'path' => '/api/hawki/v1/assistants/{id}/actions/favorite'],
                     ['method' => 'DELETE', 'path' => '/api/hawki/v1/assistants/{id}/actions/favorite'],
-                ],
-                'release_stage' => [
-                    ['method' => 'POST', 'path' => '/api/hawki/v1/assistants/{id}/actions/release'],
                 ],
             ],
         ],
@@ -183,6 +184,10 @@ class ClientSchemaGenerator
         $resource['schema'] = $this->buildJsonSchema($attributeFields, $fieldConstraints, $requiredFields, $defaults, $type);
         $resource['relationships'] = $this->buildRelationships($relationshipFields, $validatedFields, $actionRoutes, $type);
         $resource['actions'] = $this->buildActions($type, $actionRoutes, $user);
+
+        if ([] !== ($transitions = $this->buildTransitions($type, $user))) {
+            $resource['transitions'] = $transitions;
+        }
         $resource['filters'] = $this->buildFilters($schema);
         $resource['sortable'] = $this->buildSortable($schema);
         $resource['includable'] = $this->buildIncludable($schema);
@@ -934,6 +939,45 @@ class ClientSchemaGenerator
         }
 
         return $formatted;
+    }
+
+    /**
+     * The state-machine transitions exposed by a resource
+     * (/{type}/{id}/transitions/{name}): data-less POSTs, closed by the
+     * route's name constraint. Resources without such routes report none.
+     *
+     * @return list<array{name: string, method: string, url: string, allowed: bool}>
+     */
+    private function buildTransitions(string $type, ?Authenticatable $user): array
+    {
+        $prefix = $this->routePrefix();
+        $pattern = '#^' . preg_quote("{$prefix}/{$type}", '#') . '/\{[^}]+\}/transitions/\{([^}]+)\}$#';
+        $transitions = [];
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            if (!\in_array('POST', $route->methods(), true) || !preg_match($pattern, $route->uri(), $m)) {
+                continue;
+            }
+
+            $constraint = $route->wheres[$m[1]] ?? null;
+
+            if (!\is_string($constraint) || '' === $constraint) {
+                continue;
+            }
+
+            foreach (explode('|', $constraint) as $name) {
+                $transitions[] = [
+                    'name' => $name,
+                    'method' => 'POST',
+                    'url' => $this->urlPrefix() . "/{$type}/{id}/transitions/{$name}",
+                    'allowed' => null !== $user,
+                ];
+            }
+
+            break;
+        }
+
+        return $transitions;
     }
 
     /**

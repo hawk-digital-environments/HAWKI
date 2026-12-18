@@ -8,36 +8,59 @@ use App\Models\Assistants\AssistantReview;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\System\Database\Eloquent\Repositories\AbstractRepository;
 use App\Services\System\Database\Eloquent\Repositories\Attributes\UseModel;
+use Illuminate\Database\DatabaseManager;
 
 #[UseModel(AssistantReview::class)]
 class AssistantReviewRepository extends AbstractRepository
 {
-    public function find(AssistantReview $review): AssistantReview
-    {
-        return $review->load('assistant');
+    public function __construct(
+        private readonly DatabaseManager $db,
+    ) {
     }
 
     /**
-     * Re-fetch the review by key under a row lock, so parallel decisions
-     * serialise inside the caller's transaction. Null when the review row
-     * vanished between the caller's fetch and this lock (a lost race).
+     * @template TReturn
+     *
+     * @param callable(): TReturn $callback
+     *
+     * @return TReturn
      */
+    public function transaction(callable $callback): mixed
+    {
+        return $this->db->transaction($callback);
+    }
+
+    public function afterCommit(callable $callback): void
+    {
+        $this->db->afterCommit($callback);
+    }
+
+    public function find(AssistantReview $review): AssistantReview
+    {
+        return $review->load(['assistant', 'assistantVersion']);
+    }
+
     public function lockForUpdate(AssistantReview $review): ?AssistantReview
     {
         return $this->getQuery()->whereKey($review->getKey())->lockForUpdate()->first();
     }
 
-    public function updateOrCreateForAssistant(int $assistantId, array $data): AssistantReview
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function create(array $data): AssistantReview
     {
-        $review = $this->getQuery()->where('assistant_id', $assistantId)->first()
-            ?? (new AssistantReview())->forceFill(['assistant_id' => $assistantId]);
-
-        // status/assistant_id are intentionally not mass-assignable.
-        $review->forceFill($data)->save();
+        /** @var AssistantReview $review */
+        $review = AssistantReview::unguarded(
+            static fn (): AssistantReview => AssistantReview::query()->create($data),
+        );
 
         return $review;
     }
 
+    /**
+     * @param array<string, mixed> $data
+     */
     public function update(AssistantReview $review, array $data): AssistantReview
     {
         $review->forceFill($data)->save();
@@ -45,17 +68,24 @@ class AssistantReviewRepository extends AbstractRepository
         return $review;
     }
 
-    public function deleteReviewForAssistantUnlessDenied(int $assistantId): void
+    public function openReviewFor(int $assistantId): ?AssistantReview
     {
-        // Both denial variants stick: a denied review must survive the demotion
-        // to private that the denial itself triggers (see AssistantReleaseStatus),
-        // and a needs_revision review must survive so the creator can resubmit.
-        $this->getQuery()
+        return $this->getQuery()
             ->where('assistant_id', $assistantId)
-            ->whereNotIn('status', [
-                AssistantReviewStatus::DENIED->value,
-                AssistantReviewStatus::NEEDS_REVISION->value,
+            ->whereIn('status', [
+                AssistantReviewStatus::OPEN->value,
+                AssistantReviewStatus::IN_PROGRESS->value,
             ])
-            ->delete();
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    public function hasApprovedReviewForVersion(int $assistantId, int $approvedVersionId): bool
+    {
+        return $this->getQuery()
+            ->where('assistant_id', $assistantId)
+            ->where('assistant_version_id', $approvedVersionId)
+            ->where('status', AssistantReviewStatus::APPROVED->value)
+            ->exists();
     }
 }

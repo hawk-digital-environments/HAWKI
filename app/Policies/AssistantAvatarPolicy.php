@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAvatar;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Policies\Traits\AuthorizesCreationAgainstRelatedTrait;
 use App\Policies\Traits\AuthorizeViewAnyForUserTrait;
@@ -16,29 +16,34 @@ class AssistantAvatarPolicy
     use HandlesAuthorization;
     use AuthorizesCreationAgainstRelatedTrait;
     use AuthorizeViewAnyForUserTrait;
-    
+
     public function view(User $user, AssistantAvatar $avatar): bool
     {
-        return app(AssistantPolicy::class)->view($user, $avatar->assistant);
+        return $this->versions()->view($user, $avatar->assistantVersion);
     }
 
-    public function viewAssistant(User $user, AssistantAvatar $avatar): bool
+    public function viewAssistantVersion(User $user, AssistantAvatar $avatar): bool
     {
-        return app(AssistantPolicy::class)->view($user, $avatar->assistant);
+        return $this->view($user, $avatar);
     }
 
     public function create(User $user): bool
     {
-        return $this->authorizeCreationAgainstRelated('assistant', Assistant::class, 'update');
+        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'update');
     }
 
     public function update(User $user, AssistantAvatar $avatar): bool
     {
-        return app(AssistantPolicy::class)->update($user, $avatar->assistant);
+        return $this->versions()->updateDraft($user, $avatar->assistantVersion);
     }
 
     public function delete(User $user, AssistantAvatar $avatar): bool
     {
-        return app(AssistantPolicy::class)->update($user, $avatar->assistant);
+        return $this->update($user, $avatar);
+    }
+
+    private function versions(): AssistantVersionPolicy
+    {
+        return app(AssistantVersionPolicy::class);
     }
 }

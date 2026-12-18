@@ -51,6 +51,11 @@ readonly class StoredFileIdentifier implements \Stringable, \JsonSerializable
     {
     }
 
+    public function withUuid(string $uuid): self
+    {
+        return new self($this->category, $uuid, $this->extension);
+    }
+
     /**
      * @inheritDoc
      */

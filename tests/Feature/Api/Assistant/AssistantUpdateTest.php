@@ -4,26 +4,29 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api\Assistant;
 
-use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Models\Ai\AiModel;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantTag;
+use App\Models\Assistants\AssistantVersion;
+use App\Models\Organization;
 use App\Models\User;
-use App\Services\Assistant\Listeners\AssistantUpdatedVersion;
-use App\Services\Assistant\Listeners\UnpublishReleasedAssistantOnEdit;
+use App\Services\Assistant\Events\AssistantUpdatedEvent;
+use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
-use App\Services\System\Time\CarbonClock;
-use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\CoversNothing;
-use Symfony\Component\Clock\MockClock;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
 use Tests\TestCase;
 
+/**
+ * Writes split along the identity/content line: the identity takes the
+ * handle (writable until release), every content write lands on the draft row.
+ */
 #[CoversNothing()]
 class AssistantUpdateTest extends TestCase
 {
@@ -37,360 +40,222 @@ class AssistantUpdateTest extends TestCase
         date_default_timezone_set('UTC');
     }
 
-    public function testCanUpdateAssistant(): void
-    {
-        Event::fake(AssistantUpdatedEvent::class);
-        Event::assertListening(AssistantUpdatedEvent::class, AssistantUpdatedVersion::class);
-        Event::assertListening(AssistantUpdatedEvent::class, UnpublishReleasedAssistantOnEdit::class);
+    // --- Identity: the handle, writable until release ---
 
+    public function testTheHandleIsRepeatableWhileTheAssistantDrafts(): void
+    {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'remixed_creator_id' => null]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => null]);
 
         $this->actingAsUser($user);
 
-        $response = $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-            'description' => 'Updated description.',
+        // Regression: the update branch must accept handles without a leading "@".
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'new-handle',
         ]))
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'new-handle');
 
-        $assistant->refresh();
-        $response->assertJson([
-            'data' => [
-                'id' => (string) $assistant->id,
-                'type' => 'assistants',
-                'attributes' => [
-                    'name' => 'Updated Name',
-                    'description' => 'Updated description.',
-                    'handle' => $assistant->handle,
-                    'system_prompt' => $assistant->system_prompt,
-                    'greeting' => $assistant->greeting,
-                    'detail_description' => $assistant->detail_description,
-                    'allow_remix' => (int) $assistant->allow_remix,
-                    'allow_model_select' => (int) $assistant->allow_model_select,
-                    'release_stage' => $assistant->release_stage->value,
-                    'model' => $assistant->model,
-                    'max_tokens' => $assistant->max_tokens,
-                    'temp' => $assistant->temp,
-                    'top_p' => $assistant->top_p,
-                    'created_at' => $assistant->created_at->toJson(),
-                    'updated_at' => $assistant->updated_at->toJson(),
-                ],
-            ],
-        ]);
+        // Repeatable: a generated handle stays correctable while drafting.
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'renamed',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
 
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'name' => 'Updated Name',
-        ]);
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'renamed']);
     }
 
-    public function testCannotUpdateOthersAssistant(): void
+    public function testAnEmptiedHandleIsStoredAsNull(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'stable-handle']);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => null,
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => '',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
+
+        // Never an empty string: the unique index would read it as a taken handle.
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => null]);
+
+        // A second emptied handle is no duplicate, so it stores as null as well.
+        $other = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'second-handle']);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$other->id}", $this->identityDocument($other, [
+            'handle' => '',
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', null);
+    }
+
+    public function testAHandleWriteIsRejectedWhileAReviewIsPending(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id, 'handle' => 'first-handle']);
+        $draft = $assistant->draft()->firstOrFail();
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
+            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $draft->id,
+            'status' => AssistantReviewStatus::OPEN,
+        ]));
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'renamed',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (review_pending) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'first-handle']);
+    }
+
+    public function testAHandleWriteIsRejectedWhileAReleaseIsInPreparation(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id, 'handle' => 'first-handle']);
+
+        $this->actingAsUser($owner);
+        $this->startPrivateRelease($assistant)->assertOk();
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'renamed',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (release_in_preparation) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'first-handle']);
+    }
+
+    public function testAHandleWriteIsRejectedOnceAReleaseRowExists(): void
+    {
+        $organization = Organization::create(['name' => 'Handle Org']);
+        $admin = User::factory()->create();
+        $organization->users()->attach($admin, ['role' => 'admin']);
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::ORGANIZATIONAL)->create([
+            'creator_id' => $user->id,
+            'organization_id' => $organization->id,
+            'handle' => 'live-handle',
+        ]);
+
+        $this->actingAsUser($user);
+
+        $rejectsRename = function () use ($assistant): void {
+            $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+                'handle' => 'renamed',
+            ]))
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (released) and cannot be changed.');
+        };
+
+        $rejectsRename();
+
+        // Whatever the stage: unpublishing does not give the handle back.
+        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/unpublish", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => []],
+        ])->assertOk();
+
+        $this->actingAsUser($user);
+        $rejectsRename();
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'live-handle']);
+    }
+
+    public function testADenialBeforeTheFirstReleaseReturnsTheHandleToWritable(): void
+    {
+        Queue::fake();
+
+        $organization = Organization::create(['name' => 'Handle Org']);
+        $author = User::factory()->create();
+        $organization->users()->attach($author);
+        $admin = User::factory()->create();
+        $organization->users()->attach($admin, ['role' => 'admin']);
+        $assistant = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $author->id,
+            'organization_id' => $organization->id,
+            'handle' => 'first-handle',
+        ]);
+
+        $this->actingAsUser($author);
+        $reviewId = $this->submitForReview($assistant);
+        $rename = fn () => $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, ['handle' => 'renamed']));
+
+        $rename()->assertUnprocessable();
+
+        $this->actingAsUser($admin);
+        $this->decideReview($reviewId, 'deny');
+
+        $this->actingAsUser($author);
+        $rename()
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
+    }
+
+    public function testAnAbortedPrivateReleaseReturnsTheHandleToWritable(): void
+    {
+        Queue::fake();
+
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id, 'handle' => 'first-handle']);
+
+        $this->actingAsUser($owner);
+        $this->startPrivateRelease($assistant)->assertOk();
+        $rename = fn () => $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, ['handle' => 'renamed']));
+
+        $rename()->assertUnprocessable();
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/abort-release")->assertOk();
+
+        $rename()
+            ->assertOk()
+            ->assertJsonPath('data.attributes.handle', 'renamed');
+    }
+
+    public function testTheModelItselfRejectsAHandleChangeOnceReleased(): void
+    {
+        $assistant = Assistant::factory()->released()->create(['handle' => 'live-handle']);
+
+        $this->expectException(AssistantHandleLockedException::class);
+
+        $assistant->update(['handle' => 'moved']);
+    }
+
+    public function testCannotUpdateOthersAssistantIdentity(): void
     {
         $owner = User::factory()->create();
         $other = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id, 'handle' => null]);
 
         $this->actingAsUser($other);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Hacked',
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
+            'handle' => 'hijacked',
         ]))
             ->assertForbidden()
             ->assertJson(['errors' => [['detail' => 'This action is unauthorized.']]]);
     }
 
-    public function testUpdateAssistantRecordsChangeInVersion(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-        ]))
-            ->assertOk();
-
-        // Within the debounce window the change merges into the latest version.
-        $versions = $assistant->fresh()->assistantVersions;
-        static::assertCount(1, $versions);
-        static::assertEquals(['name'], $versions->first()->changed_keys);
-        static::assertSame('', $versions->first()->text);
-    }
-
-    public function testItMergesMultipleUpdatesWithinTheWindowIntoOneVersion(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-
-        $this->actingAsUser($user);
-
-        // Two updates affecting different keys within the window merge their keys
-        // into a single version entry.
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'v2',
-        ]))
-            ->assertOk();
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'description' => 'changed description',
-        ]))
-            ->assertOk();
-
-        $versions = $assistant->fresh()->assistantVersions()->orderBy('version')->get();
-
-        static::assertCount(1, $versions);
-        static::assertEquals(['description', 'name'], $versions[0]->changed_keys);
-        static::assertSame('', $versions[0]->text);
-    }
-
-    public function testItAccumulatesChangesOnTheDraftRowRegardlessOfTiming(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-
-        $this->actingAsUser($user);
-
-        // Drive the app clock so advancing past the old debounce window is
-        // provable — the draft row must remain the single accumulator.
-        $clock = new MockClock();
-        $this->app->instance(CarbonClockInterface::class, new CarbonClock($clock));
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'first',
-        ]))
-            ->assertOk();
-
-        // Advance past the debounce window the previous journal-style
-        // implementation used (default 10s) — no new version row appears.
-        $clock->sleep(11);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'description' => 'second',
-        ]))
-            ->assertOk();
-
-        $versions = $assistant->fresh()->assistantVersions()->orderBy('version')->get();
-        static::assertCount(1, $versions);
-        static::assertSame('0.0', $versions[0]->version);
-        static::assertEquals(['description', 'name'], $versions[0]->changed_keys);
-    }
-
-    public function testItExtendsTheWindowOnEachChange(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-
-        $this->actingAsUser($user);
-
-        // Drive the listener's clock from a controllable MockClock so the
-        // debounce window can be advanced deterministically. The listener reads
-        // and writes time solely through this injected clock, so advancing the
-        // MockClock moves both "now" and the version's updated_at in lockstep.
-        $clock = new MockClock();
-        $this->app->instance(CarbonClockInterface::class, new CarbonClock($clock));
-
-        // Each merged change refreshes updated_at, sliding the window forward.
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'a',
-        ]))->assertOk();
-
-        $clock->sleep(9);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'description' => 'b',
-        ]))->assertOk();
-
-        $clock->sleep(9);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'greeting' => 'c',
-        ]))->assertOk();
-
-        // All three changes collapsed into the single (baseline) version via the sliding window.
-        $versions = $assistant->fresh()->assistantVersions;
-        static::assertCount(1, $versions);
-        static::assertEquals(['description', 'greeting', 'name'], $versions->first()->changed_keys);
-    }
-
-    public function testRapidSameKeyUpdatesAreDebouncedIntoOneVersion(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'first',
-        ]))
-            ->assertOk();
-
-        $initialVersionCount = $assistant->fresh()->assistantVersions()->count();
-
-        // A second update affecting the same key within the debounce window is collapsed.
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'second',
-        ]))
-            ->assertOk();
-
-        static::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-    }
-
-    public function testCanUpdateAssistantWithTags(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
-        $tagOne = AssistantTag::create(['text' => 'tag-one']);
-        $tagTwo = AssistantTag::create(['text' => 'tag-two']);
-        $assistant->assistantTags()->attach([$tagOne->id, $tagTwo->id]);
-
-        $this->actingAsUser($user);
-
-        $response = $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_tags", $this->updatePayload($assistant, [
-            'name' => $assistant->name,
-        ]))
-            ->assertOk();
-
-        $assistant->refresh();
-        static::assertEquals(2, $assistant->assistantTags()->count());
-        static::assertTrue($assistant->assistantTags->pluck('text')->contains('tag-one'));
-        static::assertTrue($assistant->assistantTags->pluck('text')->contains('tag-two'));
-    }
-
-    public function testItUnpublishesAReleasedAssistantOnUpdate(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-            'reason' => 'Looks good',
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-        ]))
-            ->assertOk();
-
-        // The first content edit demotes the released assistant to private:
-        // the change never reaches users, and the creator must resubmit for
-        // review before it is published again.
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->fresh()->release_stage);
-        static::assertNull($assistant->fresh()->requested_release_stage);
-
-        // The stage-change cascade tears down the non-denied review.
-        $this->assertDatabaseMissing('assistant_reviews', ['assistant_id' => $assistant->id]);
-    }
-
-    public function testUpdateDoesNotCreateReviewWhenNoneExists(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-        ]))
-            ->assertOk();
-
-        $this->assertDatabaseMissing('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-        ]);
-    }
-
-    public function testUpdateDoesNotIncrementVersionWhenDraft(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-        ]))
-            ->assertOk();
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'name' => 'Updated Name',
-        ]);
-
-        static::assertCount(1, $assistant->fresh()->assistantVersions);
-    }
-
-    public function testUpdateDoesNotResetReviewWhenDraft(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-            'reason' => 'Looks good',
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'name' => 'Updated Name',
-        ]))
-            ->assertOk();
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-            'reason' => 'Looks good',
-        ]);
-    }
-
-    public function testCanUpdateAssistantHandleWithoutLeadingAt(): void
-    {
-        // Regression: the update branch previously required a leading "@" in the
-        // handle regex, so valid handles without it were rejected on PATCH even
-        // though create accepted them. The create and update regexes must agree.
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'handle' => 'old-handle',
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
-            'handle' => 'new-handle',
-        ]))
-            ->assertOk();
-
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
-            'handle' => 'new-handle',
-        ]);
-    }
-
     public function testUpdateRejectsHandleWithLeadingAt(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'handle' => 'old-handle',
-        ]);
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'handle' => null]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
             'handle' => '@invalid',
         ]))
             ->assertUnprocessable()
@@ -400,50 +265,194 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsInvalidHandleFormat(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'handle' => 'old-handle',
-        ]);
+        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'handle' => null]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->identityDocument($assistant, [
             'handle' => 'in valid',
         ]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/handle');
     }
 
-    public function testCanUpdateAssistantCapabilities(): void
+    // --- Content: the draft row ---
+
+    public function testCanUpdateDraftContent(): void
+    {
+        Event::fake([AssistantUpdatedEvent::class]);
+
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
+
+        $this->actingAsUser($user);
+
+        $response = $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
+            'name' => 'Updated Name',
+            'description' => 'Updated description.',
+        ]))
+            ->assertOk();
+
+        $response->assertJsonPath('data.id', (string) $draft->id);
+        $response->assertJsonPath('data.attributes.name', 'Updated Name');
+        $response->assertJsonPath('data.attributes.release_state', 'draft');
+
+        $this->assertDatabaseHas('assistant_versions', [
+            'id' => $draft->id,
+            'name' => 'Updated Name',
+            'description' => 'Updated description.',
+            'system_prompt' => $draft->getRawOriginal('system_prompt'),
+        ]);
+
+        Event::assertDispatched(AssistantUpdatedEvent::class, static fn (AssistantUpdatedEvent $event): bool => $event->version->id === $draft->id
+            && ['name', 'description'] === $event->changedKeys);
+    }
+
+    public function testCannotUpdateOthersDraft(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->firstOrFail();
+
+        $this->actingAsUser($other);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
+            'name' => 'Hacked',
+        ]))
+            ->assertForbidden()
+            ->assertJson(['errors' => [['detail' => 'This action is unauthorized.']]]);
+    }
+
+    public function testEditingTheDraftLeavesTheReleaseRowUntouched(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()
+            ->released(AssistantReleaseStage::ORGANIZATIONAL, ['name' => 'Live Name'])
+            ->withDraft(['name' => 'Draft Name'])
+            ->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
+        $releaseId = $assistant->release()->firstOrFail()->id;
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
+            'name' => 'Edited Draft',
+        ]))
+            ->assertOk();
+
+        $this->assertDatabaseHas('assistant_versions', ['id' => $releaseId, 'name' => 'Live Name', 'release_state' => 'release']);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $draft->id, 'name' => 'Edited Draft', 'release_state' => 'draft']);
+    }
+
+    public function testReleaseRowRejectsContentWrites(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::PRIVATE)->create(['creator_id' => $user->id]);
+        $release = $assistant->release()->firstOrFail();
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$release->id}", $this->versionPayload($release->id, [
+            'name' => 'Edited Live',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Only draft content rows are editable; row ' . $release->id . ' is in release_state "release".');
+
+        $this->assertDatabaseHas('assistant_versions', ['id' => $release->id, 'name' => $assistant->release()->first()->name]);
+    }
+
+    public function testLockedDraftRejectsWritesWithTheLockReason(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
+            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $draft->id,
+            'status' => AssistantReviewStatus::OPEN,
+        ]));
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
+            'name' => 'Nope',
+        ]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant draft is locked (review_pending) and cannot be modified.');
+    }
+
+    public function testCanUpdateDraftTags(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
+        $tag = AssistantTag::firstOrCreate(['text' => 'updated-tag']);
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}?include=assistant_tags", $this->versionPayload($draft->id, [], [
+            'assistant_tags' => $this->toMany('assistant-tags', [$tag->id]),
+        ]))
+            ->assertOk()
+            ->assertJsonPath('data.relationships.assistant_tags.data.0.id', (string) $tag->id);
+
+        $this->assertDatabaseHas('assistant_tag', ['assistant_version_id' => $draft->id, 'tag_id' => $tag->id]);
+    }
+
+    public function testEditingTheDraftNeverTouchesReviewRows(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
+            'assistant_id' => $assistant->id,
+            'status' => AssistantReviewStatus::DENIED,
+            'message' => 'Looks good',
+        ]));
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
+            'name' => 'Updated Name',
+        ]))
+            ->assertOk();
+
+        $this->assertDatabaseHas('assistant_reviews', [
+            'assistant_id' => $assistant->id,
+            'status' => AssistantReviewStatus::DENIED,
+            'message' => 'Looks good',
+        ]);
+        self::assertSame(1, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+    }
+
+    // --- Capabilities ---
+
+    public function testUpdateAcceptsCapabilities(): void
     {
         $user = User::factory()->create();
         $model = $this->createAiModel(['web_search']);
         $this->createAiTool(capability: 'web_fetch', model: $model);
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ['capability:web_search:native', 'capability:web_fetch:auto'])
+        $this->updateCapabilities($draft, ['capability:web_search:native', 'capability:web_fetch:auto'])
             ->assertOk()
             ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native', 'capability:web_fetch:auto']);
 
-        $assistant->refresh();
-        self::assertSame(['capability:web_search:native', 'capability:web_fetch:auto'], $assistant->capabilities);
-
-        // A real column lands in the version's changed keys automatically.
-        $versions = $assistant->assistantVersions;
-        self::assertCount(1, $versions);
-        self::assertEquals(['capabilities'], $versions->first()->changed_keys);
+        self::assertSame(['capability:web_search:native', 'capability:web_fetch:auto'], $draft->fresh()->capabilities);
     }
 
     public function testUpdateRejectsNativeCapabilityTheModelDoesNotSupport(): void
     {
         $user = User::factory()->create();
-        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $draft = $this->draftOnModel($user, $this->createAiModel());
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ['capability:web_search:native'])
+        $this->updateCapabilities($draft, ['capability:web_search:native'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
             ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
@@ -452,11 +461,11 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsAutoCapabilityNoPathFulfils(): void
     {
         $user = User::factory()->create();
-        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $draft = $this->draftOnModel($user, $this->createAiModel());
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ['capability:web_fetch:auto'])
+        $this->updateCapabilities($draft, ['capability:web_fetch:auto'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
             ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
@@ -465,12 +474,12 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsToolNotAssignedToTheModel(): void
     {
         $user = User::factory()->create();
-        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $draft = $this->draftOnModel($user, $this->createAiModel());
         $tool = $this->createAiTool(capability: 'web_fetch');
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$tool->name}"])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
             ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
@@ -480,12 +489,12 @@ class AssistantUpdateTest extends TestCase
     {
         $user = User::factory()->create();
         $model = $this->createAiModel();
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
         $tool = $this->createAiTool(capability: 'web_search', model: $model);
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$tool->name}"])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
             ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
@@ -495,13 +504,13 @@ class AssistantUpdateTest extends TestCase
     {
         $user = User::factory()->create();
         $model = $this->createAiModel();
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
         $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
         $tool->update(['active' => false]);
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$tool->name}"])
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
             ->assertJsonPath('errors.0.detail', 'The selected model cannot fulfil this capability selection.');
@@ -511,12 +520,12 @@ class AssistantUpdateTest extends TestCase
     {
         $user = User::factory()->create();
         $model = $this->createAiModel();
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
         $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$tool->name}"])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$tool->name}"])
             ->assertOk()
             ->assertJsonPath('data.attributes.capabilities', ["capability:web_fetch:{$tool->name}"]);
     }
@@ -524,13 +533,13 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateValidatesCapabilitiesAgainstTheSubmittedModel(): void
     {
         $user = User::factory()->create();
-        $assistant = $this->assistantOnModel($user, $this->createAiModel());
+        $draft = $this->draftOnModel($user, $this->createAiModel());
         $supported = $this->createAiModel(['web_search']);
 
         $this->actingAsUser($user);
 
         // Rejected against the stored model, accepted against the submitted one.
-        $this->updateCapabilities($assistant, ['capability:web_search:native'], ['model' => $supported->getIdentifier()])
+        $this->updateCapabilities($draft, ['capability:web_search:native'], ['model' => $supported->getIdentifier()])
             ->assertOk()
             ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native']);
     }
@@ -539,16 +548,16 @@ class AssistantUpdateTest extends TestCase
     {
         $user = User::factory()->create();
         $model = $this->createAiModel();
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
         $tool = $this->createAiTool(capability: 'web_fetch', model: $model);
-        $assistant->update(['capabilities' => ["capability:web_fetch:{$tool->name}"]]);
+        $draft->update(['capabilities' => ["capability:web_fetch:{$tool->name}"]]);
 
         // The catalog moved on: the stored selection is no longer fulfilable.
         $tool->update(['active' => false]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'name' => 'Renamed',
         ]))
             ->assertOk()
@@ -560,21 +569,21 @@ class AssistantUpdateTest extends TestCase
     {
         $user = User::factory()->create();
         $model = $this->createAiModel();
-        $assistant = $this->assistantOnModel($user, $model);
+        $draft = $this->draftOnModel($user, $model);
         $fetchTool = $this->createAiTool(capability: 'web_fetch', model: $model);
         $searchTool = $this->createAiTool(capability: 'web_search', model: $model);
-        $assistant->update(['capabilities' => ["capability:web_fetch:{$fetchTool->name}"]]);
+        $draft->update(['capabilities' => ["capability:web_fetch:{$fetchTool->name}"]]);
         $fetchTool->update(['active' => false]);
 
         $this->actingAsUser($user);
 
         // The stale stored entry rides along unjudged; a new valid one passes.
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$fetchTool->name}", "capability:web_search:{$searchTool->name}"])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$fetchTool->name}", "capability:web_search:{$searchTool->name}"])
             ->assertOk()
             ->assertJsonPath('data.attributes.capabilities', ["capability:web_fetch:{$fetchTool->name}", "capability:web_search:{$searchTool->name}"]);
 
         // A new unfulfillable one fails — alone, so the stored one was not judged.
-        $this->updateCapabilities($assistant, ["capability:web_fetch:{$fetchTool->name}", 'capability:web_search:native'])
+        $this->updateCapabilities($draft, ["capability:web_fetch:{$fetchTool->name}", 'capability:web_search:native'])
             ->assertUnprocessable()
             ->assertJsonCount(1, 'errors')
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities')
@@ -584,13 +593,13 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateJudgesStoredCapabilitiesAgainWhenTheModelChanges(): void
     {
         $user = User::factory()->create();
-        $assistant = $this->assistantOnModel($user, $this->createAiModel(['web_search']));
-        $assistant->update(['capabilities' => ['capability:web_search:native']]);
+        $draft = $this->draftOnModel($user, $this->createAiModel(['web_search']));
+        $draft->update(['capabilities' => ['capability:web_search:native']]);
         $unsupported = $this->createAiModel();
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'model' => $unsupported->getIdentifier(),
         ]))
             ->assertUnprocessable()
@@ -602,11 +611,11 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateSkipsFulfilmentChecksWithoutModel(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id, 'model' => '']);
+        $draft = $this->draftOnModel($user, null);
 
         $this->actingAsUser($user);
 
-        $this->updateCapabilities($assistant, ['capability:web_search:native', 'capability:web_fetch:auto'])
+        $this->updateCapabilities($draft, ['capability:web_search:native', 'capability:web_fetch:auto'])
             ->assertOk()
             ->assertJsonPath('data.attributes.capabilities', ['capability:web_search:native', 'capability:web_fetch:auto']);
     }
@@ -614,11 +623,11 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsPlainToolNameInCapabilities(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+        $draft = $this->draftOnModel($user, null);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'capabilities' => ['web_search'],
         ]))
             ->assertUnprocessable()
@@ -628,11 +637,11 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsUnknownCapabilityInCapabilities(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+        $draft = $this->draftOnModel($user, null);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'capabilities' => ['capability:no-such-capability:auto'],
         ]))
             ->assertUnprocessable()
@@ -642,46 +651,70 @@ class AssistantUpdateTest extends TestCase
     public function testUpdateRejectsMalformedCapabilityTransferString(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $user->id]);
+        $draft = $this->draftOnModel($user, null);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'capabilities' => ['capability:web_search'],
         ]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/capabilities');
     }
 
-    private function updatePayload(Assistant $assistant, array $attributes, array $relationships = []): array
+    private function startPrivateRelease(Assistant $assistant): TestResponse
     {
-        $data = [
+        return $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => ['release_stage' => 'private']],
+        ]);
+    }
+
+    private function submitForReview(Assistant $assistant): int
+    {
+        $response = $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
+            'data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => ['release_stage' => 'organizational']],
+        ])->assertOk();
+
+        return (int) $response->json('meta.review.id');
+    }
+
+    private function decideReview(int $reviewId, string $transition): void
+    {
+        // Deciding needs the review in progress: a reviewer picks it up first.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/open")->assertOk();
+
+        if ('deny' === $transition) {
+            $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$reviewId}", [
+                'data' => ['type' => 'assistant-reviews', 'id' => (string) $reviewId, 'attributes' => ['message' => 'Rework the name.']],
+            ])->assertOk();
+        }
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/{$transition}")->assertOk();
+    }
+
+    private function identityDocument(Assistant $assistant, array $attributes): array
+    {
+        return [
             'data' => [
                 'type' => 'assistants',
                 'id' => (string) $assistant->id,
                 'attributes' => $attributes,
             ],
         ];
-        $rels = $this->createRelationships($relationships);
-
-        if ($rels) {
-            $data['data']['relationships'] = $rels;
-        }
-
-        return $data;
     }
 
-    private function assistantOnModel(User $user, AiModel $model): Assistant
+    private function draftOnModel(User $user, ?AiModel $model): AssistantVersion
     {
-        return Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'model' => $model->getIdentifier(),
-        ]);
+        $assistant = Assistant::factory()->draftOnly([
+            'model' => $model?->getIdentifier() ?? '',
+        ])->create(['creator_id' => $user->id]);
+
+        return $assistant->draft()->firstOrFail();
     }
 
-    private function updateCapabilities(Assistant $assistant, array $capabilities, array $attributes = []): TestResponse
+    private function updateCapabilities(AssistantVersion $draft, array $capabilities, array $attributes = []): TestResponse
     {
-        return $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", $this->updatePayload($assistant, [
+        return $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [
             'capabilities' => $capabilities,
             ...$attributes,
         ]));

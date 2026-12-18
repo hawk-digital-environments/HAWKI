@@ -552,7 +552,11 @@ class AssistantShareTest extends TestCase
     public function testEditorCannotRewriteSharesViaResourceUpdate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        // Drafting, so the handle write below is a legitimate edit (frozen from the first release on).
+        $assistant = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $owner->id,
+            'handle' => null,
+        ]);
 
         $editor = User::factory()->create();
         $alice = User::factory()->create();
@@ -567,7 +571,7 @@ class AssistantShareTest extends TestCase
             'data' => [
                 'type' => 'assistants',
                 'id' => (string) $assistant->id,
-                'attributes' => ['name' => 'Renamed by sharee'],
+                'attributes' => ['handle' => 'renamed-by-sharee'],
                 'relationships' => [
                     'shared_users' => ['data' => []],
                 ],
@@ -576,9 +580,35 @@ class AssistantShareTest extends TestCase
 
         $this->assertDatabaseHas('assistants', [
             'id' => $assistant->id,
-            'name' => 'Renamed by sharee',
+            'handle' => 'renamed-by-sharee',
         ]);
         self::assertSame(2, $assistant->sharedUsers()->count());
+    }
+
+    public function testAnEditorCannotMoveTheHandleOfAReleasedAssistant(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create([
+            'creator_id' => $owner->id,
+            'handle' => 'live-handle',
+        ]);
+
+        $editor = User::factory()->create();
+        $assistant->sharedUsers()->sync([$editor->id => ['can_edit' => true]]);
+
+        $this->actingAsUser($editor);
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", [
+            'data' => [
+                'type' => 'assistants',
+                'id' => (string) $assistant->id,
+                'attributes' => ['handle' => 'renamed-by-sharee'],
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Assistant handle is locked (released) and cannot be changed.');
+
+        $this->assertDatabaseHas('assistants', ['id' => $assistant->id, 'handle' => 'live-handle']);
     }
 
     /**
@@ -617,23 +647,24 @@ class AssistantShareTest extends TestCase
     public function testShareeWithEditGrantCanUpdate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $editor = User::factory()->create();
         $assistant->sharedUsers()->sync([$editor->id => ['can_edit' => true]]);
 
         $this->actingAsUser($editor);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", [
             'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
+                'type' => 'assistant-versions',
+                'id' => (string) $draft->id,
                 'attributes' => ['name' => 'Renamed by sharee'],
             ],
         ])->assertSuccessful();
 
-        $this->assertDatabaseHas('assistants', [
-            'id' => $assistant->id,
+        $this->assertDatabaseHas('assistant_versions', [
+            'id' => $draft->id,
             'name' => 'Renamed by sharee',
         ]);
     }
@@ -660,23 +691,24 @@ class AssistantShareTest extends TestCase
     public function testShareeWithoutEditGrantCannotUpdate(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $draft = $assistant->draft()->first();
 
         $viewer = User::factory()->create();
         $assistant->sharedUsers()->sync([$viewer->id => ['can_edit' => false]]);
 
         $this->actingAsUser($viewer);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistants/{$assistant->id}", [
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", [
             'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
+                'type' => 'assistant-versions',
+                'id' => (string) $draft->id,
                 'attributes' => ['name' => 'Nope'],
             ],
         ])->assertForbidden();
 
-        $this->assertDatabaseMissing('assistants', [
-            'id' => $assistant->id,
+        $this->assertDatabaseMissing('assistant_versions', [
+            'id' => $draft->id,
             'name' => 'Nope',
         ]);
     }
@@ -822,7 +854,7 @@ class AssistantShareTest extends TestCase
 
         $this->actingAsUser($owner);
 
-        $this->jsonApiRaw('get', '/api/hawki/v1/assistants?filter[release_stage]=draft&filter[is_creator]=true')
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistants?filter[is_creator]=true')
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', (string) $mine->id);

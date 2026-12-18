@@ -6,6 +6,7 @@ namespace Tests\Feature\Services\Assistant;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantSetting;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Assistant\AssistantPromptComposer;
 use App\Services\Assistant\Values\AssistantPromptTemplate;
@@ -27,15 +28,15 @@ class AssistantPromptComposerTest extends TestCase
     public function testEmptySettingValueAddsNoPrompt(): void
     {
         // max_tokens 0: no token budget, so only the setting modules can apply.
-        $assistant = Assistant::factory()->create(['system_prompt' => 'BASE PROMPT', 'max_tokens' => 0]);
+        $version = Assistant::factory()->create(['system_prompt' => 'BASE PROMPT', 'max_tokens' => 0])->release()->firstOrFail();
         $setting = $this->formatSetting();
 
-        $assistant->settingValues()->create([
+        $version->settingValues()->create([
             'setting_id' => $setting->id,
             'value' => '',
         ]);
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant);
+        $prompt = app(AssistantPromptComposer::class)->compose($version);
 
         self::assertStringContainsString('BASE PROMPT', $prompt);
     }
@@ -43,15 +44,15 @@ class AssistantPromptComposerTest extends TestCase
     public function testNonEmptySettingValueAddsPromptFragment(): void
     {
         // max_tokens 0: this test asserts only the formality fragment.
-        $assistant = Assistant::factory()->create(['system_prompt' => 'BASE PROMPT', 'max_tokens' => 0]);
+        $version = Assistant::factory()->create(['system_prompt' => 'BASE PROMPT', 'max_tokens' => 0])->release()->firstOrFail();
         $setting = $this->formatSetting();
 
-        $assistant->settingValues()->create([
+        $version->settingValues()->create([
             'setting_id' => $setting->id,
             'value' => 'casual',
         ]);
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant);
+        $prompt = app(AssistantPromptComposer::class)->compose($version);
 
         self::assertSame("BASE PROMPT\n\nFORMALITY MODULE\nlevel: casual", $prompt);
     }
@@ -74,12 +75,12 @@ class AssistantPromptComposerTest extends TestCase
         Storage::fake(config('filesystems.file_storage', 'local_file_storage'));
 
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'creator_id' => $user->id,
             // No token budget: this test asserts only the knowledge-base fragment.
             'max_tokens' => 0,
-        ]);
+        ])->release()->firstOrFail();
 
         $storage = app(FileStorageService::class);
         $repository = app(AssistantAttachmentRepository::class);
@@ -98,12 +99,12 @@ class AssistantPromptComposerTest extends TestCase
             StoredFileCategory::ASSISTANT,
         );
 
-        $repository->assignToAssistant($assistant, $markdownFile, $user);
-        $repository->assignToAssistant($assistant, $textFile, $user);
+        $repository->assignToDraft($version, $markdownFile, $user);
+        $repository->assignToDraft($version, $textFile, $user);
 
         // The creator passes the viewAttachments gate, so knowledge files are
         // injected into the composed prompt.
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant, $user);
+        $prompt = app(AssistantPromptComposer::class)->compose($version, $user);
 
         // Compose the expected prompt by replicating the composer's substitution:
         // the system prompt, followed by the KNOWLEDGE_FILES module with the
@@ -135,14 +136,14 @@ class AssistantPromptComposerTest extends TestCase
         Storage::fake(config('filesystems.file_storage', 'local_file_storage'));
 
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'creator_id' => $user->id,
             'max_tokens' => 0,
-        ]);
-        $this->attachKnowledgeFiles($assistant, $user);
+        ])->release()->firstOrFail();
+        $this->attachKnowledgeFiles($version, $user);
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant, $user, knowledgeHandledByAgentTool: true);
+        $prompt = app(AssistantPromptComposer::class)->compose($version, $user, knowledgeHandledByAgentTool: true);
 
         static::assertSame('BASE PROMPT', $prompt);
     }
@@ -159,19 +160,19 @@ class AssistantPromptComposerTest extends TestCase
         Storage::fake(config('filesystems.file_storage', 'local_file_storage'));
 
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'creator_id' => $user->id,
             'max_tokens' => 0,
-        ]);
-        $this->attachKnowledgeFiles($assistant, $user);
+        ])->release()->firstOrFail();
+        $this->attachKnowledgeFiles($version, $user);
 
         $instructions = strtr(AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL, [
             '{{tool_name}}' => 'hawki-rag-query-search',
         ]);
 
         $prompt = app(AssistantPromptComposer::class)->compose(
-            $assistant,
+            $version,
             $user,
             knowledgeHandledByAgentTool: true,
             agentToolInstructions: [$instructions],
@@ -191,16 +192,16 @@ class AssistantPromptComposerTest extends TestCase
         Storage::fake(config('filesystems.file_storage', 'local_file_storage'));
 
         $creator = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'creator_id' => $creator->id,
             'release_stage' => 'federated',
             'max_tokens' => 0,
-        ]);
-        $expectedContent = $this->attachKnowledgeFiles($assistant, $creator);
+        ])->release()->firstOrFail();
+        $expectedContent = $this->attachKnowledgeFiles($version, $creator);
 
         $viewer = User::factory()->create();
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant, $viewer);
+        $prompt = app(AssistantPromptComposer::class)->compose($version, $viewer);
 
         $expected = 'BASE PROMPT'
             . "\n\n"
@@ -219,16 +220,16 @@ class AssistantPromptComposerTest extends TestCase
         Storage::fake(config('filesystems.file_storage', 'local_file_storage'));
 
         $creator = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'creator_id' => $creator->id,
             'release_stage' => 'private',
             'max_tokens' => 0,
-        ]);
-        $this->attachKnowledgeFiles($assistant, $creator);
+        ])->release()->firstOrFail();
+        $this->attachKnowledgeFiles($version, $creator);
 
         $stranger = User::factory()->create();
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant, $stranger);
+        $prompt = app(AssistantPromptComposer::class)->compose($version, $stranger);
 
         self::assertSame('BASE PROMPT', $prompt);
     }
@@ -238,7 +239,7 @@ class AssistantPromptComposerTest extends TestCase
      * tests, attaches them to the assistant and returns the expected
      * per-file "Source: ..." blocks.
      */
-    private function attachKnowledgeFiles(Assistant $assistant, User $uploader): string
+    private function attachKnowledgeFiles(AssistantVersion $version, User $uploader): string
     {
         $storage = app(FileStorageService::class);
         $repository = app(AssistantAttachmentRepository::class);
@@ -252,8 +253,8 @@ class AssistantPromptComposerTest extends TestCase
             StoredFileCategory::ASSISTANT,
         );
 
-        $repository->assignToAssistant($assistant, $markdownFile, $uploader);
-        $repository->assignToAssistant($assistant, $textFile, $uploader);
+        $repository->assignToDraft($version, $markdownFile, $uploader);
+        $repository->assignToDraft($version, $textFile, $uploader);
 
         return "Source: report.md\nRevenue grew 12% in Q4."
             . "\n\n"
@@ -271,18 +272,18 @@ class AssistantPromptComposerTest extends TestCase
      */
     public function testAnswerStyleAndMaxTokensComposeBothModules(): void
     {
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'max_tokens' => 1000,
-        ]);
+        ])->release()->firstOrFail();
         $setting = $this->answerStyleSetting();
 
-        $assistant->settingValues()->create([
+        $version->settingValues()->create([
             'setting_id' => $setting->id,
             'value' => 'concise',
         ]);
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant);
+        $prompt = app(AssistantPromptComposer::class)->compose($version);
 
         $expected = 'BASE PROMPT'
             . "\n\n"
@@ -299,12 +300,12 @@ class AssistantPromptComposerTest extends TestCase
      */
     public function testMaxTokensWithoutStyleComposesLengthModuleOnly(): void
     {
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'max_tokens' => 1000,
-        ]);
+        ])->release()->firstOrFail();
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant);
+        $prompt = app(AssistantPromptComposer::class)->compose($version);
 
         $expected = 'BASE PROMPT'
             . "\n\n"
@@ -320,18 +321,18 @@ class AssistantPromptComposerTest extends TestCase
      */
     public function testStyleWithoutMaxTokensComposesStyleModuleOnly(): void
     {
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'max_tokens' => 0,
-        ]);
+        ])->release()->firstOrFail();
         $setting = $this->answerStyleSetting();
 
-        $assistant->settingValues()->create([
+        $version->settingValues()->create([
             'setting_id' => $setting->id,
             'value' => 'detailed',
         ]);
 
-        $prompt = app(AssistantPromptComposer::class)->compose($assistant);
+        $prompt = app(AssistantPromptComposer::class)->compose($version);
 
         $expected = 'BASE PROMPT'
             . "\n\n"
@@ -347,18 +348,18 @@ class AssistantPromptComposerTest extends TestCase
      */
     public function testEmptyStyleValueAddsNoModule(): void
     {
-        $assistant = Assistant::factory()->create([
+        $version = Assistant::factory()->create([
             'system_prompt' => 'BASE PROMPT',
             'max_tokens' => 0,
-        ]);
+        ])->release()->firstOrFail();
         $setting = $this->answerStyleSetting();
 
-        $assistant->settingValues()->create([
+        $version->settingValues()->create([
             'setting_id' => $setting->id,
             'value' => '',
         ]);
 
-        self::assertSame('BASE PROMPT', app(AssistantPromptComposer::class)->compose($assistant));
+        self::assertSame('BASE PROMPT', app(AssistantPromptComposer::class)->compose($version));
     }
 
     private function answerStyleSetting(): AssistantSetting

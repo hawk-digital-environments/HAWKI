@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Assistant\Contracts;
 
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 
 /**
@@ -38,7 +38,7 @@ interface AgentTool
      * unavailable tool contributes nothing and leaves the assistant's
      * explicit selections untouched.
      */
-    public function isAvailable(Assistant $assistant, ?User $actor = null): bool;
+    public function isAvailable(AssistantVersion $version, ?User $actor = null): bool;
 
     /**
      * The tool-transfer strings injected into the run when available
@@ -46,7 +46,7 @@ interface AgentTool
      *
      * @return list<string>
      */
-    public function toolTransferStrings(Assistant $assistant, ?User $actor = null): array;
+    public function toolTransferStrings(AssistantVersion $version, ?User $actor = null): array;
 
     /**
      * A rendered system-prompt module (house style per
@@ -55,5 +55,5 @@ interface AgentTool
      * the usage rules for the capability this tool grants. Null contributes
      * nothing.
      */
-    public function usageInstructions(Assistant $assistant, ?User $actor = null): ?string;
+    public function usageInstructions(AssistantVersion $version, ?User $actor = null): ?string;
 }

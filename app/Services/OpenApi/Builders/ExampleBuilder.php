@@ -75,18 +75,7 @@ class ExampleBuilder
      */
     private const RESOURCE_OVERRIDES = [
         'assistants' => [
-            'name' => 'Test Assistant',
-            'system_prompt' => 'You are a helpful assistant.',
-            'greeting' => 'Hello!',
-            'description' => 'A test assistant.',
-            'detail_description' => 'Detailed description here.',
-            'allow_remix' => true,
-            'allow_model_select' => false,
-            'release_stage' => 'private',
-            'model' => 'gpt-4',
-            'max_tokens' => 2048,
-            'temp' => 0.7,
-            'top_p' => 0.9,
+            'handle' => 'test-assistant',
         ],
         'ai-models' => [
             'active' => true,
@@ -132,15 +121,39 @@ class ExampleBuilder
         'users' => ['name' => 'John Doe'],
         'organizations' => ['name' => 'Test Org'],
         'assistant-versions' => [
-            'text' => 'Changed the name',
-            'version' => 2.0,
-            'changed_keys' => ['name'],
+            'name' => 'Test Assistant',
+            'system_prompt' => 'You are a helpful assistant.',
+            'greeting' => 'Hello!',
+            'description' => 'A test assistant.',
+            'detail_description' => 'Detailed description here.',
+            'allow_remix' => true,
+            'allow_model_select' => false,
+            'release_state' => 'draft',
+            'version' => 1,
+            'release_stage' => 'draft',
+            'release_note' => 'Second submission, greeting fixed.',
+            'model' => 'gpt-4',
+            'max_tokens' => 2048,
+            'temp' => 0.7,
+            'top_p' => 0.9,
         ],
         'ai-model-statuses' => ['status' => 'online'],
         'assistant-reviews' => [
-            'status' => 'pending',
-            'reason' => 'Not ready for release',
+            'status' => 'open',
+            'message' => 'The greeting discloses personal data.',
+            'requested_release_stage' => 'organizational',
         ],
+        'assistant-submission-blocks' => [
+            'reason' => 'Repeated policy violations in submissions.',
+        ],
+    ];
+
+    /**
+     * Example values for filters whose value set lives outside the resource's
+     * own validation rules (keys are "{resource}.{filter}").
+     */
+    private const FILTER_OVERRIDES = [
+        'assistants.release_stage' => ['draft', 'private', 'organizational', 'federated'],
     ];
 
     /**
@@ -165,6 +178,58 @@ class ExampleBuilder
         'assistants.attachment' => [
             'response' => [
                 'data' => ['id' => '1', 'type' => 'assistants'],
+            ],
+        ],
+        'assistants.unpublish' => [
+            'request' => [
+                'data' => [
+                    'type' => 'assistants',
+                    'id' => '12',
+                    'attributes' => ['note' => 'The cited sources are outdated.'],
+                ],
+            ],
+            'response' => [
+                'data' => ['id' => '12', 'type' => 'assistants'],
+            ],
+        ],
+        'assistants.abortRelease' => [
+            'response' => [
+                'data' => ['id' => '12', 'type' => 'assistants'],
+            ],
+        ],
+        'assistant-submission-blocks.block' => [
+            'request' => [
+                'data' => [
+                    'type' => 'assistant-submission-blocks',
+                    'attributes' => [
+                        'userId' => 55,
+                        'reason' => 'Repeated policy violations in submissions.',
+                    ],
+                ],
+            ],
+            'response' => [
+                'data' => ['type' => 'assistant-submission-blocks', 'id' => '3'],
+            ],
+        ],
+        'assistant-submission-blocks.unblock' => [
+            'request' => [
+                'data' => [
+                    'type' => 'assistant-submission-blocks',
+                    'attributes' => ['userId' => 55],
+                ],
+            ],
+            'response' => [
+                'data' => ['userId' => '55', 'lifted' => true],
+            ],
+        ],
+        'assistant-reviews.transition' => [
+            // Transitions carry no payload; a denial PATCHes `message` first.
+            'response' => [
+                'data' => [
+                    'type' => 'assistant-reviews',
+                    'id' => '12',
+                    'attributes' => ['status' => 'in_progress'],
+                ],
             ],
         ],
     ];
@@ -220,7 +285,7 @@ class ExampleBuilder
             return [self::FIELD_DEFAULTS[$key]];
         }
 
-        return [];
+        return self::FILTER_OVERRIDES["{$type}.{$key}"] ?? [];
     }
 
     /**

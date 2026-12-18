@@ -1,5 +1,5 @@
 <!--
-  @component Route-only page for the review detail group root (`/:assistantId`):
+  @component Route-only page for the review detail group root (`/:reviewId`):
   its loader redirects to the first step, so the detail is always entered on a
   concrete step route. The component itself never renders (the redirect fires
   during data loading).

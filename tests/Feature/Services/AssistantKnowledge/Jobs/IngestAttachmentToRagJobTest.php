@@ -7,6 +7,7 @@ namespace Tests\Feature\Services\AssistantKnowledge\Jobs;
 use App\Services\AssistantKnowledge\Jobs\IngestAttachmentToRag;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Ai\Agents\Utils\ExtractTextCollector;
 use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\Rag\Exceptions\RagIngestionRequestException;
@@ -30,6 +31,8 @@ class IngestAttachmentToRagJobTest extends TestCase
 
     private Assistant $assistant;
 
+    private AssistantVersion $version;
+
     private AssistantAttachment $attachment;
 
     protected function setUp(): void
@@ -39,7 +42,8 @@ class IngestAttachmentToRagJobTest extends TestCase
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
         $this->assistant = Assistant::factory()->create();
-        $this->attachment = $this->assistant->assistantAttachments()->create([
+        $this->version = $this->assistant->release()->firstOrFail();
+        $this->attachment = $this->version->assistantAttachments()->create([
             'uuid' => 'rag-job-uuid',
             'name' => 'knowledge.pdf',
             'type' => 'document',
@@ -113,7 +117,7 @@ class IngestAttachmentToRagJobTest extends TestCase
         $this->mockStorageAndCollector('# Knowledge');
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('ensureDataset')
-            ->with('assistant_' . $this->assistant->id)
+            ->with("assistant_{$this->assistant->id}-{$this->version->id}")
             ->andReturn(false);
 
         $this->runJob();
@@ -182,14 +186,14 @@ class IngestAttachmentToRagJobTest extends TestCase
     public function testItIngestsAndMarksIngestedWhenTheTaskSucceeds(): void
     {
         $this->mockStorageAndCollector('# Knowledge');
-        $assistantId = $this->assistant->id;
+        $expectedDatasetId = "assistant_{$this->assistant->id}-{$this->version->id}";
         $sourceId = 'source_' . str_repeat('ab', 16);
 
-        $this->mock(RagIngesterInterface::class, function ($mock) use ($assistantId, $sourceId): void {
+        $this->mock(RagIngesterInterface::class, function ($mock) use ($expectedDatasetId, $sourceId): void {
             $mock->shouldReceive('ensureDataset')->andReturn(true);
             $mock->shouldReceive('ingest')->once()->withArgs(
-                static function (TextIngestionPayload $payload, string $idempotencyKey) use ($assistantId): bool {
-                    return "assistant_{$assistantId}" === $payload->datasetId
+                static function (TextIngestionPayload $payload, string $idempotencyKey) use ($expectedDatasetId): bool {
+                    return $expectedDatasetId === $payload->datasetId
                         && 'rag-job-uuid' === $payload->externalDocumentId
                         && '# Knowledge' === $payload->text
                         && 'knowledge.pdf' === $payload->displayName
@@ -269,14 +273,14 @@ class IngestAttachmentToRagJobTest extends TestCase
         config(['rag.attachment_ingestion' => 'file']);
         $this->mockStorageForFileUpload();
         $this->mock(ExtractTextCollector::class)->shouldNotReceive('collect');
-        $assistantId = $this->assistant->id;
+        $expectedDatasetId = "assistant_{$this->assistant->id}-{$this->version->id}";
 
-        $this->mock(RagIngesterInterface::class, function ($mock) use ($assistantId): void {
+        $this->mock(RagIngesterInterface::class, function ($mock) use ($expectedDatasetId): void {
             $mock->shouldReceive('ensureDataset')->andReturn(true);
             $mock->shouldReceive('ingest')->never();
             $mock->shouldReceive('ingestFile')->once()->withArgs(
-                static function (FileIngestionPayload $payload, string $idempotencyKey, ?string $existingDocumentId) use ($assistantId): bool {
-                    return "assistant_{$assistantId}" === $payload->datasetId
+                static function (FileIngestionPayload $payload, string $idempotencyKey, ?string $existingDocumentId) use ($expectedDatasetId): bool {
+                    return $expectedDatasetId === $payload->datasetId
                         && 'rag-job-uuid' === $payload->externalDocumentId
                         && 'knowledge.pdf' === $payload->filename
                         && 'application/pdf' === $payload->mimeType
@@ -325,7 +329,7 @@ class IngestAttachmentToRagJobTest extends TestCase
 
     public function testItMarksTheAttachmentFailedWhenTheJobExpires(): void
     {
-        (new IngestAttachmentToRag($this->assistant->id, $this->attachment->id))->failed(
+        (new IngestAttachmentToRag($this->version->id, $this->attachment->id))->failed(
             new \RuntimeException('job timed out'),
         );
 
@@ -407,7 +411,7 @@ class IngestAttachmentToRagJobTest extends TestCase
     private function runJob(?int $attachmentId = null): void
     {
         $this->app->make(BusDispatcher::class)
-            ->dispatchSync(new IngestAttachmentToRag($this->assistant->id, $attachmentId ?? $this->attachment->id));
+            ->dispatchSync(new IngestAttachmentToRag($this->version->id, $attachmentId ?? $this->attachment->id));
     }
 
     /**

@@ -26,7 +26,7 @@
  * just re-exports the domain schema below rather than duplicating it.
  */
 
-export { AssistantSchema, type Assistant, type AssistantKey } from './Assistant';
+export { AssistantSchema, DraftLockReasonSchema, type Assistant, type AssistantKey, type DraftLockReason } from './Assistant';
 export { AssistantAvatarSchema, type AssistantAvatar } from './AssistantAvatar';
 export { AssistantFeedbackSchema, type AssistantFeedback } from './AssistantFeedback';
 export {
@@ -45,4 +45,4 @@ export { ReviewStage, ReviewStageSchema } from './ReviewStage';
 export { RiskLevel, RiskLevelSchema } from './RiskLevel';
 export { AssistantTagSchema, type AssistantTag } from './AssistantTag';
 export { UserPromptSchema, type UserPrompt } from './UserPrompt';
-export { VersionSchema, type Version } from './Version';
+export { AssistantVersionSchema, type AssistantVersion } from './Version';

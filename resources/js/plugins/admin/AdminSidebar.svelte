@@ -30,8 +30,8 @@
     const currentStep = $derived(STEPS.findIndex(step => router.isRouteActive(step.route)));
 
     function openStep(route: string): void {
-        if (currentReview.assistantId === null) return;
-        void router.goToRoute(route, {assistantId: currentReview.assistantId});
+        if (currentReview.reviewId === null) return;
+        void router.goToRoute(route, {reviewId: currentReview.reviewId});
     }
 </script>
 

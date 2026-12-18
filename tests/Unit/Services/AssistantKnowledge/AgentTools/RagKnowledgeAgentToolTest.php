@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Services\AssistantKnowledge\AgentTools;
 
-use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Providers\AssistantKnowledgeServiceProvider;
 use App\Services\Assistant\AgentToolRegistry;
@@ -34,15 +34,15 @@ class RagKnowledgeAgentToolTest extends TestCase
     {
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
-        static::assertTrue($this->sut()->isAvailable($this->assistant(attachments: 1)));
-        static::assertFalse($this->sut()->isAvailable($this->assistant(attachments: 0)));
+        static::assertTrue($this->sut()->isAvailable($this->version(attachments: 1)));
+        static::assertFalse($this->sut()->isAvailable($this->version(attachments: 0)));
     }
 
     public function testItIsUnavailableWhenTheModuleIsDisabled(): void
     {
         config(['rag.enabled' => false, 'rag.dataset_prefix' => 'assistant_']);
 
-        static::assertFalse($this->sut()->isAvailable($this->assistant(attachments: 1)));
+        static::assertFalse($this->sut()->isAvailable($this->version(attachments: 1)));
     }
 
     public function testItsTransferStringAddressesTheHawkiToolByNameAndCarriesTheAssistantDataset(): void
@@ -50,8 +50,8 @@ class RagKnowledgeAgentToolTest extends TestCase
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
         static::assertSame(
-            ['hawki-rag-query-search:{"dataset_id":"assistant_42"}'],
-            $this->sut()->toolTransferStrings($this->assistant(attachments: 1)),
+            ['hawki-rag-query-search:{"dataset_id":"assistant_42-7"}'],
+            $this->sut()->toolTransferStrings($this->version(attachments: 1)),
         );
     }
 
@@ -60,8 +60,8 @@ class RagKnowledgeAgentToolTest extends TestCase
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_', 'rag.query_tool' => 'custom-kb-search']);
 
         static::assertSame(
-            ['custom-kb-search:{"dataset_id":"assistant_42"}'],
-            $this->sut()->toolTransferStrings($this->assistant(attachments: 1)),
+            ['custom-kb-search:{"dataset_id":"assistant_42-7"}'],
+            $this->sut()->toolTransferStrings($this->version(attachments: 1)),
         );
     }
 
@@ -70,8 +70,8 @@ class RagKnowledgeAgentToolTest extends TestCase
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'kb-']);
 
         static::assertSame(
-            ['hawki-rag-query-search:{"dataset_id":"kb-42"}'],
-            $this->sut()->toolTransferStrings($this->assistant(attachments: 1)),
+            ['hawki-rag-query-search:{"dataset_id":"kb-42-7"}'],
+            $this->sut()->toolTransferStrings($this->version(attachments: 1)),
         );
     }
 
@@ -86,7 +86,7 @@ class RagKnowledgeAgentToolTest extends TestCase
     {
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
-        $instructions = $this->sut()->usageInstructions($this->assistant(attachments: 1));
+        $instructions = $this->sut()->usageInstructions($this->version(attachments: 1));
 
         static::assertStringContainsString('[KNOWLEDGE TOOL MODULE]', $instructions);
         static::assertStringContainsString('MUST always call the hawki-rag-query-search tool before answering', $instructions);
@@ -109,12 +109,12 @@ class RagKnowledgeAgentToolTest extends TestCase
         );
     }
 
-    private function assistant(int $attachments, string $model = 'gpt-4.1'): Assistant
+    private function version(int $attachments, int $assistantId = 42, int $versionId = 7): AssistantVersion
     {
-        $assistant = new Assistant;
-        $assistant->forceFill(['id' => 42, 'model' => $model]);
+        $version = new AssistantVersion;
+        $version->forceFill(['id' => $versionId, 'assistant_id' => $assistantId]);
 
-        return $assistant->setRelation(
+        return $version->setRelation(
             'assistantAttachments',
             collect(array_fill(0, $attachments, new AssistantAttachment)),
         );

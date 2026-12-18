@@ -7,6 +7,7 @@ namespace App\Policies;
 use App\Models\Assistants\AssistantReview;
 use App\Models\User;
 use App\Policies\Traits\AuthorizeViewAnyForUserTrait;
+use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Organizations\OrgMembership;
 use Illuminate\Auth\Access\HandlesAuthorization;
 
@@ -25,7 +26,7 @@ class AssistantReviewPolicy
             return true;
         }
 
-        return $this->orgMembership->isAdminOf($user, $review->assistant->organization_id);
+        return $this->isReviewer($user, $review);
     }
 
     public function viewAssistant(User $user, AssistantReview $review): bool
@@ -33,9 +34,29 @@ class AssistantReviewPolicy
         return $this->view($user, $review);
     }
 
+    public function viewAssistantVersion(User $user, AssistantReview $review): bool
+    {
+        return $this->view($user, $review);
+    }
+
+    /**
+     * The only writable field is `message`, while the review runs.
+     */
     public function update(User $user, AssistantReview $review): bool
     {
-        return $this->orgMembership->isAdminOf($user, $review->assistant->organization_id);
+        return AssistantReviewStatus::IN_PROGRESS === $review->status
+            && $this->isReviewer($user, $review);
+    }
+
+    /**
+     * Decisions are transitions: reviewers (org admins) open, approve, deny
+     * and abort; only the author cancels.
+     */
+    public function transition(User $user, AssistantReview $review, string $transition): bool
+    {
+        return 'cancel' === $transition
+            ? $review->assistant->creator_id === $user->id
+            : $this->isReviewer($user, $review);
     }
 
     /**
@@ -46,5 +67,9 @@ class AssistantReviewPolicy
     {
         return $this->orgMembership->isAdminAnywhere($user);
     }
-}
 
+    private function isReviewer(User $user, AssistantReview $review): bool
+    {
+        return $this->orgMembership->isAdminOf($user, $review->assistant->organization_id);
+    }
+}

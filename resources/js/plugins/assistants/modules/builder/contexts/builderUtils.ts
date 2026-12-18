@@ -35,14 +35,28 @@ export function firstFreeHandle(candidates: readonly string[], existing: readonl
  * by every change-diff, so restoring a draft or refetching a record never
  * registers as an unsaved edit.
  */
+/**
+ * The `Assistant` keys the builder never edits: the identity's own fields
+ * and everything the server derives from its content rows. Skipped by change
+ * tracking, so a refetch that moves them never reads as a local edit.
+ */
 export const IDENTITY_KEYS: ReadonlySet<AssistantKey> = new Set<AssistantKey>([
     'id',
     'createdAt',
     'updatedAt',
     'creator',
-    'versions',
-    // Server-owned review state; only ever changed by a release or an admin.
+    'remixCreator',
+    // Which content rows exist, the derived draft lock, the live stage and
+    // the review history: only ever changed by a release or a reviewer.
+    'releaseStage',
+    'draftLocked',
+    'lockReason',
+    'draft',
+    'release',
+    'pendingRelease',
+    'reviews',
     'review',
+    'warning',
     'actionPermissions',
     'isFavorite',
     // The remix back-reference: set once by the server when the draft is

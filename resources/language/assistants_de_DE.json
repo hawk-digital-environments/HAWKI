@@ -146,18 +146,8 @@
             "meta_usage_unit": "Aufrufe",
             "meta_updated": "Aktualisiert",
             "trust_title": "Vertrauen & Risiko",
-            "history_title": "Änderungsverlauf",
-            "changed_fields": "Felder:",
-            "version_note": "Hinweis:",
-            "creation": "Erstellung",
             "feedback_sent": "Feedback gesendet.",
             "publish": "Veröffentlichen",
-            "release_draft": "Entwurf",
-            "release_private": "Privat",
-            "release_organizational": "Hochschulintern",
-            "release_federated": "Föderiert",
-            "release_pending": "In Prüfung",
-            "release_updated": "Veröffentlichungsstatus geändert.",
             "release_submitted": "Assistent zur Prüfung eingereicht.",
             "release_failed": "Der Veröffentlichungsstatus konnte nicht geändert werden.",
             "review_title": "Prüfung",
@@ -189,7 +179,22 @@
             "share_link_invalidated": "Der Freigabelink wurde widerrufen.",
             "share_link_invalidate_failed": "Der Freigabelink konnte nicht widerrufen werden.",
             "share_link_redeemed": "Der Assistent wurde mit dir geteilt.",
-            "share_link_invalid": "Dieser Freigabelink ist ungültig oder abgelaufen."
+            "share_link_invalid": "Dieser Freigabelink ist ungültig oder abgelaufen.",
+            "warning_label": "Warnung",
+            "warning_edit": "Warnung bearbeiten",
+            "warning_placeholder": "Warne deine Nutzer*innen vor bekannten Problemen…",
+            "warning_hint": "Für alle sichtbar, die diesen Assistenten nutzen. Keine Prüfung nötig.",
+            "warning_save_failed": "Die Warnung konnte nicht gespeichert werden.",
+            "unpublish": "Veröffentlichung zurückziehen",
+            "unpublish_description": "Der Assistent verschwindet aus dem Store und bleibt für die Erstellerin bzw. den Ersteller nutzbar.",
+            "unpublish_confirm_title": "Veröffentlichung zurückziehen?",
+            "unpublished": "Der Assistent ist jetzt privat.",
+            "new_version_in_review": "Eine neue Version wird geprüft.",
+            "new_version_in_preparation": "Eine neue Version wird vorbereitet und geht von selbst online.",
+            "warning_add": "Warnung hinzufügen",
+            "warning_save": "Warnung speichern",
+            "warning_saved": "Die Warnung wurde gespeichert.",
+            "unpublish_failed": "Die Veröffentlichung konnte nicht zurückgezogen werden."
         },
         "feedback": {
             "feedback_to": "Feedback an",
@@ -230,11 +235,12 @@
                 "discard": "Entwurf verwerfen",
                 "keep_failed": "Der Entwurf konnte nicht gespeichert werden. Bitte prüfe deine Eingaben und versuche es erneut.",
                 "discard_failed": "Der Entwurf konnte nicht verworfen werden.",
-                "changes_title": "Änderungen verwerfen?",
-                "changes_description": "Du hast diesen Assistenten geändert. Möchtest du deine Änderungen behalten oder verwerfen und den vorherigen Stand wiederherstellen?",
-                "changes_keep": "Änderungen behalten",
-                "changes_discard": "Änderungen verwerfen",
-                "revert_failed": "Deine Änderungen konnten nicht verworfen werden."
+                "decide_title": "Was soll mit deinen Änderungen passieren?",
+                "decide_description": "Verwerfen oder Prüfung anfragen lässt die veröffentlichte Version unangetastet. „Als privat behalten“ ersetzt sie durch eine private Version deines Entwurfs.",
+                "decide_decline": "Änderungen verwerfen",
+                "decide_request_review": "Prüfung anfragen",
+                "decide_keep_private": "Als privat behalten",
+                "decline_failed": "Die Änderungen konnten nicht verworfen werden."
             },
             "general": {
                 "title": "Allgemeine Informationen",
@@ -264,7 +270,8 @@
                 "input_tags_hint": "Schlagwörter, mit denen andere deinen Assistenten im Assistenten-Store finden.",
                 "tag_add": "Tag hinzufügen",
                 "tag_input_aria": "Tag eingeben",
-                "tag_confirm_aria": "Tag bestätigen"
+                "tag_confirm_aria": "Tag bestätigen",
+                "input_handle_frozen_hint": "Dieser Assistent ist veröffentlicht, daher ist sein Handle fest: Chats und Links adressieren ihn über diesen Namen."
             },
             "behaviour": {
                 "title": "Verhalten",
@@ -388,38 +395,9 @@
                 "description": "Wähle den Veröffentlichungspfad.",
                 "finish": "Fertig",
                 "not_allowed": "Nur die Erstellerin bzw. der Ersteller darf diesen Assistenten veröffentlichen.",
-                "release_stage": {
-                    "title": "Veröffentlichungspfad wählen",
-                    "private_label": "Als privaten Assistenten speichern",
-                    "private_description": "Nur für dich sichtbar, keine Genehmigung nötig.",
-                    "organizational_label": "Hochschulintern freigeben",
-                    "organizational_description": "Für die Freigabe innerhalb deiner Hochschule.",
-                    "federated_label": "Föderiert freigeben",
-                    "federated_description": "Hochschulübergreifend sichtbar. Strenge Validierung."
-                },
-                "status": {
-                    "draft": "Entwurf",
-                    "private": "Privat",
-                    "organizational": "In Prüfung",
-                    "federated": "In Prüfung",
-                    "denied": "Abgelehnt",
-                    "needs_revision": "Überarbeitung erforderlich"
-                },
-                "status_hint": {
-                    "draft": "Noch nicht veröffentlicht",
-                    "private": "Nur für dich sichtbar",
-                    "organizational": "Prüfung durch deine Hochschule",
-                    "federated": "Prüfung im Verbund",
-                    "denied": "Wende dich an die Administration",
-                    "needs_revision": "Setze das Feedback der Review um"
-                },
                 "denied": {
-                    "description": "Dein Assistent wurde dauerhaft abgelehnt. Bitte wende dich an die Systemverwaltung.",
-                    "reason_label": "Grund:"
-                },
-                "needs_revision": {
-                    "title": "Überarbeitung erforderlich",
-                    "hint": "Dein Assistent muss überarbeitet werden. Setze das Feedback der Review um und reiche ihn erneut ein."
+                    "description": "Die Prüfung hat diese Einreichung abgelehnt. Überarbeite deinen Entwurf und reiche ihn erneut ein.",
+                    "hint": "Jede Ablehnung lässt sich mit einer neuen Einreichung anfechten."
                 },
                 "risk": {
                     "title": "Risiko-Übersicht",
@@ -446,19 +424,52 @@
                 },
                 "input_allow_remix": "Remixen erlauben",
                 "input_allow_remix_description": "Andere können eine eigene Version erstellen.",
-                "input_version_note": "Versionshinweis",
-                "input_version_note_hint": "Beschreibe, was sich in dieser Version geändert hat. Reviewer*innen sehen diesen Hinweis.",
-                "input_version_note_placeholder": "Was hat sich geändert?",
-                "save_as_private_assistant": "Als privaten Assistenten speichern",
-                "save_as_review": "Zur Prüfung einreichen",
-                "saved": "Assistent gespeichert.",
                 "submitted": "Assistent zur Prüfung eingereicht.",
-                "save_failed": "Speichern fehlgeschlagen."
+                "save_failed": "Speichern fehlgeschlagen.",
+                "state": {
+                    "draft": "Entwurf",
+                    "under_review": "Wird geprüft",
+                    "in_preparation": "Veröffentlichung in Vorbereitung",
+                    "released": "Veröffentlicht",
+                    "denied": "Abgelehnt",
+                    "blocked": "Einreichung gesperrt",
+                    "canceled": "Einreichung zurückgezogen"
+                },
+                "state_hint": {
+                    "draft": "Noch nicht veröffentlicht",
+                    "under_review": "Die Prüfung entscheidet über die Freigabe",
+                    "in_preparation": "Dateien werden kopiert und indexiert",
+                    "released": "Die aktuelle Version ist online",
+                    "denied": "Entwurf überarbeiten und erneut einreichen",
+                    "blocked": "Eine Administration hat deine Einreichungen gesperrt",
+                    "canceled": "Du hast diese Einreichung zurückgezogen"
+                },
+                "timeline_title": "Einreichungsverlauf",
+                "timeline_empty": "Noch nicht eingereicht.",
+                "cancel_review": "Einreichung zurückziehen",
+                "canceled": "Die Einreichung wurde zurückgezogen.",
+                "abort_release": "Veröffentlichung stoppen",
+                "release_aborted": "Die Veröffentlichung wurde gestoppt. Dein Entwurf ist wieder bearbeitbar.",
+                "pipeline_in_preparation": "Die Veröffentlichung wird vorbereitet: Dateien werden kopiert und indexiert. Sie geht von selbst online, sobald das abgeschlossen ist.",
+                "pipeline_public_hint": "Diese Veröffentlichung liegt bei den Reviewer*innen; du kannst sie nicht selbst stoppen.",
+                "release_started": "Die Veröffentlichung wird vorbereitet.",
+                "locked_hint": "Der Entwurf ist schreibgeschützt, solange er in Prüfung ist oder eine Veröffentlichung vorbereitet wird.",
+                "pipeline_files_failed": "Die Veröffentlichung wird vorbereitet, einzelne Wissensdateien konnten jedoch noch nicht indexiert werden. Sie geht von selbst online, sobald das abgeschlossen ist."
             },
-            "edit_released_title": "Sie sind dabei, einen veröffentlichten Assistenten zu bearbeiten",
-            "edit_released_description": "Jede Änderung setzt ihn auf privat zurück und erfordert eine neue Veröffentlichungsanfrage.",
-            "edit_released_confirm": "Trotzdem bearbeiten",
-            "edit_released_cancel": "Zurück"
+            "state": {
+                "locked_review_title": "Wird geprüft",
+                "locked_review_description": "Dein Assistent wird gerade geprüft. Der Entwurf ist bis zur Entscheidung schreibgeschützt — du kannst die Einreichung inzwischen zurückziehen.",
+                "locked_pipeline_title": "Veröffentlichung in Vorbereitung",
+                "locked_pipeline_description": "Die Veröffentlichung wird vorbereitet: Dateien werden kopiert und indexiert. Der Entwurf wird wieder bearbeitbar, sobald sie online ist.",
+                "no_draft_title": "Noch kein Entwurf",
+                "no_draft_cta": "Entwurf aus der veröffentlichten Version erstellen",
+                "no_draft_failed": "Der Entwurf konnte nicht erstellt werden."
+            },
+            "toast": {
+                "open_failed": "Der Assistent konnte nicht geöffnet werden.",
+                "create_failed": "Es konnte kein neuer Assistent erstellt werden.",
+                "save_failed": "Deine Änderungen konnten nicht gespeichert werden."
+            }
         },
         "testChat": {
             "status": {
@@ -486,12 +497,12 @@
             }
         },
         "review": {
-            "outdated_hint": "Veraltete Genehmigung. Für eine Veröffentlichung bitte erneut zur Prüfung einreichen.",
             "status": {
-                "pending": "In Prüfung",
                 "approved": "Genehmigt",
                 "denied": "Abgelehnt",
-                "needs_revision": "Überarbeitung erforderlich"
+                "open": "Eingereicht",
+                "in_progress": "In Prüfung",
+                "canceled": "Zurückgezogen"
             }
         },
         "admin": {
@@ -504,10 +515,11 @@
                 "tab": {
                     "label": "Prüfungsstatus",
                     "all": "Alle",
-                    "pending": "Offen",
-                    "needs_revision": "Überarbeitung nötig",
                     "denied": "Abgelehnt",
-                    "approved": "Genehmigt"
+                    "approved": "Genehmigt",
+                    "open": "Offen",
+                    "in_progress": "In Prüfung",
+                    "canceled": "Zurückgezogen"
                 },
                 "columns": {
                     "name": "Assistent",
@@ -517,75 +529,58 @@
                     "status": "Status"
                 },
                 "status": {
-                    "pending": "In Prüfung",
                     "approved": "Genehmigt",
                     "denied": "Abgelehnt",
-                    "needs_revision": "Überarbeitung nötig"
+                    "open": "Offen",
+                    "in_progress": "In Prüfung",
+                    "canceled": "Zurückgezogen"
                 }
             },
             "detail": {
                 "title": "Prüfung",
                 "no_access": "Du hast keine Berechtigung, Assistenten zu prüfen.",
-                "previous_reason": "Vorherige Entscheidung",
-                "decisions_title": "Entscheidungen",
-                "changed_keys": "Geändert seit der letzten Veröffentlichung",
-                "no_draft": "Kein offener Entwurf.",
                 "fields": {
-                    "description": "Beschreibung",
-                    "greeting": "Begrüßung",
-                    "system_prompt": "System-Prompt",
-                    "name": "Name",
-                    "handle": "Handle",
-                    "detail_description": "Detaillierte Beschreibung",
                     "model": "Modell",
-                    "max_tokens": "Max. Tokens",
-                    "temp": "Temperatur",
-                    "top_p": "Top-P",
-                    "allow_remix": "Remix erlauben",
-                    "allow_model_select": "Modellauswahl",
-                    "category": "Kategorie",
-                    "tags": "Tags",
-                    "prompts": "Prompts",
                     "tools": "Werkzeuge",
                     "settings": "Einstellungen",
-                    "attachments": "Wissensdateien",
-                    "avatar": "Avatar"
+                    "attachments": "Wissensdateien"
                 },
-                "versions": "Versionen",
-                "draft_version": "Arbeitsentwurf (offene Änderungen)",
-                "no_versions": "Noch keine veröffentlichten Versionen.",
-                "rollback": "Zurücksetzen",
-                "rollback_confirm_title": "Auf Version :version zurücksetzen?",
-                "rollback_confirm_description": "Alle Versionen über :version werden gelöscht und der Assistent auf diesen Stand zurückgesetzt. Das kann nicht rückgängig gemacht werden.",
-                "rollback_submit_description": "Das Zurücksetzen auf Version :version wird zur Prüfung eingereicht und erst nach Freigabe durch eine Administratorin angewendet.",
                 "reason": "Begründung",
                 "reason_placeholder": "Sag der Erstellerin oder dem Ersteller, was zu ändern ist…",
                 "toast": {
-                    "approved": "Prüfung genehmigt — die neue Version ist veröffentlicht.",
+                    "approved": "Prüfung genehmigt — die Veröffentlichung wird jetzt vorbereitet.",
                     "denied": "Prüfung abgelehnt.",
-                    "needs_revision": "Überarbeitung angefordert.",
-                    "rolled_back": "Auf Version :version zurückgesetzt.",
-                    "rollback_submitted": "Zurücksetzen auf Version :version zur Prüfung eingereicht.",
-                    "failed": "Aktion fehlgeschlagen:"
+                    "failed": "Aktion fehlgeschlagen:",
+                    "open": "Die Prüfung hat begonnen.",
+                    "abort": "Die Genehmigung wurde zurückgezogen; die Prüfung ist wieder offen.",
+                    "unpublished": "Die Veröffentlichung wurde zurückgezogen."
                 },
                 "note_label": "Einreichungshinweis",
                 "previous_step": "Vorheriger Schritt",
                 "next_step": "Nächster Schritt",
-                "chip_jump_hint": "Im entsprechenden Schritt anzeigen",
                 "field_required": "Dieses Feld ist erforderlich.",
                 "value_yes": "Ja",
                 "value_no": "Nein",
                 "decision_title": "Entscheidung wählen",
                 "decision_approved_label": "Genehmigen",
                 "decision_approved_description": "Veröffentlicht den eingereichten Stand als nächste Version.",
-                "decision_needs_revision_label": "Überarbeitung anfordern",
-                "decision_needs_revision_description": "Sendet deine Begründung zurück; die Erstellerin kann überarbeiten und erneut einreichen.",
-                "decision_needs_revision_lift_description": "Hebt die Ablehnung auf — es wird nichts veröffentlicht und die Erstellerin kann überarbeiten und erneut einreichen.",
                 "decision_denied_label": "Ablehnen",
-                "decision_denied_description": "Blockiert diese Einreichung endgültig.",
+                "decision_denied_description": "Lehnt diese Einreichung ab. Die Erstellerin bzw. der Ersteller kann den Entwurf überarbeiten und erneut einreichen.",
                 "decided_approved": "Genehmigt am :date",
                 "decided_denied": "Abgelehnt am :date",
-                "decided_needs_revision": "Überarbeitung angefordert am :date"
+                "start_review": "Prüfung beginnen",
+                "start_review_description": "Nimm die Einreichung in Prüfung, um über sie zu entscheiden.",
+                "abort": "Genehmigung zurückziehen",
+                "abort_description": "Die Veröffentlichung wird noch vorbereitet. Ziehe deine Genehmigung zurück, um weiter zu prüfen — die Einreichung bleibt in Prüfung.",
+                "abort_confirm_title": "Genehmigung zurückziehen?",
+                "unpublish": "Veröffentlichung zurückziehen",
+                "unpublish_description": "Zieht die veröffentlichte Version aus dem Store zurück; sie bleibt für die Erstellerin bzw. den Ersteller nutzbar.",
+                "unpublish_confirm_title": "Veröffentlichung zurückziehen?",
+                "decided_canceled": "Zurückgezogen am :date",
+                "pending_release": "Veröffentlichung in Vorbereitung",
+                "content_unavailable": "Der eingereichte Inhalt dieser Entscheidung ist nicht mehr verfügbar.",
+                "history_title": "Einreichungen",
+                "history_empty": "Keine weiteren Einreichungen."
             },
             "steps": {
                 "progress": "Prüfungsfortschritt",
@@ -594,6 +589,54 @@
                 "back": "Zurück",
                 "continue_to": "Weiter zu :step",
                 "submit": "Absenden"
+            },
+            "blocks": {
+                "title": "Einreichungssperren",
+                "description": "Sperre Nutzer*innen vom Erstellen von Assistenten und vom Einreichen von Veröffentlichungen. Bestehende Veröffentlichungen bleiben unberührt.",
+                "user_label": "Nutzer*in",
+                "user_placeholder": "Nutzername oder ID",
+                "reason_label": "Begründung",
+                "reason_placeholder": "Warum wird diese Nutzerin bzw. dieser Nutzer gesperrt?",
+                "block": "Sperren",
+                "unblock": "Sperre aufheben",
+                "unblock_confirm_title": "Sperre aufheben?",
+                "empty": "Niemand ist gesperrt.",
+                "no_user": "Gib einen Nutzernamen oder eine ID an.",
+                "toast": {
+                    "blocked": "Die Nutzerin bzw. der Nutzer ist jetzt gesperrt.",
+                    "unblocked": "Die Sperre wurde aufgehoben.",
+                    "failed": "Die Sperre konnte nicht geändert werden."
+                },
+                "column": {
+                    "user": "Nutzer*in",
+                    "reason": "Begründung",
+                    "blocked_by": "Gesperrt von",
+                    "since": "Seit",
+                    "status": "Status"
+                },
+                "status": {
+                    "active": "Gesperrt",
+                    "lifted": "Aufgehoben"
+                }
+            }
+        },
+        "publish_dialog": {
+            "title": "Assistent veröffentlichen",
+            "description": "Wähle, wie weit dein Assistent sichtbar sein soll. Die veröffentlichte Version bleibt online, bis die neue bereit ist.",
+            "note_label": "Versionshinweis",
+            "note_placeholder": "Was hat sich geändert?",
+            "note_hint": "Beschreibe, was sich geändert hat. Reviewer*innen sehen diesen Hinweis.",
+            "submit": "Veröffentlichen",
+            "busy": "Wird veröffentlicht…",
+            "cancel": "Abbrechen",
+            "stage_title": "Veröffentlichungspfad wählen",
+            "stage": {
+                "private_label": "Als privaten Assistenten speichern",
+                "private_description": "Nur für dich sichtbar, keine Genehmigung nötig. Die Veröffentlichung wird im Hintergrund vorbereitet.",
+                "organizational_label": "Hochschulintern freigeben",
+                "organizational_description": "Für die Freigabe innerhalb deiner Hochschule. Eine Prüfung entscheidet darüber.",
+                "federated_label": "Föderiert freigeben",
+                "federated_description": "Hochschulübergreifend sichtbar. Strenge Validierung."
             }
         }
     }

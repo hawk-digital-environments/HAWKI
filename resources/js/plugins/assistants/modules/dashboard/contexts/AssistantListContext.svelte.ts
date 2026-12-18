@@ -75,6 +75,8 @@ export type AssistantListFilter = {
     model_available?: boolean;
     /** Creator-scoped on the backend: only the user's own submissions match. */
     review_status?: string[];
+    /** Identities with a draft row and no release row: the author's not-yet-released assistants. */
+    is_draft_only?: boolean;
 };
 
 /** Nested JSON:API filter values, e.g. `filter[assistant_category][text]=x`. */
@@ -218,6 +220,10 @@ export class AssistantListContext {
 
         if (this.filter.review_status?.length) {
             out['review_status'] = this.filter.review_status.join(',');
+        }
+
+        if (this.filter.is_draft_only !== undefined) {
+            out['is_draft_only'] = this.filter.is_draft_only;
         }
 
         if (this.filter.shared_with_user !== undefined) {

@@ -9,13 +9,9 @@ use App\Models\Assistants\AssistantAvatar;
 use App\Models\Assistants\AssistantFeedback;
 use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantSetting;
-use App\Models\Assistants\AssistantSettingValue;
 use App\Models\Assistants\AssistantTag;
-use App\Models\Assistants\AssistantUserPrompt;
 use App\Models\Organization;
 use App\Models\User;
-use App\Services\Assistant\Values\AssistantReleaseStage;
-use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -47,24 +43,30 @@ class AssistantIncludeTest extends TestCase
         );
     }
 
+    /**
+     * Content children are reached through the content rows; identity-level
+     * relationships stay on the identity.
+     */
     public static function includes(): iterable
     {
         yield from [
-            'assistant_category' => ['assistant_category', 'assistant-categories'],
-            'assistant_avatar' => ['assistant_avatar', 'assistant-avatars'],
-            'setting_values' => ['assistant_setting_values', 'assistant-setting-values'],
-            'assistantUserPrompts' => ['assistant_user_prompts', 'assistant-user-prompts'],
-            'ai_tools' => ['ai_tools', 'ai-tools'],
-            'assistantTags' => ['assistant_tags', 'assistant-tags'],
+            'identity category' => ['assistant_category', 'assistant-categories'],
+            'release row' => ['release', 'assistant-versions'],
+            'draft row' => ['draft', 'assistant-versions'],
+            'release avatar' => ['release.assistant_avatar', 'assistant-avatars'],
+            'release setting values' => ['release.assistant_setting_values', 'assistant-setting-values'],
+            'release starter prompts' => ['release.assistant_user_prompts', 'assistant-user-prompts'],
+            'release tools' => ['release.ai_tools', 'ai-tools'],
+            'release tags' => ['release.assistant_tags', 'assistant-tags'],
+            'release attachments' => ['release.assistant_attachments', 'assistant-attachments'],
+            'draft avatar' => ['draft.assistant_avatar', 'assistant-avatars'],
+            'reviews' => ['reviews', 'assistant-reviews'],
             'creator' => ['creator', 'users'],
-            'remix_creator' => ['remix_creator', 'users'],
-            'remixed_assistant' => ['remixed_assistant', 'assistants'],
-            'assistant_versions' => ['assistant_versions', 'assistant-versions'],
+            'remix creator' => ['remix_creator', 'users'],
+            'remixed assistant' => ['remixed_assistant', 'assistants'],
             'organization' => ['organization', 'organizations'],
-            'review' => ['assistant_review', 'assistant-reviews'],
             'feedback' => ['assistant_feedback', 'assistant-feedback'],
-            'shared_users' => ['shared_users', 'users'],
-            'attachments' => ['assistant_attachments', 'assistant-attachments'],
+            'shared users' => ['shared_users', 'users'],
         ];
     }
 
@@ -78,55 +80,49 @@ class AssistantIncludeTest extends TestCase
         $remixedFrom = Assistant::factory()->create([
             'creator_id' => User::factory()->create()->id,
             'organization_id' => $org->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+            'release_stage' => 'organizational',
         ]);
 
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'organization_id' => $org->id,
             'remixed_assistant_id' => $remixedFrom->id,
             'remixed_creator_id' => $remixedFrom->creator_id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+            'release_stage' => 'organizational',
         ]);
 
         $setting = AssistantSetting::factory()->create();
-        AssistantSettingValue::forceCreate([
-            'assistant_id' => $assistant->id,
-            'setting_id' => $setting->id,
-            'value' => ['formality' => 'professional'],
-        ]);
 
-        AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        foreach ([$assistant->release()->first(), $assistant->draft()->first()] as $row) {
+            $row->settingValues()->create(['setting_id' => $setting->id, 'value' => 'professional']);
+            $row->assistantAvatar()->create(['name' => '🎓', 'icon_css' => '']);
+            $row->assistantUserPrompts()->create(['text' => 'hello']);
+            $row->assistantTags()->attach(AssistantTag::create(['text' => 'sample-' . $row->id])->id);
 
-        /** @var AssistantUserPrompt $prompt */
-        $prompt = $assistant->assistantUserPrompts()->create(['text' => 'hello']);
-        unset($prompt);
+            // Bare attachment row — no on-disk file is needed for the include test.
+            $row->assistantAttachments()->create([
+                'uuid' => 'test-include-' . uniqid(),
+                'name' => 'knowledge.pdf',
+                'type' => 'document',
+                'mime' => 'application/pdf',
+                'user_id' => $owner->id,
+            ]);
+        }
 
-        $tag = AssistantTag::create(['text' => 'sample']);
-        $assistant->assistantTags()->attach($tag);
+        $assistant->release()->first()->ai_tools()->sync([$this->createAiTool()->id]);
+
         AssistantFeedback::forceCreate([
             'assistant_id' => $assistant->id,
             'user_id' => $owner->id,
             'text' => 'nice',
         ]);
-        AssistantReview::forceCreate([
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
             'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-        $assistant->ai_tools()->sync([$this->createAiTool()->id]);
-        // The owner performs the include request; the tool must be visible
-        // to them through the discovery scope.
+            'status' => 'open',
+        ]));
         $assistant->sharedUsers()->sync([User::factory()->create()->id]);
 
-        // Bare attachment row — no on-disk file is needed for the include test,
-        // which only verifies that the related resource appears in `included`.
-        $assistant->assistantAttachments()->create([
-            'uuid' => 'test-include-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
+        $assistant->load('release', 'draft');
 
         return [$assistant, $owner];
     }

@@ -40,7 +40,7 @@ class AssistantAvatarSchema extends Schema
             Str::make('icon_css'),
             DateTime::make('created_at')->sortable()->readOnly(),
             DateTime::make('updated_at')->sortable()->readOnly(),
-            BelongsTo::make('assistant')->type('assistants'),
+            BelongsTo::make('assistant_version', 'assistantVersion')->type('assistant-versions'),
         ];
     }
 
@@ -61,6 +61,6 @@ class AssistantAvatarSchema extends Schema
             return $query-> whereRaw('1 = 0');
         }
 
-        return $query->whereHas('assistant', fn (Builder $assistantQuery) => $this->repository->filterVisibleForUser($assistantQuery, $user));
+        return $query->whereHas('assistantVersion.assistant', fn (Builder $assistantQuery) => $this->repository->filterVisibleForUser($assistantQuery, $user));
     }
 }

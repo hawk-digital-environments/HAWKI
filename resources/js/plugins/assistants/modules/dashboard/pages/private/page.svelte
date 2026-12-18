@@ -28,7 +28,7 @@
         // Own assistants only: the privileged includes are safe here and
         // seed the detail modal's first paint (review + feedback sections),
         // so its opening morph captures the settled layout.
-        'assistant_review',
+        'reviews',
         'assistant_feedback',
         'assistant_feedback.user'
     ]);

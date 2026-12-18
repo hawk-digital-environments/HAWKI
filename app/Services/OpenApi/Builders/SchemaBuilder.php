@@ -47,8 +47,12 @@ class SchemaBuilder
      * Keys are JSON:API resource types; values map field names to allowed values.
      */
     private const DB_ENUMS = [
-        'assistants' => [
+        'assistant-versions' => [
+            'release_state' => ['draft', 'approved', 'release'],
             'release_stage' => ['draft', 'private', 'organizational', 'federated'],
+        ],
+        'assistant-reviews' => [
+            'status' => ['open', 'in_progress', 'approved', 'denied', 'canceled'],
         ],
         'ai-tools' => [
             'type' => ['mcp', 'function'],
