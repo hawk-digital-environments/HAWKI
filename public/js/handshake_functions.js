@@ -98,7 +98,7 @@ async function checkPasskey() {
         return;
     }
 
-    if (!serverVerified) {
+    if (!serverVerified.success) {
         msg.innerText = 'PassKey could not be verified by the server';
         return;
     }

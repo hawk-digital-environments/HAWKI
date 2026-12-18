@@ -410,6 +410,7 @@ function onGroupchatType() {
 
 function startTyping() {
     const webSocketChannel = `Rooms.${activeRoom.slug}`;
+    const userInfo = window.getAuthenticatedConnection().userinfo;
 
     Echo.private(webSocketChannel)
         .whisper('typing', {
@@ -421,6 +422,7 @@ function startTyping() {
 function stopTyping() {
     isTyping = false;
     const webSocketChannel = `Rooms.${activeRoom.slug}`;
+    const userInfo = window.getAuthenticatedConnection().userinfo;
 
     Echo.private(webSocketChannel)
         .whisper('typing', {

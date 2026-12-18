@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Frontend\Config\SecurityConfig;
 use App\Services\Profile\ApiTokenService;
 use App\Services\Profile\PasskeyService;
 use App\Services\Profile\ProfileService;
@@ -56,12 +57,12 @@ class ProfileController extends Controller
     /**
      * @deprecated This method is deprecated and will be removed in HAWKI v3. There will be no replacement.
      */
-    public function validatePasskey(Request $request)
+    public function validatePasskey(Request $request, SecurityConfig $securityConfig)
     {
-        $passkey = $request->getContent();
         $request->validate([
             'passkey' => 'string',
         ]);
+        $passkey = (string)$request->input('passkey', '');
 
 
         // Validate that passkey is not empty
@@ -73,7 +74,8 @@ class ProfileController extends Controller
         }
 
         // Validate passkey pattern using the same regex as frontend
-        if (!preg_match('/^[A-Za-z0-9!@#$%^&*()_+-]+$/', $passkey)) {
+        if ($securityConfig->passkeyRestrictCharacters
+            && !preg_match('/^[A-Za-z0-9!@#$%^&*()_+-]+$/', $passkey)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Passkey contains invalid characters'
