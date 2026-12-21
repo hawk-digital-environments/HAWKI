@@ -7,6 +7,7 @@ namespace App\Services\Assistant\Repositories;
 use App\Models\Assistants\AssistantAttachment;
 use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Storage\Values\AttachmentType;
 use App\Services\Storage\Values\StoredFile;
 use App\Services\Storage\Values\StoredFileIdentifier;
@@ -40,7 +41,10 @@ class AssistantAttachmentRepository extends AbstractRepository
     }
 
     /**
-     * Every knowledge file without ingestion state, oldest first.
+     * Every knowledge file without ingestion state, oldest first — except
+     * those of rows in the release pipeline: their file copies may not have
+     * landed yet, and a missing blob resolves as skipped. The ingestion
+     * monitor owns them.
      *
      * @param callable(Collection<int, AssistantAttachment>): void $with
      */
@@ -48,6 +52,7 @@ class AssistantAttachmentRepository extends AbstractRepository
     {
         $this->getQuery()
             ->whereNull('rag_status')
+            ->whereHas('assistantVersion', static fn ($query) => $query->where('release_state', '!=', AssistantReleaseState::APPROVED->value))
             ->with('assistantVersion')
             ->chunkById(200, $with);
     }

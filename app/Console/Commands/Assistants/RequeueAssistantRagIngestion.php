@@ -19,8 +19,10 @@ use Illuminate\Console\Command;
  * is disabled.
  *
  * Safe to repeat: a second run re-queues nothing and finds every removed
- * dataset already gone. Run it with `--without-cleanup` first to keep the
- * old datasets until the upgrade is proven, and plain once it is.
+ * dataset already gone — and a repeat while a release is in preparation is
+ * harmless: the prepared row's files are the ingestion monitor's. Run it with
+ * `--without-cleanup` first to keep the old datasets until the upgrade is
+ * proven, and plain once it is.
  */
 class RequeueAssistantRagIngestion extends Command
 {

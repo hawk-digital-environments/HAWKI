@@ -98,4 +98,4 @@ Assistants used to have one RAG dataset each (`assistant_<id>`); since content r
 php artisan hawki:assistants:requeue-rag
 ```
 
-It re-queues every file without ingestion state, then removes the old per-assistant datasets — the server cleans up their vectors; the command reports how many it removed, found already gone, or was refused. Both steps are no-ops while `HAWKI_RAG_ENABLED` is off, where files are inlined into the prompt instead. To keep the old datasets until the upgrade is proven, run it with `--without-cleanup` first and plain once it is; repeating it is safe.
+It re-queues every file without ingestion state, then removes the old per-assistant datasets — the server cleans up their vectors; the command reports how many it removed, found already gone, or was refused. Both steps are no-ops while `HAWKI_RAG_ENABLED` is off, where files are inlined into the prompt instead. To keep the old datasets until the upgrade is proven, run it with `--without-cleanup` first and plain once it is; repeating it is safe. Files of a release that is still being prepared are left to the release pipeline, which ingests them once their copies exist.

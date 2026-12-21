@@ -88,6 +88,25 @@ class RequeueAssistantRagIngestionTest extends TestCase
         self::assertSame(RagIngestionStatus::PENDING, $row->assistantAttachments()->first()->rag_status);
     }
 
+    public function testItLeavesTheFilesOfAReleaseInPreparationAlone(): void
+    {
+        $asked = [];
+        $this->enableRagAskingThrough($asked, static fn (): RagDatasetRemoval => RagDatasetRemoval::ABSENT);
+
+        $assistant = Assistant::factory()->bare()->create();
+        $approved = AssistantFactory::createContentRow($assistant, AssistantReleaseState::APPROVED, AssistantReleaseStage::ORGANIZATIONAL);
+        $approved->assistantAttachments()->create([
+            'user_id' => $assistant->creator_id, 'uuid' => 'copy-pending', 'name' => 'a.pdf', 'type' => 'document', 'mime' => 'application/pdf',
+        ]);
+
+        // A repeat while the copies are still pending: the monitor ingests these files once their blobs exist.
+        $this->artisan('hawki:assistants:requeue-rag', ['--without-cleanup' => true])
+            ->expectsOutput('Re-queued RAG ingestion for 0 attachment(s).')
+            ->assertSuccessful();
+
+        self::assertNull($approved->assistantAttachments()->first()->rag_status);
+    }
+
     public function testItKeepsThePreUpgradeDatasetsWhenAskedTo(): void
     {
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_', 'rag.driver' => 'hawki_rag']);
