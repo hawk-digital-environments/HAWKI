@@ -11,7 +11,6 @@ use App\Services\Assistant\Events\AssistantAttachmentStoredEvent;
 use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
 use App\Services\Assistant\Events\AssistantReviewSubmittedEvent;
-use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
 use App\Services\Assistant\Exceptions\AssistantDraftMissingException;
 use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Exceptions\AssistantReleaseReviewGatedException;
@@ -44,6 +43,7 @@ readonly class AssistantService
 {
     public function __construct(
         private AssistantRepository $repository,
+        private AssistantDraftService $draftService,
         private AssistantDraftRepository $draftRepository,
         private AssistantOrganizationRepository $organizationRepository,
         private AssistantReviewRepository $reviewRepository,
@@ -165,10 +165,7 @@ readonly class AssistantService
                 }
             }
 
-            $lockReason = $this->repository->draftLockReason($locked->id);
-            if (null !== $lockReason) {
-                throw AssistantDraftLockedException::forReason($lockReason);
-            }
+            $this->draftService->assertDraftUnlocked($locked->id);
 
             $draft = $this->repository->draftRow($locked->id);
             if (null === $draft) {
@@ -251,10 +248,7 @@ readonly class AssistantService
      */
     public function deleteAttachment(Assistant $assistant, string $uuid): void
     {
-        $lockReason = $this->repository->draftLockReason($assistant->id);
-        if (null !== $lockReason) {
-            throw AssistantDraftLockedException::forReason($lockReason);
-        }
+        $this->draftService->assertDraftUnlocked($assistant->id);
 
         $draft = $this->repository->draftRow($assistant->id);
         if (null === $draft) {
@@ -270,10 +264,7 @@ readonly class AssistantService
      */
     public function uploadAttachment(FileReference $file, Assistant $assistant, User $user): void
     {
-        $lockReason = $this->repository->draftLockReason($assistant->id);
-        if (null !== $lockReason) {
-            throw AssistantDraftLockedException::forReason($lockReason);
-        }
+        $this->draftService->assertDraftUnlocked($assistant->id);
 
         $draft = $this->repository->draftRow($assistant->id);
         if (null === $draft) {

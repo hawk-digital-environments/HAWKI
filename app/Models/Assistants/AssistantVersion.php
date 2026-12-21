@@ -8,6 +8,7 @@ use App\Models\Ai\AiTool;
 use App\Models\Organization;
 use App\Models\User;
 use App\Policies\AssistantVersionPolicy;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -189,12 +190,11 @@ class AssistantVersion extends Model
      */
     public function getDraftLockedAttribute(): bool
     {
-        if (AssistantReleaseState::DRAFT !== $this->release_state) {
-            return false;
-        }
-
-        return (int) ($this->attributes['lock_review_count'] ?? 0) > 0
-            || (int) ($this->attributes['approved_row_count'] ?? 0) > 0;
+        return AssistantReleaseState::DRAFT === $this->release_state
+            && null !== AssistantLockReason::fromLockCounts(
+                (int) ($this->attributes['lock_review_count'] ?? 0),
+                (int) ($this->attributes['approved_row_count'] ?? 0),
+            );
     }
 
     /**

@@ -9,9 +9,7 @@ use App\JsonApi\V1\AssistantVersions\AssistantVersionRequest;
 use App\Models\Assistants\AssistantVersion;
 use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
-use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
 use App\Services\Assistant\Exceptions\AssistantVersionNotEditableException;
-use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Support\Responsable;
@@ -44,7 +42,6 @@ class AssistantVersionsController extends Controller
 
     public function __construct(
         private readonly AssistantDraftService $draftService,
-        private readonly AssistantRepository $assistantRepository,
         private readonly Dispatcher $events,
     ) {
     }
@@ -93,7 +90,7 @@ class AssistantVersionsController extends Controller
             throw AssistantVersionNotEditableException::forVersion($version);
         }
 
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
 
         return null;
     }
@@ -141,7 +138,7 @@ class AssistantVersionsController extends Controller
      */
     public function updatingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 
     /**
@@ -149,7 +146,7 @@ class AssistantVersionsController extends Controller
      */
     public function attachingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 
     /**
@@ -157,7 +154,7 @@ class AssistantVersionsController extends Controller
      */
     public function detachingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 
     /**
@@ -165,7 +162,7 @@ class AssistantVersionsController extends Controller
      */
     public function updatingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 
     /**
@@ -173,7 +170,7 @@ class AssistantVersionsController extends Controller
      */
     public function attachingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 
     /**
@@ -181,15 +178,6 @@ class AssistantVersionsController extends Controller
      */
     public function detachingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->assertDraftUnlocked($version);
-    }
-
-    private function assertDraftUnlocked(AssistantVersion $version): void
-    {
-        $reason = $this->assistantRepository->draftLockReason($version->assistant_id);
-
-        if (null !== $reason) {
-            throw AssistantDraftLockedException::forReason($reason);
-        }
+        $this->draftService->assertDraftUnlocked($version->assistant_id);
     }
 }

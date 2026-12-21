@@ -7,6 +7,7 @@ namespace App\Models\Assistants;
 use App\Models\Organization;
 use App\Models\User;
 use App\Policies\AssistantPolicy;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Database\Eloquent\Attributes\Table;
 use Illuminate\Database\Eloquent\Attributes\UsePolicy;
@@ -26,7 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property null|string                     $handle
  * @property int                             $id
  * @property bool                            $is_favorite
- * @property null|string                     $lock_reason
+ * @property null|AssistantLockReason         $lock_reason
  * @property null|int                        $organization_id
  * @property null|AssistantVersion           $pendingRelease
  * @property null|AssistantVersion           $release
@@ -219,17 +220,12 @@ class Assistant extends Model
      * Resolves only when the lock counts were hydrated (AssistantSchema's
      * indexQuery / loaderFor hooks).
      */
-    public function getLockReasonAttribute(): ?string
+    public function getLockReasonAttribute(): ?AssistantLockReason
     {
-        if ((int) ($this->attributes['open_review_count'] ?? 0) > 0) {
-            return 'review_pending';
-        }
-
-        if ((int) ($this->attributes['approved_row_count'] ?? 0) > 0) {
-            return 'release_in_preparation';
-        }
-
-        return null;
+        return AssistantLockReason::fromLockCounts(
+            (int) ($this->attributes['open_review_count'] ?? 0),
+            (int) ($this->attributes['approved_row_count'] ?? 0),
+        );
     }
 
     public function getDraftLockedAttribute(): bool

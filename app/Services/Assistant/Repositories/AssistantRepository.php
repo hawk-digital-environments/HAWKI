@@ -12,6 +12,7 @@ use App\Models\Assistants\AssistantVersion;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Exceptions\UnshareableUserException;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -68,15 +69,10 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * Derived draft lock: locked iff an open/in_progress review exists or an
-     * approved row is currently in the release pipeline.
+     * Derived draft lock: set while an open/in_progress review or an approved
+     * row in the release pipeline sits on the identity.
      */
-    public function isDraftLocked(int $assistantId): bool
-    {
-        return null !== $this->draftLockReason($assistantId);
-    }
-
-    public function draftLockReason(int $assistantId): ?string
+    public function draftLockReason(int $assistantId): ?AssistantLockReason
     {
         $reviewPending = AssistantReview::query()
             ->where('assistant_id', $assistantId)
@@ -87,7 +83,7 @@ class AssistantRepository extends AbstractRepository
             ->exists();
 
         if ($reviewPending) {
-            return 'review_pending';
+            return AssistantLockReason::REVIEW_PENDING;
         }
 
         $approvedExists = AssistantVersion::query()
@@ -95,7 +91,7 @@ class AssistantRepository extends AbstractRepository
             ->where('release_state', AssistantReleaseState::APPROVED->value)
             ->exists();
 
-        return $approvedExists ? 'release_in_preparation' : null;
+        return $approvedExists ? AssistantLockReason::RELEASE_IN_PREPARATION : null;
     }
 
     public function maxVersion(int $assistantId): int
@@ -117,22 +113,22 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * The count constraints that hydrate the derived draft lock on the
-     * identity (lock reason: review_pending | release_in_preparation).
-     *
-     * @return array<string, callable(\Illuminate\Database\Eloquent\Builder): \Illuminate\Database\Eloquent\Builder>
-     */
-    /**
      * Why the identity's handle cannot change, or `null` while the assistant
      * drafts: a pending review, a release in preparation, or — for good — a
      * release row.
      */
-    public function handleLockReason(int $assistantId): ?string
+    public function handleLockReason(int $assistantId): ?AssistantLockReason
     {
         return $this->draftLockReason($assistantId)
-            ?? (null !== $this->releaseRow($assistantId) ? 'released' : null);
+            ?? (null !== $this->releaseRow($assistantId) ? AssistantLockReason::RELEASED : null);
     }
 
+    /**
+     * The count constraints that hydrate the derived draft lock on the
+     * identity's rows ({@see AssistantLockReason::fromLockCounts()}).
+     *
+     * @return array<string, callable(\Illuminate\Database\Eloquent\Builder): \Illuminate\Database\Eloquent\Builder>
+     */
     public function draftLockCountConstraints(): array
     {
         return [

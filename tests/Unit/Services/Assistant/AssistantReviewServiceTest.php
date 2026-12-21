@@ -12,6 +12,7 @@ use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Exceptions\AssistantReviewIllegalTransitionException;
 use App\Services\Assistant\Exceptions\AssistantReviewMessageMissingException;
 use App\Services\Assistant\Repositories\AssistantRepository;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -52,7 +53,7 @@ class AssistantReviewServiceTest extends TestCase
             $service->deny($review, $reviewer);
             self::fail('Expected AssistantReviewMessageMissingException');
         } catch (AssistantReviewMessageMissingException) {
-            self::assertSame('review_pending', $repository->draftLockReason($assistant->id));
+            self::assertSame(AssistantLockReason::REVIEW_PENDING, $repository->draftLockReason($assistant->id));
         }
 
         $review->message = 'The greeting discloses personal data.';
@@ -86,7 +87,7 @@ class AssistantReviewServiceTest extends TestCase
         self::assertNotNull($approved);
         self::assertSame($approved->id, $result->assistant_version_id, 'review re-pointed to approved row');
         self::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $approved->release_stage);
-        self::assertSame('release_in_preparation', $repository->draftLockReason($assistant->id));
+        self::assertSame(AssistantLockReason::RELEASE_IN_PREPARATION, $repository->draftLockReason($assistant->id));
         self::assertSame(AssistantReleaseState::RELEASE, $assistant->release()->first()->release_state, 'live release untouched');
     }
 
@@ -112,7 +113,7 @@ class AssistantReviewServiceTest extends TestCase
         self::assertSame($reviewer->id, $result->reviewer_id);
         self::assertNull($repository->approvedRow($assistant->id), 'approved row deleted');
         self::assertSame($draft->id, $result->assistant_version_id, 'review re-pointed back to the draft');
-        self::assertSame('review_pending', $repository->draftLockReason($assistant->id), 'draft stays locked');
+        self::assertSame(AssistantLockReason::REVIEW_PENDING, $repository->draftLockReason($assistant->id), 'draft stays locked');
     }
 
     public function testAbortAnswers422WhenNoApprovedRowExists(): void

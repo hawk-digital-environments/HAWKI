@@ -14,6 +14,7 @@ use App\Services\Assistant\Events\AssistantDraftCreatedEvent;
 use App\Services\Assistant\Events\AssistantDraftDiscardedEvent;
 use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
 use App\Services\Assistant\Exceptions\AssistantDraftNotDiscardableException;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -114,7 +115,7 @@ class AssistantDraftServiceTest extends TestCase
             app(AssistantDraftService::class)->createFromRelease($assistant);
             self::fail('Expected AssistantDraftLockedException');
         } catch (AssistantDraftLockedException $e) {
-            self::assertSame('review_pending', $e->reason);
+            self::assertSame(AssistantLockReason::REVIEW_PENDING, $e->reason);
         }
 
         AssistantReview::query()->where('assistant_id', $assistant->id)->delete();
@@ -124,7 +125,7 @@ class AssistantDraftServiceTest extends TestCase
             app(AssistantDraftService::class)->createFromRelease($assistant);
             self::fail('Expected AssistantDraftLockedException');
         } catch (AssistantDraftLockedException $e) {
-            self::assertSame('release_in_preparation', $e->reason);
+            self::assertSame(AssistantLockReason::RELEASE_IN_PREPARATION, $e->reason);
         }
     }
 

@@ -117,7 +117,11 @@ readonly class AssistantDraftService
         });
     }
 
-    private function assertDraftUnlocked(int $assistantId): void
+    /**
+     * The guard every draft write path shares: throws with the lock's reason
+     * while a review or a release in preparation sits on the identity.
+     */
+    public function assertDraftUnlocked(int $assistantId): void
     {
         $reason = $this->assistantRepository->draftLockReason($assistantId);
         if (null !== $reason) {

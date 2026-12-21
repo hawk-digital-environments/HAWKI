@@ -16,6 +16,7 @@ use App\Services\Assistant\Exceptions\AssistantSubmissionBlockedException;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantSubmissionBlockRepository;
 use App\Services\Assistant\AssistantSubmissionBlockService;
+use App\Services\Assistant\Values\AssistantLockReason;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -45,7 +46,7 @@ class AssistantReleaseLifecycleTest extends TestCase
         self::assertSame('Please review', $assistant->draft()->first()->release_note);
 
         $repository = app(AssistantRepository::class);
-        self::assertSame('review_pending', $repository->draftLockReason($assistant->id));
+        self::assertSame(AssistantLockReason::REVIEW_PENDING, $repository->draftLockReason($assistant->id));
         self::assertNull($repository->approvedRow($assistant->id), 'no pipeline for the public path yet');
         self::assertSame('Live', $assistant->release()->first()->name);
         self::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release()->first()->release_stage);
@@ -63,7 +64,7 @@ class AssistantReleaseLifecycleTest extends TestCase
         $approved = $repository->approvedRow($assistant->id);
         self::assertNotNull($approved);
         self::assertSame(AssistantReleaseStage::PRIVATE, $approved->release_stage);
-        self::assertSame('release_in_preparation', $repository->draftLockReason($assistant->id));
+        self::assertSame(AssistantLockReason::RELEASE_IN_PREPARATION, $repository->draftLockReason($assistant->id));
     }
 
     public function testAbortReleaseUnlocksDraftAndDeflectsForApprovedReview(): void
@@ -74,7 +75,7 @@ class AssistantReleaseLifecycleTest extends TestCase
         $repository = app(AssistantRepository::class);
 
         $service->release($assistant, AssistantReleaseStage::PRIVATE, null, $user);
-        self::assertSame('release_in_preparation', $repository->draftLockReason($assistant->id));
+        self::assertSame(AssistantLockReason::RELEASE_IN_PREPARATION, $repository->draftLockReason($assistant->id));
 
         $service->abortRelease($assistant, $user);
         self::assertNull($repository->draftLockReason($assistant->id), 'private abort unlocks the draft');
