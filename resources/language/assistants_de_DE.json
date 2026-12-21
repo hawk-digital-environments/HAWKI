@@ -595,6 +595,8 @@
                 "description": "Sperre Nutzer*innen vom Erstellen von Assistenten und vom Einreichen von Veröffentlichungen. Bestehende Veröffentlichungen bleiben unberührt.",
                 "user_label": "Nutzer*in",
                 "user_placeholder": "Nutzername oder ID",
+                "user_min_length": "Gib mindestens :min Zeichen ein, um Nutzer*innen zu suchen.",
+                "user_suggestions": "Passende Nutzer*innen anzeigen",
                 "reason_label": "Begründung",
                 "reason_placeholder": "Warum wird diese Nutzerin bzw. dieser Nutzer gesperrt?",
                 "block": "Sperren",

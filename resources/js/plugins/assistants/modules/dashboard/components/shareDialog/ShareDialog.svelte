@@ -34,9 +34,9 @@
     import {
         SEARCH_LIMIT,
         SEARCH_MIN_LENGTH,
-        searchUsers,
         type ShareUserCandidate
     } from '$plugins/assistants/api/resources/usersClient';
+    import {UserSearch} from '$plugins/assistants/stores/UserSearch.svelte.js';
     import { useApp } from '$lib/app/hooks/useApp.svelte.js';
     import { useRouter } from '$lib/components/ui/routing/index.js';
     import type { Assistant } from '$plugins/assistants/types/assistant';
@@ -45,7 +45,6 @@
         createShareSelection,
         type SharePerson
     } from '$plugins/assistants/modules/dashboard/components/shareDialog/shareSelection.svelte.js';
-    import { debounce } from '$lib/utils/debounce';
     import { untrack } from 'svelte';
     import { formatDateTime } from '$lib/utils/date';
 
@@ -72,11 +71,9 @@
 
     let loading = $state(false);
     let saving = $state(false);
-    let query = $state('');
-    let results = $state.raw<ShareUserCandidate[]>([]);
-    let searching = $state(false);
-    let searchError = $state(false);
     let searchInput = $state<HTMLInputElement | null>(null);
+
+    const search = new UserSearch((found) => selection.seed(found));
 
     // Share link section: opening it via the avatar mints a link.
     let linkOpen = $state(false);
@@ -96,9 +93,7 @@
     // search state from the previous session.
     $effect(() => {
         if (open && assistant.id) {
-            query = '';
-            results = [];
-            searchError = false;
+            search.reset();
             linkOpen = false;
             linkCanEdit = false;
             resetLink();
@@ -120,40 +115,12 @@
 
     // ─── Search ───────────────────────────────────────────────────────────
 
-    /** Guards against a slow earlier response clobbering a newer one. */
-    let searchSeq = 0;
-
-    const runSearch = debounce(async (value: string): Promise<void> => {
-        const seq = ++searchSeq;
-        const trimmed = value.trim();
-        if (trimmed.length < SEARCH_MIN_LENGTH) {
-            results = [];
-            searching = false;
-            searchError = false;
-            return;
-        }
-
-        searching = true;
-        searchError = false;
-        try {
-            const found = await searchUsers(trimmed);
-            if (seq !== searchSeq) return;
-            results = found;
-            selection.seed(found);
-        } catch (err) {
-            if (seq !== searchSeq) return;
-            results = [];
-            searchError = true;
-            console.error('Share user search failed:', err);
-        } finally {
-            if (seq === searchSeq) searching = false;
-        }
-    }, 250);
-
+    // The typed text drives the lookup; the dialog's own state changes around
+    // it (the reset on open) must not count as typing.
     $effect(() => {
-        query;
+        const text = search.query;
         if (!open) return;
-        void runSearch(query);
+        untrack(() => search.search(text));
     });
 
     // ─── Actions ──────────────────────────────────────────────────────────
@@ -181,7 +148,7 @@
         const muted = kept.filter((person) => !person.selected);
         const keptIds = new Set(kept.map((person) => person.userId));
 
-        const matches = results
+        const matches = search.results
             .filter((user) => !isExcluded(user) && !keptIds.has(user.userId))
             .map((user) => selection.find(user.userId))
             .filter((person): person is SharePerson => Boolean(person));
@@ -432,7 +399,7 @@
             <div class="search">
                 <span class="search-icon"><Search01Icon size="1em" /></span>
                 <Input
-                    bind:value={query}
+                    bind:value={search.query}
                     bind:ref={searchInput}
                     type="search"
                     placeholder={__('assistants.detail.share_search_ph')}
@@ -441,11 +408,11 @@
                 {@render searchInfo()}
             </div>
 
-            {#if searching}
+            {#if search.searching}
                 <p class="hint" aria-live="polite">{__('assistants.detail.share_searching')}</p>
-            {:else if searchError}
+            {:else if search.failed}
                 <p class="hint" aria-live="polite">{__('assistants.detail.share_search_failed')}</p>
-            {:else if query.trim().length >= SEARCH_MIN_LENGTH && results.length === 0}
+            {:else if search.query.trim().length >= SEARCH_MIN_LENGTH && search.results.length === 0}
                 <p class="hint" aria-live="polite">{__('assistants.detail.share_no_results')}</p>
             {/if}
 

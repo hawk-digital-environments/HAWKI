@@ -595,6 +595,8 @@
                 "description": "Block users from creating assistants and submitting releases. Existing releases stay untouched.",
                 "user_label": "User",
                 "user_placeholder": "User name or ID",
+                "user_min_length": "Enter at least :min characters to search users.",
+                "user_suggestions": "Show matching users",
                 "reason_label": "Reason",
                 "reason_placeholder": "Why is this user blocked?",
                 "block": "Block",

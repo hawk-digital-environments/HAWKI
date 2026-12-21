@@ -8,10 +8,14 @@
 </script>
 
 <!--
-  @component Text input with a filtered suggestion list. Unlike `SingleSelect`, any
+  @component Text input with a suggestion list. Unlike `SingleSelect`, any
   text is accepted: the suggestions are shortcuts, not the only valid values.
   Built on `bits-ui`'s `Combobox` so keyboard navigation, `aria-activedescendant`
   and the listbox semantics come from the primitive.
+
+  By default the typed text filters `items` here. Items a server already
+  matched (an asynchronous search) arrive with `filterItems={false}`, so the
+  list shows exactly what came back.
 
   @example
   ```svelte
@@ -38,6 +42,7 @@
         onValueChange,
         onSelect,
         disabled = false,
+        filterItems = true,
         maxItems = 100,
         emptyText,
         moreText,
@@ -51,10 +56,14 @@
         /** Fires after `onValueChange` when the user picks an item from the list. */
         onSelect?: (item: ComboboxItemDefinition) => void;
         disabled?: boolean;
+        /** Whether the typed text filters `items` here; off when a server already matched them. */
+        filterItems?: boolean;
         /** Cap on rendered items; the rest is summarized through `moreText`. */
         maxItems?: number;
-        emptyText: string;
-        moreText: (hidden: number) => string;
+        /** Note shown while there are no items; omit when an empty list should stay silent. */
+        emptyText?: string;
+        /** Note after the options when `maxItems` hides some; omit when nothing is ever hidden. */
+        moreText?: (hidden: number) => string;
         toggleLabel: string;
         /** Attributes for the text input, e.g. `id`, `aria-describedby`, `aria-invalid`, `onblur`. */
         inputProps?: HTMLInputAttributes;
@@ -63,7 +72,7 @@
     let open = $state(false);
     const needle = $derived(value.trim().toLowerCase());
     const matches = $derived(
-        needle ?
+        !filterItems ? items : needle ?
             items.filter(
                 (item) =>
                     item.value.toLowerCase().includes(needle) || (item.label?.toLowerCase().includes(needle) ?? false)
@@ -101,8 +110,10 @@
                 {
                     class: 'combobox-input',
                     autocomplete: 'off',
-                    oninput: (event: Event & { currentTarget: HTMLInputElement }) =>
-                        setText(event.currentTarget.value),
+                    oninput: (event: Event & { currentTarget: HTMLInputElement }) => {
+                        if (!disabled) open = true;
+                        setText(event.currentTarget.value);
+                    },
                     onclick: () => {
                         if (!disabled) open = true;
                     }
@@ -122,7 +133,7 @@
         items={shown}
         itemLabel={(item) => item.value}
         {emptyText}
-        moreText={matches.length > shown.length ? moreText(matches.length - shown.length) : undefined}
+        moreText={matches.length > shown.length ? moreText?.(matches.length - shown.length) : undefined}
     >
         {#snippet item(entry)}
             <span class="value">{entry.value}</span>

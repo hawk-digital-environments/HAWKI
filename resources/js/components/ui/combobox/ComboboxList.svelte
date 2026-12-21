@@ -42,8 +42,8 @@
         itemLabel: (item: T) => string;
         /** Option content; receives the item and `bits-ui`'s `selected` / `highlighted` state. */
         item: Snippet<[T, ComboboxListItemState]>;
-        /** Shown as a disabled note when `items` is empty. */
-        emptyText: string;
+        /** Note shown as a disabled note when `items` is empty; omit for a list whose emptiness needs no words. */
+        emptyText?: string;
         /** Shown as a disabled note after the options, e.g. "12 more"; omit when nothing is hidden. */
         moreText?: string;
         /** Element the panel is anchored to when it is not the `bits-ui` input. */
@@ -87,7 +87,7 @@
                                         {/snippet}
                                     </ComboboxPrimitive.Item>
                                 {/each}
-                                {#if items.length === 0}
+                                {#if items.length === 0 && emptyText}
                                     <ComboboxPrimitive.Item
                                         value={`${NOTE}empty`}
                                         label=""

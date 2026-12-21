@@ -10,7 +10,7 @@
     import Page from '$lib/components/ui/page/Page.svelte';
     import PageHeaderBar from '$lib/components/ui/page/PageHeaderBar.svelte';
     import Button from '$lib/components/ui/button/Button.svelte';
-    import Input from '$lib/components/ui/input/Input.svelte';
+    import Combobox, {type ComboboxItemDefinition} from '$lib/components/ui/combobox/Combobox.svelte';
     import Textarea from '$lib/components/ui/textarea/Textarea.svelte';
     import ConfirmDialog from '$lib/components/ui/dialog/ConfirmDialog.svelte';
     import {BreadcrumbTrail, BreadcrumbItem} from '$plugins/assistants/components/breadcrumb';
@@ -23,7 +23,6 @@
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {useRouter} from '$lib/components/ui/routing/hooks/useRouter.svelte.js';
-    import {debounce} from '$lib/utils/debounce';
     import {formatDate} from '$lib/utils/date.js';
     import {ApiError} from '$plugins/assistants/api/errors.js';
     import {
@@ -32,7 +31,8 @@
         unblockUser,
         type SubmissionBlock
     } from '$plugins/assistants/api/resources/assistantsClient.js';
-    import {SEARCH_MIN_LENGTH, searchUsers, type ShareUserCandidate} from '$plugins/assistants/api/resources/usersClient.js';
+    import {SEARCH_MIN_LENGTH, type ShareUserCandidate} from '$plugins/assistants/api/resources/usersClient.js';
+    import {UserSearch} from '$plugins/assistants/stores/UserSearch.svelte.js';
     import {mayReviewAssistants} from '$plugins/assistants/admin/reviewPermission.svelte.js';
 
     const {__} = useTranslator();
@@ -76,38 +76,44 @@
     });
 
     // --- Set a block: pick the user (search, or a plain id), give a reason ---
-    let query = $state('');
-    let results = $state.raw<ShareUserCandidate[]>([]);
+    type UserSuggestion = ComboboxItemDefinition & ShareUserCandidate;
+
+    const search = new UserSearch();
+
+    /** The suggestion picked from the list; it stands in for the input until dismissed. */
     let selected = $state.raw<ShareUserCandidate | null>(null);
     let reason = $state('');
     let formError = $state<string | null>(null);
     let saving = $state(false);
 
-    /** Sequence of the latest search: a slow older answer must not overwrite a newer one. */
-    let searchSeq = 0;
+    /** What the list offers: the server's matches, unfiltered here, named so a picked one reads like a person. */
+    const suggestions = $derived<UserSuggestion[]>(
+        search.results.map((candidate): UserSuggestion => ({
+            ...candidate,
+            value: `${candidate.displayName} (@${candidate.username})`
+        }))
+    );
 
-    const runSearch = debounce(async (value: string): Promise<void> => {
-        const seq = ++searchSeq;
-        const trimmed = value.trim();
-        selected = null;
-        if (trimmed.length < SEARCH_MIN_LENGTH) {
-            results = [];
-            return;
-        }
-        try {
-            const found = await searchUsers(trimmed);
-            if (seq === searchSeq) results = found;
-        } catch {
-            // The lookup is a convenience; a numeric id still works below.
-            if (seq === searchSeq) results = [];
-        }
-    }, 300);
+    /** The list's note while it has nothing to offer. */
+    const listNote = $derived(
+        search.searching ? __('assistants.detail.share_searching')
+        : search.query.trim().length < SEARCH_MIN_LENGTH
+            ? __('assistants.admin.blocks.user_min_length', {min: String(SEARCH_MIN_LENGTH)})
+            : __('assistants.detail.share_no_results')
+    );
 
     /** The user the form addresses: the picked suggestion, or a numeric id typed as is. */
     function targetUserId(): number | null {
         if (selected) return selected.userId;
-        const trimmed = query.trim();
+        const trimmed = search.query.trim();
         return /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+    }
+
+    /** A picked suggestion replaces the input, and the form error it may have caused goes with it. */
+    function pick(suggestion: UserSuggestion): void {
+        selected = suggestion;
+        formError = null;
+        search.reset();
     }
 
     async function submitBlock(): Promise<void> {
@@ -125,8 +131,7 @@
         try {
             await blockUser(String(userId), reason.trim());
             toast.success(__('assistants.admin.blocks.toast.blocked'));
-            query = '';
-            results = [];
+            search.reset();
             selected = null;
             reason = '';
             await load();
@@ -188,24 +193,19 @@
                             <Button variant="ghost" size="xs" onclick={() => (selected = null)}>{__('assistants.publish_dialog.cancel')}</Button>
                         </p>
                     {:else}
-                        <Input
-                            id="block-user"
-                            bind:value={query}
-                            placeholder={__('assistants.admin.blocks.user_placeholder')}
-                            oninput={(event) => void runSearch(event.currentTarget.value)}
-                            autocomplete="off"
+                        <Combobox
+                            value={search.query}
+                            items={suggestions}
+                            filterItems={false}
+                            onValueChange={(text) => search.type(text)}
+                            onSelect={(item) => pick(item as UserSuggestion)}
+                            emptyText={listNote}
+                            toggleLabel={__('assistants.admin.blocks.user_suggestions')}
+                            inputProps={{
+                                id: 'block-user',
+                                placeholder: __('assistants.admin.blocks.user_placeholder')
+                            }}
                         />
-                        {#if results.length > 0}
-                            <ul class="results">
-                                {#each results as candidate (candidate.userId)}
-                                    <li>
-                                        <button type="button" class="result" onclick={() => { selected = candidate; query = candidate.displayName; results = []; formError = null; }}>
-                                            {candidate.displayName} <span class="username">@{candidate.username}</span>
-                                        </button>
-                                    </li>
-                                {/each}
-                            </ul>
-                        {/if}
                     {/if}
                 </div>
                 <div class="field">
@@ -321,35 +321,6 @@
         align-items: center;
         gap: var(--space-2);
         margin: 0;
-    }
-
-    .results {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    .result {
-        font: inherit;
-        text-align: start;
-        background: none;
-        border: 0;
-        border-radius: var(--corner-md);
-        padding: var(--space-1_5) var(--space-2);
-        cursor: pointer;
-    }
-
-    .result:hover,
-    .result:focus-visible {
-        background: var(--color-surface-light);
-    }
-
-    .username {
-        color: var(--color-text-muted);
-        font-size: var(--font-size-xs);
     }
 
     .form-error {
