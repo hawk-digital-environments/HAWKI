@@ -23,6 +23,7 @@ use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
 use App\Services\Assistant\Repositories\AssistantSubmissionBlockRepository;
+use App\Services\Assistant\Values\AssistantReleaseOutcome;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Assistant\Values\AssistantShare;
@@ -152,9 +153,9 @@ readonly class AssistantService
         $this->repository->invalidateShareLinks($assistant);
     }
 
-    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null, ?User $actor = null): Assistant
+    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null, ?User $actor = null): AssistantReleaseOutcome
     {
-        return $this->draftRepository->transaction(function () use ($assistant, $target, $note, $actor): Assistant {
+        return $this->draftRepository->transaction(function () use ($assistant, $target, $note, $actor): AssistantReleaseOutcome {
             $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
 
             $subjectUser = $actor ?? $locked->creator;
@@ -188,13 +189,13 @@ readonly class AssistantService
                     $this->events->dispatch(new AssistantReviewSubmittedEvent($locked, $review));
                 });
 
-                return $locked;
+                return AssistantReleaseOutcome::underReview($locked, $review);
             }
 
             // Private target skips review and enters the same async release pipeline.
-            $this->pipeline->start($locked, $draft, AssistantReleaseStage::PRIVATE);
+            $approved = $this->pipeline->start($locked, $draft, AssistantReleaseStage::PRIVATE);
 
-            return $locked;
+            return AssistantReleaseOutcome::preparing($locked, $approved);
         });
     }
 

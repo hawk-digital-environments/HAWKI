@@ -172,15 +172,13 @@ class AssistantController extends Controller
         StoreContract $store,
         Assistant $assistant,
     ): Responsable {
-        $target = $request->releaseStage();
+        $outcome = $this->assistantService->release($assistant, $request->releaseStage(), $request->note(), $request->user());
 
-        $assistant = $this->assistantService->release($assistant, $target, $request->note(), $request->user());
+        $meta = null !== $outcome->review
+            ? ['review' => ['type' => 'assistant-reviews', 'id' => (string) $outcome->review->id]]
+            : ['pending_release' => ['type' => 'assistant-versions', 'id' => (string) $outcome->pendingRelease->id]];
 
-        $meta = $target->isPublic()
-            ? ['review' => ['type' => 'assistant-reviews', 'id' => (string) $assistant->reviews()->latest('id')->value('id')]]
-            : ['pending_release' => ['type' => 'assistant-versions', 'id' => (string) $this->assistantRepository->approvedRow($assistant->id)?->getKey()]];
-
-        return $this->refetchedResponse($route, $store, $assistant)->withMeta($meta);
+        return $this->refetchedResponse($route, $store, $outcome->assistant)->withMeta($meta);
     }
 
     /**
