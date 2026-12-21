@@ -87,10 +87,10 @@ readonly class AssistantDraftService
                 AssistantReleaseState::DRAFT,
                 AssistantReleaseStage::DRAFT,
             );
-            $copyMap = $this->draftRepository->cloneChildren($releaseRow, $draft);
+            $attachmentCopies = $this->draftRepository->cloneChildren($releaseRow, $draft);
 
-            $this->draftRepository->afterCommit(function () use ($locked, $draft, $copyMap): void {
-                $this->events->dispatch(new AssistantDraftCreatedEvent($locked, $draft, $copyMap));
+            $this->draftRepository->afterCommit(function () use ($locked, $draft, $attachmentCopies): void {
+                $this->events->dispatch(new AssistantDraftCreatedEvent($locked, $draft, $attachmentCopies));
             });
 
             return $draft;

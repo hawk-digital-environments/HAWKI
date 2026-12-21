@@ -47,10 +47,10 @@ readonly class AssistantReleasePipeline
                 $target,
                 $source->release_note,
             );
-            $copyMap = $this->draftRepository->cloneChildren($source, $approved);
+            $attachmentCopies = $this->draftRepository->cloneChildren($source, $approved);
 
-            $this->draftRepository->afterCommit(function () use ($identity, $approved, $copyMap): void {
-                $this->events->dispatch(new AssistantReleasePipelineStartedEvent($identity, $approved, $copyMap));
+            $this->draftRepository->afterCommit(function () use ($identity, $approved, $attachmentCopies): void {
+                $this->events->dispatch(new AssistantReleasePipelineStartedEvent($identity, $approved, $attachmentCopies));
             });
 
             return $approved;

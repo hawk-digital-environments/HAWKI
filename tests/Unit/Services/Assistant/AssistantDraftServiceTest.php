@@ -79,10 +79,14 @@ class AssistantDraftServiceTest extends TestCase
         self::assertNull($clonedAtt->rag_document_id);
 
         Event::assertDispatched(AssistantDraftCreatedEvent::class, static function (AssistantDraftCreatedEvent $e) use ($draft, $clonedAtt): bool {
+            $copy = $e->attachmentCopies[0] ?? null;
+
             return $e->draft->id === $draft->id
-                && 1 === \count($e->attachmentCopyMap)
-                && 'source-uuid-1' === $e->attachmentCopyMap[0]['sourceUuid']
-                && $clonedAtt->id === $e->attachmentCopyMap[0]['targetAttachmentId'];
+                && 1 === \count($e->attachmentCopies)
+                && null !== $copy
+                && 'source-uuid-1' === $copy->sourceUuid
+                && 'assistant-source-uuid-1' === (string) $copy->sourceIdentifier()
+                && $clonedAtt->id === $copy->targetAttachmentId;
         });
     }
 

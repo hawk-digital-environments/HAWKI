@@ -7,6 +7,7 @@ namespace App\Services\Assistant\Repositories;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
 use App\Models\Assistants\AssistantVersion;
+use App\Services\Assistant\Values\AssistantAttachmentCopy;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Database\DatabaseManager;
@@ -35,6 +36,7 @@ class AssistantDraftRepository
     {
         $this->db->afterCommit($callback);
     }
+
     public function createEmpty(Assistant $identity): AssistantVersion
     {
         /** @var AssistantVersion $draft */
@@ -87,7 +89,7 @@ class AssistantDraftRepository
      * copy map feeds the after-commit file-copy listener. Remix passes
      * `$includeTools = false`: tools travel only through its organization gate.
      *
-     * @return list<array{sourceUuid: string, targetAttachmentId: int, filename: string, userId: int}>
+     * @return list<AssistantAttachmentCopy>
      */
     public function cloneChildren(
         AssistantVersion $source,
@@ -132,7 +134,7 @@ class AssistantDraftRepository
             ]);
         }
 
-        $copyMap = [];
+        $copies = [];
         if ($includeAttachments) {
             foreach ($source->assistantAttachments as $attachment) {
                 $newUuid = Str::uuid()->toString();
@@ -145,16 +147,11 @@ class AssistantDraftRepository
                     'mime' => $attachment->mime,
                 ]);
 
-                $copyMap[] = [
-                    'sourceUuid' => $attachment->uuid,
-                    'targetAttachmentId' => $cloned->id,
-                    'filename' => $attachment->name,
-                    'userId' => $attachment->user_id,
-                ];
+                $copies[] = AssistantAttachmentCopy::between($attachment, $cloned);
             }
         }
 
-        return $copyMap;
+        return $copies;
     }
 
     /**

@@ -51,7 +51,7 @@ class AssistantReleasePipelineTest extends TestCase
         self::assertNull($approved->assistantAttachments()->first()->rag_status);
 
         Event::assertDispatched(AssistantReleasePipelineStartedEvent::class, static fn (AssistantReleasePipelineStartedEvent $e): bool => $e->approvedVersion->id === $approved->id
-            && 'draft-file' === $e->attachmentCopyMap[0]['sourceUuid']);
+            && 'draft-file' === $e->attachmentCopies[0]->sourceUuid);
     }
 
     public function testSwapDeletesOldReleaseTogglesStateAndSyncsRollingCounter(): void

@@ -6,6 +6,7 @@ namespace App\Services\Assistant\Events;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantVersion;
+use App\Services\Assistant\Values\AssistantAttachmentCopy;
 use Illuminate\Foundation\Events\Dispatchable;
 
 readonly class AssistantDraftCreatedEvent
@@ -13,12 +14,12 @@ readonly class AssistantDraftCreatedEvent
     use Dispatchable;
 
     /**
-     * @param list<array{sourceUuid: string, targetAttachmentId: int, filename: string, userId: int}> $attachmentCopyMap
+     * @param list<AssistantAttachmentCopy> $attachmentCopies
      */
     public function __construct(
         public Assistant $assistant,
         public AssistantVersion $draft,
-        public array $attachmentCopyMap = [],
+        public array $attachmentCopies = [],
     ) {
     }
 }
