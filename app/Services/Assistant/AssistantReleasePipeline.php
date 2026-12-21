@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Assistant\Events\AssistantReleaseAbortedEvent;
 use App\Services\Assistant\Events\AssistantReleasePipelineStartedEvent;
 use App\Services\Assistant\Events\AssistantReleasePublishedEvent;
+use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Repositories\AssistantDraftRepository;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\StateMachines\AssistantReleaseStateMachine;
@@ -61,15 +62,23 @@ readonly class AssistantReleasePipeline
         $this->draftRepository->transaction(function () use ($approved): void {
             $identity = $approved->assistant;
             $lockedIdentity = $this->assistantRepository->lockForUpdate($identity) ?? $identity;
+
+            // Read under a lock: an abort may have removed the row since the monitor loaded it.
+            $current = $this->draftRepository->lockForUpdate($approved);
+
+            if (null === $current || AssistantReleaseState::APPROVED !== $current->release_state) {
+                return;
+            }
+
             $oldRelease = $this->assistantRepository->releaseRow($lockedIdentity->id);
 
             if (null !== $oldRelease) {
                 $this->draftRepository->deleteCascade($oldRelease);
             }
 
-            $this->releaseMachine->definition()->apply($approved, 'release');
-            $approved->published_at = $this->clock->now();
-            $approved->save();
+            $this->releaseMachine->definition()->apply($current, 'release');
+            $current->published_at = $this->clock->now();
+            $current->save();
 
             // Rolling counter: max + 1 on both draft and release rows.
             $next = $this->assistantRepository->maxVersion($lockedIdentity->id) + 1;
@@ -79,8 +88,8 @@ readonly class AssistantReleasePipeline
                 [AssistantReleaseState::DRAFT, AssistantReleaseState::RELEASE],
             );
 
-            $this->draftRepository->afterCommit(function () use ($approved): void {
-                $this->events->dispatch(new AssistantReleasePublishedEvent($approved));
+            $this->draftRepository->afterCommit(function () use ($current): void {
+                $this->events->dispatch(new AssistantReleasePublishedEvent($current));
             });
         });
     }
@@ -89,12 +98,21 @@ readonly class AssistantReleasePipeline
     {
         $this->draftRepository->transaction(function () use ($approved, $actor): void {
             $identity = $approved->assistant;
-            $abortedId = $approved->id;
+            $lockedIdentity = $this->assistantRepository->lockForUpdate($identity) ?? $identity;
 
-            $this->draftRepository->deleteCascade($approved);
+            // Read under a lock: the swap may have made the row live since the caller loaded it.
+            $current = $this->draftRepository->lockForUpdate($approved);
 
-            $this->draftRepository->afterCommit(function () use ($identity, $abortedId, $actor): void {
-                $this->events->dispatch(new AssistantReleaseAbortedEvent($identity, $abortedId, $actor));
+            if (null === $current || AssistantReleaseState::APPROVED !== $current->release_state) {
+                throw AssistantReleaseNotInPreparationException::forAssistant($lockedIdentity->id);
+            }
+
+            $abortedId = $current->id;
+
+            $this->draftRepository->deleteCascade($current);
+
+            $this->draftRepository->afterCommit(function () use ($lockedIdentity, $abortedId, $actor): void {
+                $this->events->dispatch(new AssistantReleaseAbortedEvent($lockedIdentity, $abortedId, $actor));
             });
         });
     }

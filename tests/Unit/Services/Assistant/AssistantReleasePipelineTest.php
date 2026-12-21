@@ -15,6 +15,7 @@ use App\Services\Assistant\AssistantReleasePipeline;
 use App\Services\Assistant\Events\AssistantReleaseAbortedEvent;
 use App\Services\Assistant\Events\AssistantReleasePipelineStartedEvent;
 use App\Services\Assistant\Events\AssistantReleasePublishedEvent;
+use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
@@ -97,6 +98,42 @@ class AssistantReleasePipelineTest extends TestCase
         self::assertNotNull($assistant->release()->first());
         self::assertSame($release->id, $assistant->release()->first()->id);
         Event::assertDispatched(AssistantReleaseAbortedEvent::class);
+    }
+
+    public function testItLeavesTheLiveReleaseAloneWhenTheApprovedRowIsGone(): void
+    {
+        Event::fake([AssistantReleasePublishedEvent::class]);
+
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::PRIVATE)->create();
+        $live = $assistant->release()->firstOrFail();
+        $approved = AssistantFactory::createContentRow($assistant, AssistantReleaseState::APPROVED, AssistantReleaseStage::ORGANIZATIONAL);
+
+        // The monitor loaded the row, then a reviewer's abort removed it.
+        $approved->delete();
+
+        app(AssistantReleasePipeline::class)->swap($approved);
+
+        self::assertSame(AssistantReleaseState::RELEASE, $live->fresh()->release_state);
+        Event::assertNotDispatched(AssistantReleasePublishedEvent::class);
+    }
+
+    public function testItRefusesToAbortARowThatWentLive(): void
+    {
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::PRIVATE)->create();
+        $approved = AssistantFactory::createContentRow($assistant, AssistantReleaseState::APPROVED, AssistantReleaseStage::ORGANIZATIONAL);
+
+        // The caller loaded the row, then the swap replaced the live release with it.
+        $assistant->release()->first()->delete();
+        $approved->forceFill(['release_state' => AssistantReleaseState::RELEASE])->save();
+
+        try {
+            app(AssistantReleasePipeline::class)->abort($approved);
+            self::fail('A live release row must not be aborted.');
+        } catch (AssistantReleaseNotInPreparationException $exception) {
+            self::assertSame(\sprintf('Assistant %d has no release currently in preparation.', $assistant->id), $exception->getMessage());
+        }
+
+        self::assertSame(AssistantReleaseState::RELEASE, $approved->fresh()->release_state);
     }
 
     public function testStartClonesTagsSettingsAndPromptsIntoApprovedRow(): void

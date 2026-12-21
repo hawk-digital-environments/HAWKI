@@ -150,4 +150,13 @@ class AssistantDraftRepository
     {
         return AssistantVersion::query()->find($versionRowId);
     }
+
+    /**
+     * Re-fetch a content row under a row lock, for decisions made inside the
+     * caller's transaction. Null when the row vanished since the caller read it.
+     */
+    public function lockForUpdate(AssistantVersion $row): ?AssistantVersion
+    {
+        return AssistantVersion::query()->whereKey($row->getKey())->lockForUpdate()->first();
+    }
 }
