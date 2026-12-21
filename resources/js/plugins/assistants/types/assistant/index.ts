@@ -41,6 +41,7 @@ export {
 export { AssistantCategorySchema, type AssistantCategory } from './AssistantCategory';
 export { CreatorSchema, type Creator } from './Creator';
 export { ReleaseMode, ReleaseModeSchema } from './ReleaseMode';
+export { ReleaseState, ReleaseStateSchema } from './ReleaseState';
 export { ReviewSchema, type Review } from './Review';
 export { ReviewStage, ReviewStageSchema } from './ReviewStage';
 export { ReviewTransition } from './ReviewTransition';

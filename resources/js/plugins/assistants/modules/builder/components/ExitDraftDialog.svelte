@@ -25,6 +25,7 @@
 <script lang="ts">
     import Dialog from '$lib/components/ui/dialog/Dialog.svelte';
     import Button from '$lib/components/ui/button/Button.svelte';
+    import type {ExitDialogVariant} from '$plugins/assistants/modules/builder/contexts/builderExit';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
 
     const {__} = useTranslator();
@@ -35,7 +36,7 @@
         /** Disables the actions and close requests while a keep/discard request is in flight. */
         busy?: boolean;
         /** Which decision to present — see the component comment. */
-        variant?: 'draft' | 'decide';
+        variant?: ExitDialogVariant;
         /** `'draft'`: keep — save pending edits, then leave the builder. */
         onKeep?: () => unknown | Promise<unknown>;
         /** `'draft'`: discard — delete the assistant, then leave. `'decide'`: decline — delete the draft row, then leave. */

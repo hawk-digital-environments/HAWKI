@@ -1,5 +1,6 @@
 import z from 'zod';
 import { ReleaseModeSchema } from './ReleaseMode';
+import { ReleaseStateSchema } from './ReleaseState';
 
 /**
  * A content row of an assistant: its `draft`, its live `release`, or the
@@ -13,7 +14,7 @@ import { ReleaseModeSchema } from './ReleaseMode';
  */
 export const AssistantVersionSchema = z.object({
     id: z.string(),
-    releaseState: z.enum(['draft', 'approved', 'release']),
+    releaseState: ReleaseStateSchema,
     /** Rolling counter; internal bookkeeping — nothing user-facing reads it. */
     version: z.number(),
     /** `draft` on non-release rows; the published stage on a release row. */

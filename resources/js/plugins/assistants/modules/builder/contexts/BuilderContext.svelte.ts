@@ -43,8 +43,7 @@
 import { createStableContext } from '$lib/utils/stableContext.js';
 import type { Assistant } from "$plugins/assistants/types/assistant/Assistant";
 import { ReleaseMode } from "$plugins/assistants/types/assistant/ReleaseMode";
-import { ReviewStage } from "$plugins/assistants/types/assistant/ReviewStage";
-import { publishStateOf, type PublishState } from "./builderReleaseState.js";
+import { canAbortRelease, canCancelSubmission, publishStateOf, type PublishState } from "./builderReleaseState.js";
 import {
   assistantIdentityToApi,
   assistantToApi,
@@ -1093,7 +1092,7 @@ export class BuilderContext {
    */
   async abortRelease(): Promise<boolean> {
     const id = this.draft.id;
-    if (!id || !this.draft.pendingRelease) return false;
+    if (!id || !canAbortRelease(this.draft)) return false;
     try {
       await requestReleaseAbort(id);
       this.applyServerState(await getAssistant(id, { include: [...ASSISTANT_EDIT_INCLUDES] }));
@@ -1114,7 +1113,7 @@ export class BuilderContext {
    */
   async cancelSubmission(): Promise<boolean> {
     const review = this.draft.review;
-    if (!this.draft.id || review?.status !== ReviewStage.OPEN) return false;
+    if (!this.draft.id || null === review || !canCancelSubmission(this.draft)) return false;
     try {
       await cancelReview(review.id);
       this.applyServerState(await getAssistant(this.draft.id, { include: [...ASSISTANT_EDIT_INCLUDES] }));

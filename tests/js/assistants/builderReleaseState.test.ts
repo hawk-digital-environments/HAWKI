@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {publishStateOf} from '../../../resources/js/plugins/assistants/modules/builder/contexts/builderReleaseState.js';
 import {ReleaseMode} from '../../../resources/js/plugins/assistants/types/assistant/ReleaseMode.js';
+import {ReleaseState} from '../../../resources/js/plugins/assistants/types/assistant/ReleaseState.js';
 import {ReviewStage} from '../../../resources/js/plugins/assistants/types/assistant/ReviewStage.js';
 import type {AssistantVersion} from '../../../resources/js/plugins/assistants/types/assistant/Version.js';
 import type {Review} from '../../../resources/js/plugins/assistants/types/assistant/Review.js';
 
 const row = (id: string, releaseStage: ReleaseMode): AssistantVersion => ({
     id,
-    releaseState: releaseStage === ReleaseMode.DRAFT ? 'draft' : 'release',
+    releaseState: releaseStage === ReleaseMode.DRAFT ? ReleaseState.DRAFT : ReleaseState.RELEASE,
     version: 1,
     releaseStage,
     releaseNote: null,

@@ -137,4 +137,3 @@ export function toQueueRow(wire: ReviewQueueWire): ReviewQueueRow {
         inPreparation: isPreparedRow(wire.assistant?.pending_release?.id, wire.assistant_version?.id)
     };
 }
-

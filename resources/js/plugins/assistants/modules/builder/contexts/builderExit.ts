@@ -44,8 +44,11 @@ export function exitCaseOf(session: ExitSession): ExitCase {
     return session.ownsDraftRecord ? 'delete-untouched' : 'none';
 }
 
+/** The two decisions the exit dialog can present (see `ExitDraftDialog.svelte`). */
+export type ExitDialogVariant = 'draft' | 'decide';
+
 /** Which decision the dialog presents; `null` when it does not open. */
-export function exitDialogVariant(exitCase: ExitCase): 'draft' | 'decide' | null {
+export function exitDialogVariant(exitCase: ExitCase): ExitDialogVariant | null {
     if (exitCase === 'decide') return 'decide';
     return exitCase === 'keep-or-discard' ? 'draft' : null;
 }

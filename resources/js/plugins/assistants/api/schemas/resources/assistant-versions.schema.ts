@@ -1,10 +1,7 @@
 import z from 'zod';
 import { ReleaseMode, ReleaseModeSchema } from '$plugins/assistants/types/assistant/ReleaseMode';
+import { ReleaseState, ReleaseStateSchema } from '$plugins/assistants/types/assistant/ReleaseState';
 import { AssistantVersionSchema, type AssistantVersion } from '$plugins/assistants/types/assistant/Version';
-
-/** `App\Services\Assistant\Values\AssistantReleaseState` on the wire. */
-export const AssistantReleaseStateSchema = z.enum(['draft', 'approved', 'release']);
-export type AssistantReleaseState = z.infer<typeof AssistantReleaseStateSchema>;
 
 /**
  * The `assistant-versions` JSON:API resource: one content row of an
@@ -16,7 +13,7 @@ export type AssistantReleaseState = z.infer<typeof AssistantReleaseStateSchema>;
  */
 export const AssistantVersionResourceSchema = z.object({
     id: z.string(),
-    release_state: AssistantReleaseStateSchema.nullable().optional(),
+    release_state: ReleaseStateSchema.nullable().optional(),
     /** `Number::make('version')` — numeric on the wire. */
     version: z.number().nullable().optional(),
     release_stage: ReleaseModeSchema.nullable().optional(),
@@ -32,7 +29,7 @@ export type AssistantVersionWire = z.infer<typeof AssistantVersionResourceSchema
 export function toAssistantVersion(wire: AssistantVersionWire): AssistantVersion {
     return {
         id: wire.id,
-        releaseState: wire.release_state ?? 'draft',
+        releaseState: wire.release_state ?? ReleaseState.DRAFT,
         version: wire.version ?? 0,
         releaseStage: wire.release_stage ?? ReleaseMode.DRAFT,
         releaseNote: wire.release_note ?? null,

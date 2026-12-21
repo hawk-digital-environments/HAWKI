@@ -48,7 +48,7 @@
     import {ApiError} from '$plugins/assistants/api/errors';
     import ExitDraftDialog from '$plugins/assistants/modules/builder/components/ExitDraftDialog.svelte';
     import PublishDialog from '$plugins/assistants/components/publishDialog/PublishDialog.svelte';
-    import {discardOnExit, exitCaseOf, exitDialogVariant, type ExitCase} from '$plugins/assistants/modules/builder/contexts/builderExit.js';
+    import {discardOnExit, exitCaseOf, exitDialogVariant, type ExitCase, type ExitDialogVariant} from '$plugins/assistants/modules/builder/contexts/builderExit.js';
 
     const builder = useBuilderContext();
     const router = useRouter();
@@ -81,7 +81,7 @@
     }
 
     /** Which decision the user is being asked to make while the dialog is open. */
-    let dialogVariant = $state<'draft' | 'decide'>('draft');
+    let dialogVariant = $state<ExitDialogVariant>('draft');
 
     /** The shared publish dialog, stacked on the decision dialog by "Request review". */
     let publishOpen = $state(false);
@@ -98,7 +98,7 @@
     let exitDecision: ((decision: ExitDecision) => void) | null = null;
     let pendingDecision: Promise<ExitDecision> | null = null;
 
-    function askUser(variant: 'draft' | 'decide'): Promise<ExitDecision> {
+    function askUser(variant: ExitDialogVariant): Promise<ExitDecision> {
         if (!pendingDecision) {
             dialogVariant = variant;
             exitBusy = false;
@@ -221,7 +221,7 @@
                 if (await askUser(variant) === 'stay') {
                     return false;
                 }
-            } else if (variant === null && exitCase() === 'delete-untouched') {
+            } else if (exitCase() === 'delete-untouched') {
                 // create / remix minted a record the user never touched:
                 // nothing to ask about, but leaving it behind would strand an
                 // empty entry in their drafts.
