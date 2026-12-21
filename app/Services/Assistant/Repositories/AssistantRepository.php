@@ -9,7 +9,6 @@ use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantSharedUser;
 use App\Models\Assistants\AssistantShareLink;
 use App\Models\Assistants\AssistantVersion;
-use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Exceptions\UnshareableUserException;
 use App\Services\Assistant\Values\AssistantLockReason;
@@ -18,6 +17,7 @@ use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Assistant\Values\AssistantShare;
 use App\Services\Assistant\Values\AssistantShareGrant;
+use App\Services\Organizations\OrgMembership;
 use App\Services\Storage\Values\StoredFileIdentifier;
 use App\Services\System\Database\Eloquent\Repositories\AbstractRepository;
 use App\Services\System\Database\Eloquent\Repositories\Attributes\UseModel;
@@ -36,6 +36,7 @@ class AssistantRepository extends AbstractRepository
     public function __construct(
         private readonly UserRepository $users,
         private readonly CarbonClockInterface $clock,
+        private readonly OrgMembership $orgMembership,
     ) {
     }
 
@@ -258,7 +259,7 @@ class AssistantRepository extends AbstractRepository
             return true;
         }
 
-        if ($this->isAdminOf($user, $assistant->organization_id)) {
+        if ($this->orgMembership->isAdminOf($user, $assistant->organization_id)) {
             return true;
         }
 
@@ -277,23 +278,6 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * Is the user an administrator of the given organization?
-     */
-    public function isAdminOf(User $user, null|int|Organization $organization): bool
-    {
-        $organizationId = $organization instanceof Organization ? $organization->id : $organization;
-
-        if (null === $organizationId) {
-            return false;
-        }
-
-        return $user->organizations()
-            ->wherePivot('role', 'admin')
-            ->where('organizations.id', $organizationId)
-            ->exists();
-    }
-
-    /**
      * "Privileged" tier (M): the assistant's creator, an admin of the
      * assistant's organization, or a user the assistant is shared with under
      * the edit grant. Used for sensitive relationships (assistant_tags,
@@ -306,7 +290,7 @@ class AssistantRepository extends AbstractRepository
             return true;
         }
 
-        if ($this->isAdminOf($user, $assistant->organization_id)) {
+        if ($this->orgMembership->isAdminOf($user, $assistant->organization_id)) {
             return true;
         }
 

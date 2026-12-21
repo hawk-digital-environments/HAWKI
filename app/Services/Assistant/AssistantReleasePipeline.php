@@ -16,7 +16,6 @@ use App\Services\Assistant\StateMachines\AssistantReleaseStateMachine;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\System\Time\CarbonClockInterface;
-use Carbon\Carbon;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Events\Dispatcher;
 
@@ -69,7 +68,7 @@ readonly class AssistantReleasePipeline
             }
 
             $this->releaseMachine->definition()->apply($approved, 'release');
-            $approved->published_at = Carbon::instance($this->clock->now());
+            $approved->published_at = $this->clock->now();
             $approved->save();
 
             // Rolling counter: max + 1 on both draft and release rows.

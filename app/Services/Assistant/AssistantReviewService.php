@@ -20,7 +20,6 @@ use App\Services\Assistant\Repositories\AssistantReviewRepository;
 use App\Services\Assistant\StateMachines\AssistantReviewStateMachine;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewTransition;
-use Carbon\Carbon;
 use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Events\Dispatcher;
@@ -85,7 +84,7 @@ readonly class AssistantReviewService
 
             $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::DENY);
             $locked->reviewer_id = $reviewer->id;
-            $locked->reviewed_at = Carbon::instance($this->clock->now());
+            $locked->reviewed_at = $this->clock->now();
             $locked->save();
 
             $this->reviewRepository->afterCommit(function () use ($locked): void {
@@ -114,7 +113,7 @@ readonly class AssistantReviewService
 
             $locked->assistant_version_id = $approvedRow->id;
             $locked->reviewer_id = $reviewer->id;
-            $locked->reviewed_at = Carbon::instance($this->clock->now());
+            $locked->reviewed_at = $this->clock->now();
             $locked->save();
 
             $this->reviewRepository->afterCommit(function () use ($identity, $locked, $approvedRow): void {

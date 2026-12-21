@@ -8,31 +8,22 @@ use App\Models\Assistants\AssistantReview;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\System\Database\Eloquent\Repositories\AbstractRepository;
 use App\Services\System\Database\Eloquent\Repositories\Attributes\UseModel;
+use App\Services\System\Database\Eloquent\Repositories\Traits\WrapsTransactionsTrait;
 use Illuminate\Database\DatabaseManager;
 
 #[UseModel(AssistantReview::class)]
 class AssistantReviewRepository extends AbstractRepository
 {
+    use WrapsTransactionsTrait;
+
     public function __construct(
         private readonly DatabaseManager $db,
     ) {
     }
 
-    /**
-     * @template TReturn
-     *
-     * @param callable(): TReturn $callback
-     *
-     * @return TReturn
-     */
-    public function transaction(callable $callback): mixed
+    private function databaseManager(): DatabaseManager
     {
-        return $this->db->transaction($callback);
-    }
-
-    public function afterCommit(callable $callback): void
-    {
-        $this->db->afterCommit($callback);
+        return $this->db;
     }
 
     public function find(AssistantReview $review): AssistantReview

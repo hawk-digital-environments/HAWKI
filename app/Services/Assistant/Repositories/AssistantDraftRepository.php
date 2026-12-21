@@ -10,31 +10,22 @@ use App\Models\Assistants\AssistantVersion;
 use App\Services\Assistant\Values\AssistantAttachmentCopy;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
+use App\Services\System\Database\Eloquent\Repositories\Traits\WrapsTransactionsTrait;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Str;
 
 class AssistantDraftRepository
 {
+    use WrapsTransactionsTrait;
+
     public function __construct(
         private readonly DatabaseManager $db,
     ) {
     }
 
-    /**
-     * @template TReturn
-     *
-     * @param callable(): TReturn $callback
-     *
-     * @return TReturn
-     */
-    public function transaction(callable $callback): mixed
+    private function databaseManager(): DatabaseManager
     {
-        return $this->db->transaction($callback);
-    }
-
-    public function afterCommit(callable $callback): void
-    {
-        $this->db->afterCommit($callback);
+        return $this->db;
     }
 
     public function createEmpty(Assistant $identity): AssistantVersion
