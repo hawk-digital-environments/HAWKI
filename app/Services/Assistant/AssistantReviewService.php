@@ -127,7 +127,9 @@ readonly class AssistantReviewService
     /**
      * Reviewer's escape hatch: retracts an approval whose release has not gone
      * live yet, deletes the approved row, and returns the review to in_progress
-     * (keeping reviewer_id; draft stays locked).
+     * (keeping reviewer_id; draft stays locked). An identity has one prepared
+     * row: once this review's release is live, that row belongs to a later
+     * submission and is not this review's to take back.
      */
     public function abort(AssistantReview $review, User $reviewer): AssistantReview
     {
@@ -139,8 +141,6 @@ readonly class AssistantReviewService
             if (null === $approvedRow) {
                 throw AssistantReleaseNotInPreparationException::forAssistant($identity->id);
             }
-            // An identity has one prepared row: once this review's release is live,
-            // that row is a later submission's — not this review's to take back.
             if ((int) $approvedRow->id !== (int) $locked->assistant_version_id) {
                 throw AssistantReleaseNotInPreparationException::forReview((int) $locked->id);
             }

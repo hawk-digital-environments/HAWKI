@@ -18,10 +18,7 @@ enum AssistantReleaseStage: string
      */
     public static function publiclyVisibleValues(): array
     {
-        return [
-            self::ORGANIZATIONAL->value,
-            self::FEDERATED->value,
-        ];
+        return array_map(static fn (self $stage): string => $stage->value, self::publiclyVisibleCases());
     }
 
     /**
@@ -57,6 +54,6 @@ enum AssistantReleaseStage: string
      */
     public function isPublic(): bool
     {
-        return self::ORGANIZATIONAL === $this || self::FEDERATED === $this;
+        return \in_array($this, self::publiclyVisibleCases(), true);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Assistant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Assistant\AbortReleaseAssistantRequest;
 use App\Http\Requests\Assistant\AddFavoriteAssistantRequest;
 use App\Http\Requests\Assistant\AssistantHandlesRequest;
 use App\Http\Requests\Assistant\CreateShareLinkAssistantRequest;
@@ -15,9 +16,8 @@ use App\Http\Requests\Assistant\RedeemShareLinkAssistantRequest;
 use App\Http\Requests\Assistant\RemixAssistantRequest;
 use App\Http\Requests\Assistant\RemoveFavoriteAssistantRequest;
 use App\Http\Requests\Assistant\SyncSharesAssistantRequest;
-use App\Http\Requests\Assistant\UploadAssistantAttachmentRequest;
-use App\Http\Requests\Assistant\AbortReleaseAssistantRequest;
 use App\Http\Requests\Assistant\UnpublishAssistantRequest;
+use App\Http\Requests\Assistant\UploadAssistantAttachmentRequest;
 use App\JsonApi\V1\Assistants\AssistantQuery;
 use App\JsonApi\V1\Assistants\AssistantRequest;
 use App\JsonApi\V1\Assistants\ReleaseAssistantRequest;

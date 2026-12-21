@@ -12,9 +12,9 @@ use App\Services\Ai\Extensions\HawkiExtensionsRegistry;
 use App\Services\Ai\SystemModels\SystemModelRegistry;
 use App\Services\Assistant\Agents\AssistantChatAgentFactory;
 use App\Services\Assistant\Config\AssistantConfig;
-use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Observers\AssistantFeedbackObserver;
 use App\Services\Assistant\Observers\AssistantObserver;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantSystemModelTypes;
 use Illuminate\Support\ServiceProvider;
 

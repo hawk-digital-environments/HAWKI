@@ -98,6 +98,12 @@ class AssistantSchema extends Schema
         return [...parent::with(), 'sharedUserPivots'];
     }
 
+    /**
+     * Every listed identity, narrowed to what the user may see, with the
+     * derived flags hydrated. A sensitive relationship requested through
+     * `include` narrows the collection further, to the assistants the user
+     * may read that relationship for — the public tier never receives it.
+     */
     public function indexQuery(?Request $request, Builder $query): Builder
     {
         $user = $request?->user();
@@ -111,10 +117,6 @@ class AssistantSchema extends Schema
             ->withCount(['favoritedByUsers as is_favorite' => static fn ($q) => $q->where('user_id', $user->id)])
             ->withCount($this->repository->draftLockCountConstraints());
 
-        // When a client requests a sensitive relationship via include, narrow
-        // the collection to assistants the user is actually allowed to read
-        // that relationship for, so the data is not leaked for assistants the
-        // user can only view at the public tier.
         $paths = collect(explode(',', (string) $request->query('include', '')))->filter();
 
         if ($paths->contains(static fn (string $path): bool => AssistantPolicy::includeNeedsPrivilegedTier($path))) {

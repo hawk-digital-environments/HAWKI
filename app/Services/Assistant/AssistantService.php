@@ -17,6 +17,7 @@ use App\Services\Assistant\Exceptions\AssistantReleaseReviewGatedException;
 use App\Services\Assistant\Exceptions\AssistantReleaseRowMissingException;
 use App\Services\Assistant\Exceptions\AssistantSubmissionBlockedException;
 use App\Services\Assistant\Exceptions\InvalidShareLinkException;
+use App\Services\Assistant\Exceptions\OrganizationNotFoundException;
 use App\Services\Assistant\Repositories\AssistantAttachmentRepository;
 use App\Services\Assistant\Repositories\AssistantDraftRepository;
 use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
@@ -39,7 +40,7 @@ use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
 /**
  * @api
  */
-#[Singleton()]
+#[Singleton]
 readonly class AssistantService
 {
     public function __construct(
@@ -63,7 +64,7 @@ readonly class AssistantService
         return $this->draftRepository->transaction(function () use ($source, $creator, $organizationId): Assistant {
             $resolvedOrgId = null !== $organizationId
                 ? ($this->organizationRepository->getForUserById($creator, $organizationId)->id
-                    ?? throw \App\Services\Assistant\Exceptions\OrganizationNotFoundException::forUserAndId($creator, $organizationId))
+                    ?? throw OrganizationNotFoundException::forUserAndId($creator, $organizationId))
                 : $this->organizationRepository->getForUser($creator)?->id;
 
             $sourceRelease = $this->repository->releaseRow($source->id);

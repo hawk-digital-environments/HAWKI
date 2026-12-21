@@ -15,6 +15,9 @@ use Illuminate\Auth\Access\HandlesAuthorization;
 
 class AssistantVersionPolicy implements DefinesSensitiveIncludes
 {
+    use HandlesAuthorization;
+    use AuthorizesCreationAgainstRelatedTrait;
+
     /**
      * Relationship include paths (schema field names) restricted to the
      * privileged tier — also when reached from the identity as
@@ -27,8 +30,10 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
         'reviews',
     ];
 
-    use HandlesAuthorization;
-    use AuthorizesCreationAgainstRelatedTrait;
+    public function __construct(
+        private readonly AssistantPolicy $assistant,
+    ) {
+    }
 
     /**
      * @return list<string>
@@ -82,7 +87,7 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
 
     public function updateDraft(User $user, AssistantVersion $version): bool
     {
-        return app(AssistantPolicy::class)->updateDraft($user, $version->assistant);
+        return $this->assistant->updateDraft($user, $version->assistant);
     }
 
     public function discardDraft(User $user, AssistantVersion $version): bool
@@ -93,14 +98,14 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
     public function setWarning(User $user, AssistantVersion $version): bool
     {
         return $user->id === $version->assistant->creator_id
-            || app(AssistantPolicy::class)->unpublish($user, $version->assistant);
+            || $this->assistant->unpublish($user, $version->assistant);
     }
 
     // --- Relationships ---
 
     public function viewAssistant(User $user, AssistantVersion $version): bool
     {
-        return app(AssistantPolicy::class)->view($user, $version->assistant);
+        return $this->assistant->view($user, $version->assistant);
     }
 
     public function viewAssistantCategory(User $user, AssistantVersion $version): bool

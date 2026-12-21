@@ -197,7 +197,9 @@ class AssistantRepository extends AbstractRepository
     }
 
     /**
-     * Identities that own a review in one of the given statuses.
+     * Identities that own a review in one of the given statuses. Reviews are
+     * append-only history: the tab a card sits on is the verdict its pill
+     * shows, i.e. the one on the newest row.
      *
      * @param list<AssistantReviewStatus> $statuses
      */
@@ -205,8 +207,6 @@ class AssistantRepository extends AbstractRepository
     {
         $values = array_map(static fn (AssistantReviewStatus $status): string => $status->value, $statuses);
 
-        // Reviews are append-only history: the tab a card sits on is the
-        // verdict its pill shows, i.e. the one on the newest row.
         return $query->whereExists(static function ($latest) use ($values): void {
             $latest->selectRaw('1')
                 ->from('assistant_reviews as newest_review')

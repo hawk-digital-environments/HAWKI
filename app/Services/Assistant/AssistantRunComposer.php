@@ -62,7 +62,7 @@ class AssistantRunComposer
             systemPrompt: $this->promptComposer->compose(
                 $version,
                 $actor,
-                knowledgeHandledByAgentTool: in_array(WellKnownCapabilities::KNOWLEDGE_BASE, $activeKeys, true),
+                knowledgeHandledByAgentTool: \in_array(WellKnownCapabilities::KNOWLEDGE_BASE, $activeKeys, true),
                 agentToolInstructions: $usageInstructions,
             ),
             modelId: $version->model,
@@ -115,7 +115,7 @@ class AssistantRunComposer
      */
     private function isSupersededByGrant(AiTool $tool, AssistantVersion $version, array $agentToolStrings): bool
     {
-        if (!in_array($tool->name, $this->grantedToolNames($agentToolStrings), true)) {
+        if (!\in_array($tool->name, $this->grantedToolNames($agentToolStrings), true)) {
             return false;
         }
 
