@@ -7,6 +7,7 @@ import AssistantsSchema, {
 } from '../../../resources/js/plugins/assistants/api/schemas/resources/assistants.schema.js';
 import {ReleaseMode} from '../../../resources/js/plugins/assistants/types/assistant/ReleaseMode.js';
 import {ReviewStage} from '../../../resources/js/plugins/assistants/types/assistant/ReviewStage.js';
+import {ReviewTransition} from '../../../resources/js/plugins/assistants/types/assistant/ReviewTransition.js';
 import {
     abortRelease,
     blockUser,
@@ -218,7 +219,7 @@ test('client: a review transition posts to the transition and answers with the m
         postToResourceAction: () => reviewDocument('in_progress')
     });
 
-    const review = await postReviewTransition('77', 'open');
+    const review = await postReviewTransition('77', ReviewTransition.OPEN);
 
     assert.equal(log[0]?.resourceType, 'assistant-reviews');
     assert.equal(log[0]?.action, '77/transitions/open?include=assistant_version');
@@ -230,7 +231,7 @@ test('client: a review transition posts to the transition and answers with the m
 test('client: cancelling a submission is the cancel transition', async () => {
     const log = install({postToResourceAction: () => reviewDocument('canceled', false)});
 
-    const review = await postReviewTransition('77', 'cancel');
+    const review = await postReviewTransition('77', ReviewTransition.CANCEL);
 
     assert.equal(log[0]?.action, '77/transitions/cancel?include=assistant_version');
     assert.equal(review.status, ReviewStage.CANCELED);

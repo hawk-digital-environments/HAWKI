@@ -8,7 +8,7 @@ import { decodeJsonApiResourceResponse, type JsonApiPagination } from '$lib/kern
 import { extendResourceSchema } from '$lib/kernel/api/jsonApiEncoding.js';
 import { logApiError } from '$plugins/assistants/api/errors';
 import z from 'zod';
-import { ReleaseMode, type Assistant, type AssistantVersion, type Review } from '$plugins/assistants/types/assistant';
+import { ReleaseMode, type Assistant, type AssistantVersion, type Review, ReviewTransition } from '$plugins/assistants/types/assistant';
 import AssistantsSchema, {
     assistantIdentityToApi,
     assistantToApi,
@@ -387,11 +387,8 @@ export async function abortRelease(assistantId: string): Promise<void> {
 
 /** Cancels a submission the author wants back: only while no reviewer picked it up (`open`). */
 export async function cancelReview(reviewId: string): Promise<Review> {
-    return postReviewTransition(reviewId, 'cancel');
+    return postReviewTransition(reviewId, ReviewTransition.CANCEL);
 }
-
-/** The transitions a review row can take; who may trigger which is the server's call. */
-export type ReviewTransition = 'open' | 'approve' | 'deny' | 'cancel' | 'abort';
 
 /**
  * A transition answers with the review row. `fetch` runs the JSON:API

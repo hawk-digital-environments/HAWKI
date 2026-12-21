@@ -3,17 +3,16 @@ import {logApiError} from '$plugins/assistants/api/errors.js';
 import {
     postReviewTransition,
     unpublishAssistant,
-    updateReviewMessage,
-    type ReviewTransition
+    updateReviewMessage
 } from '$plugins/assistants/api/resources/assistantsClient.js';
 import {ReviewQueueWireSchema} from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
+import {ReviewStage, ReviewTransition} from '$plugins/assistants/types/assistant';
 import {
     ReviewDetailWireSchema,
     ReviewPermissionsBodySchema,
     toQueueRow,
     toReviewTarget,
-    type ReviewQueueRow,
-    type ReviewStage
+    type ReviewQueueRow
 } from './schemas.js';
 
 /**
@@ -33,7 +32,7 @@ import {
 const REVIEWS = 'assistant-reviews';
 
 export type { ReviewQueueRow, ReviewStage };
-export { postReviewTransition, unpublishAssistant, updateReviewMessage, type ReviewTransition };
+export { postReviewTransition, unpublishAssistant, updateReviewMessage, ReviewTransition };
 
 export interface ReviewQueuePage {
     rows: ReviewQueueRow[];
@@ -122,12 +121,12 @@ export async function submitReviewDecision(reviewId: string, decision: ReviewDec
     if (message) {
         await updateReviewMessage(reviewId, message);
     }
-    await postReviewTransition(reviewId, 'approved' === decision.status ? 'approve' : 'deny');
+    await postReviewTransition(reviewId, ReviewStage.APPROVED === decision.status ? ReviewTransition.APPROVE : ReviewTransition.DENY);
 }
 
 /** Takes an open submission into review (`open → in_progress`). */
 export async function startReview(reviewId: string): Promise<void> {
-    await postReviewTransition(reviewId, 'open');
+    await postReviewTransition(reviewId, ReviewTransition.OPEN);
 }
 
 /**

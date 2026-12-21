@@ -3,6 +3,7 @@ import {getReviewTarget, startReview, submitReviewDecision} from '../api/reviewC
 import {postReviewTransition} from '$plugins/assistants/api/resources/assistantsClient.js';
 import type {ReviewTarget} from '../api/schemas.js';
 import {ReviewStage} from '$plugins/assistants/types/assistant/ReviewStage.js';
+import {ReviewTransition} from '$plugins/assistants/types/assistant/ReviewTransition.js';
 import {ApiError} from '$plugins/assistants/api/errors.js';
 import type {ToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
 import type {RouterHandle} from '$lib/components/ui/routing/index.js';
@@ -107,7 +108,7 @@ export class ReviewDetailContext {
     public async abort(): Promise<boolean> {
         return this.run(
             async (reviewId) => {
-                await postReviewTransition(reviewId, 'abort');
+                await postReviewTransition(reviewId, ReviewTransition.ABORT);
                 await this.load(reviewId);
             },
             () => this.toast.success(this.translate('assistants.admin.detail.toast.abort'))

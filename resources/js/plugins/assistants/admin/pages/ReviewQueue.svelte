@@ -24,6 +24,7 @@
     import SquareLock02Icon from '$lib/components/ui/icons/iconset/SquareLock02Icon.svelte';
     import StatusPill from '$plugins/assistants/components/status/StatusPill.svelte';
     import {ReviewStage} from '$plugins/assistants/types/assistant/ReviewStage';
+    import {ReviewTransition} from '$plugins/assistants/types/assistant/ReviewTransition';
     import {ApiError} from '$plugins/assistants/api/errors.js';
     import {listReviewQueue, postReviewTransition, type ReviewQueueRow} from '$plugins/assistants/admin/api/reviewClient.js';
     import {mayReviewAssistants} from '$plugins/assistants/admin/reviewPermission.svelte.js';
@@ -115,7 +116,7 @@
     async function abort(row: ReviewQueueRow): Promise<void> {
         aborting = row.reviewId;
         try {
-            await postReviewTransition(row.reviewId, 'abort');
+            await postReviewTransition(row.reviewId, ReviewTransition.ABORT);
             toast.success(__('assistants.admin.detail.toast.abort'));
             await load();
         } catch (err) {

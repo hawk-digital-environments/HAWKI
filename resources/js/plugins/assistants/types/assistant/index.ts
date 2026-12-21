@@ -43,6 +43,7 @@ export { CreatorSchema, type Creator } from './Creator';
 export { ReleaseMode, ReleaseModeSchema } from './ReleaseMode';
 export { ReviewSchema, type Review } from './Review';
 export { ReviewStage, ReviewStageSchema } from './ReviewStage';
+export { ReviewTransition } from './ReviewTransition';
 export { RiskLevel, RiskLevelSchema } from './RiskLevel';
 export { AssistantTagSchema, type AssistantTag } from './AssistantTag';
 export { UserPromptSchema, type UserPrompt } from './UserPrompt';
