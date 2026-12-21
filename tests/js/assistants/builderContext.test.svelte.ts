@@ -18,6 +18,8 @@ import {ApiError} from '../../../resources/js/plugins/assistants/api/errors.js';
 const handlers: Record<string, ((...args: any[]) => any) | undefined> = {};
 const calls: Array<Record<string, unknown>> = [];
 setHawkiApp({
+    // The signed-in user (id 5), as the connection resource describes it.
+    connection: {isAuthenticated: true, hasUserInfo: true, userinfo: {id: 5}},
     stores: {
         get: (name: string) =>
             name === 'ai-models'
@@ -142,7 +144,7 @@ test('session start: a released assistant without a draft gets one before editin
     assert.equal(builder.draftRowId, '11');
 });
 
-/** The block row the builder's lookup accepts: an org admin's block, still in force. */
+/** The block row the builder's lookup accepts: the signed-in user's (id 5) block, still in force. */
 const activeBlock = {id: '50', reason: 'Spam', lifted_at: null, user: {id: '5', display_name: 'Ada'}};
 
 test('session start: the user\'s submission block is read whatever the session was opened for', async (t) => {
@@ -172,6 +174,25 @@ test('session start: the user\'s submission block is read whatever the session w
     assert.equal(blockReads(), 1);
     assert.equal(blocked.submissionBlock?.reason, 'Spam');
     assert.equal(blocked.releaseStatus, 'blocked');
+});
+
+test('session start: an org admin is not blocked by another user\'s block', async (t) => {
+    t.after(() => sessionStorage.removeItem('assistant_builder_intent'));
+    // The index is policy-scoped: an org admin sees every active block of their organizations.
+    install({
+        getResource: () => wire(),
+        getResourceCollection: (resourceType: string) => (resourceType === 'assistant-submission-blocks'
+            ? [{id: '60', reason: 'Spam', lifted_at: null, user: {id: '6', display_name: 'Bob'}}]
+            : [])
+    });
+    sessionStorage.setItem('assistant_builder_intent', JSON.stringify({type: 'edit', id: '10'}));
+
+    const admin = newBuilder();
+    await admin.init();
+    await drain();
+
+    assert.equal(admin.submissionBlock, null);
+    assert.equal(admin.releaseStatus, 'released');
 });
 
 test('autosave: content is PATCHed to the draft row, never to the identity', async () => {

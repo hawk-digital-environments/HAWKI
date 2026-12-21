@@ -1308,13 +1308,14 @@ export class BuilderContext {
   }
 
   /**
-   * Reads the signed-in user's submission block (best effort): the block
-   * index is policy-scoped, so everyone sees at least their own row. The
-   * publish step shows the `blocked` state while one is in force.
+   * Reads the signed-in user's submission block (best effort). The index is
+   * policy-scoped: an org admin also sees the blocks of their organizations'
+   * users, so only the signed-in user's own row counts.
    */
   private async loadSubmissionBlock(): Promise<void> {
     try {
-      const block = (await listSubmissionBlocks()).find((entry) => entry.liftedAt === null);
+      const userId = this.app.connection.hasUserInfo ? String(this.app.connection.userinfo.id) : null;
+      const block = (await listSubmissionBlocks()).find((entry) => entry.liftedAt === null && entry.userId === userId);
       if (!this.discarded) this.submissionBlock = block ? { reason: block.reason } : null;
     } catch {
       // Unknown block state: the server still enforces it on release.
