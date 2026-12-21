@@ -16,11 +16,12 @@
     import {drillTransition} from '$lib/utils/transitions/drillTransition';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import type {ReviewTargetWire} from '$plugins/assistants/admin/api/schemas.js';
+    import {BUILDER_STEPS, type BuilderStep} from '$plugins/assistants/modules/builder/contexts/builderValidationRules';
 
     const {__} = useTranslator();
 
-    /** The section names mirror the builder's sidebar. */
-    const STEPS = ['general', 'model', 'behaviour', 'knowledge'] as const;
+    /** The builder's steps in its order, without the publish step: a review walks the submitted content only. */
+    const STEPS: readonly BuilderStep[] = BUILDER_STEPS.filter((step) => step !== 'publish');
 
     interface Props {
         /** The review target whose submitted state is displayed. */
