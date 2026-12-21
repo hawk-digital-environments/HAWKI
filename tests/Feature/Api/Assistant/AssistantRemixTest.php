@@ -6,6 +6,8 @@ namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantReview;
+use App\Models\Assistants\AssistantSetting;
+use App\Models\Assistants\AssistantSettingValue;
 use App\Models\Assistants\AssistantTag;
 use App\Models\Organization;
 use App\Models\User;
@@ -155,6 +157,34 @@ class AssistantRemixTest extends TestCase
 
         // The source's history is untouched.
         static::assertSame($sourceRowCount, $assistant->fresh()->assistantVersions()->count());
+    }
+
+    public function testRemixCopiesTheSourceSettingValuesExactlyOnce(): void
+    {
+        $owner = User::factory()->create();
+        $remixUser = User::factory()->create();
+
+        $assistant = Assistant::factory()->create([
+            'creator_id' => $owner->id,
+            'allow_remix' => true,
+            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+        ]);
+        $setting = AssistantSetting::factory()->create();
+        $assistant->release()->first()->settingValues()->create(['setting_id' => $setting->getKey(), 'value' => 'formal']);
+
+        $this->actingAsUser($remixUser);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")->assertCreated();
+
+        $draft = Assistant::where('creator_id', $remixUser->id)->firstOrFail()->draft()->first();
+
+        static::assertSame(
+            [['setting_id' => $setting->getKey(), 'value' => 'formal']],
+            $draft->settingValues()->get()->map(static fn (AssistantSettingValue $value): array => [
+                'setting_id' => $value->setting_id,
+                'value' => $value->value,
+            ])->all(),
+        );
     }
 
     public function testRemixCopiesAiToolsWhenUsersShareOrganization(): void

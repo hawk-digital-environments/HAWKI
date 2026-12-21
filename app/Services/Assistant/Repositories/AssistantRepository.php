@@ -528,13 +528,6 @@ class AssistantRepository extends AbstractRepository
                 'category_id' => $sourceRelease->category_id,
             ]);
             $draft->save();
-
-            foreach ($sourceRelease->settingValues()->get() as $value) {
-                $draft->settingValues()->create([
-                    'setting_id' => $value->setting_id,
-                    'value' => $value->value,
-                ]);
-            }
         }
 
         return $clone;
