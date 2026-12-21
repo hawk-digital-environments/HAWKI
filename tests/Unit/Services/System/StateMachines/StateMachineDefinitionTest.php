@@ -10,6 +10,7 @@ use App\Services\Assistant\StateMachines\AssistantReleaseStateMachine;
 use App\Services\Assistant\StateMachines\AssistantReviewStateMachine;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use App\Services\System\StateMachines\Exceptions\IllegalStateTransitionException;
 use App\Services\System\StateMachines\StateMachineDefinition;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -33,6 +34,19 @@ final class StateMachineDefinitionTest extends TestCase
 
         $this->expectException(IllegalStateTransitionException::class);
         $machine->apply($subject, 'publish');
+    }
+
+    public function testTransitionsMayBeNamedByEnumMembers(): void
+    {
+        $machine = (new StateMachineDefinition('status'))
+            ->state(AssistantReviewStatus::OPEN)
+            ->state(AssistantReviewStatus::IN_PROGRESS)
+            ->transition(AssistantReviewTransition::OPEN, AssistantReviewStatus::OPEN, AssistantReviewStatus::IN_PROGRESS);
+
+        $subject = (object) ['status' => AssistantReviewStatus::OPEN];
+
+        self::assertSame(AssistantReviewStatus::IN_PROGRESS, $machine->apply($subject, AssistantReviewTransition::OPEN));
+        self::assertSame(['open'], $machine->allowedTransitions());
     }
 
     public function testReviewMachineDefaultsAndAllowedTransitions(): void

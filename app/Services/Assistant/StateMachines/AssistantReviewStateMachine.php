@@ -6,6 +6,7 @@ namespace App\Services\Assistant\StateMachines;
 
 use App\Services\Assistant\Exceptions\AssistantReviewIllegalTransitionException;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use App\Services\System\StateMachines\StateMachineDefinition;
 use Illuminate\Container\Attributes\Singleton;
 
@@ -23,11 +24,11 @@ final class AssistantReviewStateMachine
             ->state(AssistantReviewStatus::DENIED)
             ->state(AssistantReviewStatus::CANCELED)
             ->default(AssistantReviewStatus::OPEN)
-            ->transition('open', AssistantReviewStatus::OPEN, AssistantReviewStatus::IN_PROGRESS)
-            ->transition('approve', AssistantReviewStatus::IN_PROGRESS, AssistantReviewStatus::APPROVED)
-            ->transition('deny', AssistantReviewStatus::IN_PROGRESS, AssistantReviewStatus::DENIED)
-            ->transition('cancel', AssistantReviewStatus::OPEN, AssistantReviewStatus::CANCELED)
-            ->transition('abort', AssistantReviewStatus::APPROVED, AssistantReviewStatus::IN_PROGRESS)
+            ->transition(AssistantReviewTransition::OPEN, AssistantReviewStatus::OPEN, AssistantReviewStatus::IN_PROGRESS)
+            ->transition(AssistantReviewTransition::APPROVE, AssistantReviewStatus::IN_PROGRESS, AssistantReviewStatus::APPROVED)
+            ->transition(AssistantReviewTransition::DENY, AssistantReviewStatus::IN_PROGRESS, AssistantReviewStatus::DENIED)
+            ->transition(AssistantReviewTransition::CANCEL, AssistantReviewStatus::OPEN, AssistantReviewStatus::CANCELED)
+            ->transition(AssistantReviewTransition::ABORT, AssistantReviewStatus::APPROVED, AssistantReviewStatus::IN_PROGRESS)
             ->throwsOnIllegal(AssistantReviewIllegalTransitionException::class);
     }
 }

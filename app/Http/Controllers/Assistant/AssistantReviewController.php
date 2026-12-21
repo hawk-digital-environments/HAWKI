@@ -9,6 +9,7 @@ use App\Http\Requests\Assistant\AssistantReviewPermissionsRequest;
 use App\Http\Requests\Assistant\ReviewTransitionAssistantRequest;
 use App\Models\Assistants\AssistantReview;
 use App\Services\Assistant\AssistantReviewService;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -58,11 +59,11 @@ class AssistantReviewController extends Controller
         $actor = $request->user();
 
         $review = match ($request->transition()) {
-            'open' => $this->reviewService->open($assistant_review, $actor),
-            'approve' => $this->reviewService->approve($assistant_review, $actor),
-            'deny' => $this->reviewService->deny($assistant_review, $actor),
-            'cancel' => $this->reviewService->cancel($assistant_review, $actor),
-            default => $this->reviewService->abort($assistant_review, $actor),
+            AssistantReviewTransition::OPEN => $this->reviewService->open($assistant_review, $actor),
+            AssistantReviewTransition::APPROVE => $this->reviewService->approve($assistant_review, $actor),
+            AssistantReviewTransition::DENY => $this->reviewService->deny($assistant_review, $actor),
+            AssistantReviewTransition::CANCEL => $this->reviewService->cancel($assistant_review, $actor),
+            AssistantReviewTransition::ABORT => $this->reviewService->abort($assistant_review, $actor),
         };
 
         $query = ResourceQuery::queryOne($route->resourceType());

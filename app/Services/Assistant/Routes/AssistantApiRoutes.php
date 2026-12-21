@@ -17,6 +17,7 @@ use App\Http\Controllers\Assistant\AssistantTagController;
 use App\Http\Controllers\Assistant\AssistantUserPromptController;
 use App\Http\Controllers\Assistant\AssistantVersionsController;
 use App\Http\Controllers\ClientSchemaController;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use Illuminate\Support\Facades\Route;
 use LaravelJsonApi\Laravel\Routing\ActionRegistrar;
 use LaravelJsonApi\Laravel\Routing\Relationships;
@@ -136,7 +137,7 @@ final class AssistantApiRoutes
                 // Data-less decisions: the route constraint closes the name
                 // space, unknown names answer 404 before any controller runs.
                 $actions->withId()->post('transitions/{transition}', 'transition')
-                    ->where('transition', 'open|approve|deny|cancel|abort');
+                    ->where('transition', implode('|', AssistantReviewTransition::values()));
             });
 
         $server->resource('assistant-settings', AssistantSettingController::class)

@@ -8,6 +8,7 @@ use App\Models\Assistants\AssistantReview;
 use App\Models\User;
 use App\Policies\Traits\AuthorizeViewAnyForUserTrait;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use App\Services\Organizations\OrgMembership;
 use Illuminate\Auth\Access\HandlesAuthorization;
 
@@ -52,9 +53,9 @@ class AssistantReviewPolicy
      * Decisions are transitions: reviewers (org admins) open, approve, deny
      * and abort; only the author cancels.
      */
-    public function transition(User $user, AssistantReview $review, string $transition): bool
+    public function transition(User $user, AssistantReview $review, AssistantReviewTransition $transition): bool
     {
-        return 'cancel' === $transition
+        return AssistantReviewTransition::CANCEL === $transition
             ? $review->assistant->creator_id === $user->id
             : $this->isReviewer($user, $review);
     }

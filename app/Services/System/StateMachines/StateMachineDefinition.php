@@ -59,12 +59,14 @@ class StateMachineDefinition
 
     /**
      * @api
+     *
+     * @param string|BackedEnum $name
      */
-    public function transition(string $name, BackedEnum $from, BackedEnum $to): self
+    public function transition(string|BackedEnum $name, BackedEnum $from, BackedEnum $to): self
     {
         $this->state($from);
         $this->state($to);
-        $this->transitions[] = new Transition($name, $from, $to);
+        $this->transitions[] = new Transition(self::nameOf($name), $from, $to);
 
         return $this;
     }
@@ -145,10 +147,13 @@ class StateMachineDefinition
      * enum value onto the subject without persisting it.
      *
      * @api
+     *
+     * @param string|BackedEnum $name
      */
-    public function apply(object $subject, string $name): BackedEnum
+    public function apply(object $subject, string|BackedEnum $name): BackedEnum
     {
         $current = $this->readState($subject);
+        $name = self::nameOf($name);
 
         foreach ($this->transitions as $transition) {
             if ($transition->name === $name && $transition->from === $current) {
@@ -164,5 +169,10 @@ class StateMachineDefinition
         $factory = [$this->illegalExceptionClass, 'forIllegalTransition'];
 
         throw $factory($name, (string) $current->value, $allowed);
+    }
+
+    private static function nameOf(string|BackedEnum $name): string
+    {
+        return $name instanceof BackedEnum ? (string) $name->value : $name;
     }
 }

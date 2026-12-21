@@ -19,6 +19,7 @@ use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
 use App\Services\Assistant\StateMachines\AssistantReviewStateMachine;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use Carbon\Carbon;
 use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Container\Attributes\Singleton;
@@ -45,7 +46,7 @@ readonly class AssistantReviewService
         return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
             $locked = $this->lockOrFail($review);
 
-            $this->reviewMachine->definition()->apply($locked, 'open');
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::OPEN);
             $locked->reviewer_id = $reviewer->id;
             $locked->save();
 
@@ -62,7 +63,7 @@ readonly class AssistantReviewService
         return $this->reviewRepository->transaction(function () use ($review): AssistantReview {
             $locked = $this->lockOrFail($review);
 
-            $this->reviewMachine->definition()->apply($locked, 'cancel');
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::CANCEL);
             $locked->save();
 
             $this->reviewRepository->afterCommit(function () use ($locked): void {
@@ -82,7 +83,7 @@ readonly class AssistantReviewService
                 throw AssistantReviewMessageMissingException::forReview($locked->id);
             }
 
-            $this->reviewMachine->definition()->apply($locked, 'deny');
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::DENY);
             $locked->reviewer_id = $reviewer->id;
             $locked->reviewed_at = Carbon::instance($this->clock->now());
             $locked->save();
@@ -100,7 +101,7 @@ readonly class AssistantReviewService
         return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
             $locked = $this->lockOrFail($review);
 
-            $this->reviewMachine->definition()->apply($locked, 'approve');
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::APPROVE);
 
             $identity = $locked->assistant;
             $source = $locked->assistantVersion ?? $this->assistantRepository->draftRow($identity->id);
@@ -145,7 +146,7 @@ readonly class AssistantReviewService
                 throw AssistantReleaseNotInPreparationException::forReview((int) $locked->id);
             }
 
-            $this->reviewMachine->definition()->apply($locked, 'abort');
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::ABORT);
             $locked->assistant_version_id = $this->assistantRepository->draftRow($identity->id)?->id;
             $locked->save();
 
