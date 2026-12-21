@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Assistant;
 
-use App\Models\Assistants\AssistantSubmissionBlock;
-use App\Models\User;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
+/**
+ * Set or re-activate a user's submission block. Authorization needs the
+ * target user from the body, so it runs after validation — in the controller.
+ */
 class BlockAssistantSubmissionRequest extends FormRequest
 {
     public function rules(): array
@@ -20,19 +21,9 @@ class BlockAssistantSubmissionRequest extends FormRequest
         ];
     }
 
-    /**
-     * Authorization needs the target user from the body, so it runs after
-     * validation (see the controller).
-     */
-    public function targetUser(): User
+    public function userId(): int
     {
-        /** @var User $user */
-        $user = User::withoutGlobalScopes()->findOrFail((int) $this->validated('data.attributes.userId'));
-
-        // The target is a user, but the ability lives on the block resource's policy.
-        Gate::authorize('block', [AssistantSubmissionBlock::class, $user]);
-
-        return $user;
+        return (int) $this->validated('data.attributes.userId');
     }
 
     public function reason(): string

@@ -7,16 +7,22 @@ namespace App\Http\Controllers\Assistant;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Assistant\BlockAssistantSubmissionRequest;
 use App\Http\Requests\Assistant\UnblockAssistantSubmissionRequest;
+use App\Models\Assistants\AssistantSubmissionBlock;
+use App\Models\User;
 use App\Services\Assistant\AssistantSubmissionBlockService;
+use App\Services\Users\Repositories\UserRepository;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Gate;
 use LaravelJsonApi\Laravel\Http\Controllers\Actions;
 
 class AssistantSubmissionBlockController extends Controller
 {
     use Actions\FetchMany;
 
-    public function __construct(private readonly AssistantSubmissionBlockService $blockService)
-    {
+    public function __construct(
+        private readonly AssistantSubmissionBlockService $blockService,
+        private readonly UserRepository $users,
+    ) {
     }
 
     /**
@@ -24,7 +30,10 @@ class AssistantSubmissionBlockController extends Controller
      */
     public function block(BlockAssistantSubmissionRequest $request): JsonResponse
     {
-        $block = $this->blockService->block($request->targetUser(), $request->user(), $request->reason());
+        $target = $this->targetUser($request->userId());
+        Gate::authorize('block', [AssistantSubmissionBlock::class, $target]);
+
+        $block = $this->blockService->block($target, $request->user(), $request->reason());
 
         return response()->json(['data' => [
             'type' => 'assistant-submission-blocks',
@@ -39,11 +48,19 @@ class AssistantSubmissionBlockController extends Controller
      */
     public function unblock(UnblockAssistantSubmissionRequest $request): JsonResponse
     {
-        $this->blockService->lift($request->targetUser(), $request->user());
+        $target = $this->targetUser($request->userId());
+        Gate::authorize('unblock', [AssistantSubmissionBlock::class, $target]);
+
+        $this->blockService->lift($target, $request->user());
 
         return response()->json(['data' => [
-            'userId' => (string) $request->validated('data.attributes.userId'),
+            'userId' => (string) $target->id,
             'lifted' => true,
         ]]);
+    }
+
+    private function targetUser(int $userId): User
+    {
+        return $this->users->findOneWithoutAnyScopes($userId) ?? abort(404);
     }
 }

@@ -256,8 +256,7 @@ readonly class AssistantService
             throw AssistantDraftMissingException::forAssistant($assistant->id);
         }
 
-        $attachment = $draft->assistantAttachments()->where('uuid', $uuid)->firstOrFail();
-        $attachment->delete();
+        $this->assistantAttachmentRepository->findOnByUuid($draft, $uuid)->delete();
     }
 
     /**

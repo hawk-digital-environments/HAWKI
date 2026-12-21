@@ -10,6 +10,7 @@ use App\Models\Assistants\AssistantVersion;
 use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Assistant\Exceptions\AssistantVersionNotEditableException;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Support\Responsable;
@@ -39,6 +40,7 @@ class AssistantVersionsController extends Controller
 
     public function __construct(
         private readonly AssistantDraftService $draftService,
+        private readonly AssistantRepository $assistantRepository,
         private readonly Dispatcher $events,
     ) {
     }
@@ -57,7 +59,7 @@ class AssistantVersionsController extends Controller
         );
         $query = ResourceQuery::queryOne($resourceType);
 
-        $draft = $this->draftService->createDraft($request->identity());
+        $draft = $this->draftService->createDraft($request->identity($this->assistantRepository));
 
         return DataResponse::make($draft)
             ->withQueryParameters($query)

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Assistants;
 
-use App\Models\Assistants\AssistantAttachment;
+use App\Services\Assistant\Repositories\AssistantAttachmentRepository;
 use App\Services\AssistantKnowledge\RagIngestionService;
 use App\Services\Rag\Config\RagConfig;
 use Illuminate\Console\Command;
@@ -20,7 +20,7 @@ class RequeueAssistantRagIngestion extends Command
 
     protected $description = 'Re-queue RAG ingestion for assistant attachments without ingestion state (post-upgrade)';
 
-    public function handle(RagConfig $rag, RagIngestionService $ingestion): int
+    public function handle(RagConfig $rag, RagIngestionService $ingestion, AssistantAttachmentRepository $attachments): int
     {
         if (!$rag->enabled) {
             $this->info('RAG is disabled — nothing to re-queue.');
@@ -30,15 +30,12 @@ class RequeueAssistantRagIngestion extends Command
 
         $count = 0;
 
-        AssistantAttachment::query()
-            ->whereNull('rag_status')
-            ->with('assistantVersion')
-            ->chunkById(200, static function ($attachments) use ($ingestion, &$count): void {
-                foreach ($attachments as $attachment) {
-                    $ingestion->ingestAttachment($attachment);
-                    ++$count;
-                }
-            });
+        $attachments->eachWithoutIngestionState(static function ($attachments) use ($ingestion, &$count): void {
+            foreach ($attachments as $attachment) {
+                $ingestion->ingestAttachment($attachment);
+                ++$count;
+            }
+        });
 
         $this->info("Re-queued RAG ingestion for {$count} attachment(s).");
 

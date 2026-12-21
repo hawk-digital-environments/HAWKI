@@ -33,6 +33,25 @@ class AssistantAttachmentRepository extends AbstractRepository
         return $this->getQuery()->where('uuid', $uuid)->first();
     }
 
+    /** A knowledge file of one content row, by uuid. */
+    public function findOnByUuid(AssistantVersion $row, string $uuid): AssistantAttachment
+    {
+        return $row->assistantAttachments()->where('uuid', $uuid)->firstOrFail();
+    }
+
+    /**
+     * Every knowledge file without ingestion state, oldest first.
+     *
+     * @param callable(Collection<int, AssistantAttachment>): void $with
+     */
+    public function eachWithoutIngestionState(callable $with): void
+    {
+        $this->getQuery()
+            ->whereNull('rag_status')
+            ->with('assistantVersion')
+            ->chunkById(200, $with);
+    }
+
     public function findOneByRagDocumentId(string $ragDocumentId): ?AssistantAttachment
     {
         return $this->getQuery()

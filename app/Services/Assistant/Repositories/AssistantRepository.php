@@ -577,6 +577,12 @@ class AssistantRepository extends AbstractRepository
         return $this->getQuery()->where('handle', $handle)->first();
     }
 
+    /** Whether the identity exists, whatever its visibility. */
+    public function exists(int $assistantId): bool
+    {
+        return $this->getQuery()->whereKey($assistantId)->exists();
+    }
+
     /**
      * Which of the given handles already exist, in the order they were
      * asked for. Deliberately not visibility-scoped: the callers ask about

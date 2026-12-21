@@ -11,8 +11,10 @@ use App\Services\Ai\Agents\Implementations\Chat\Values\ToolTransferData;
 use App\Services\Ai\Models\Capabilities\AiModelCapabilityRegistry;
 use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\Tools\CapabilityAvailability;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantFieldRules;
 use App\Services\Assistant\Values\AssistantReleaseState;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use LaravelJsonApi\Laravel\Http\Requests\ResourceRequest;
 use LaravelJsonApi\Validation\Rule as JsonApiRule;
 
@@ -53,15 +55,16 @@ class AssistantVersionRequest extends ResourceRequest
         AiModelCapabilityRegistry $capabilityRegistry,
         ModelFinder $modelFinder,
         CapabilityAvailability $capabilityAvailability,
+        AssistantRepository $assistants,
     ): array {
         if ($this->isCreating()) {
             return [
                 'assistant' => [
                     'required',
                     JsonApiRule::toOne(),
-                    static function (string $attribute, mixed $value, \Closure $fail): void {
+                    static function (string $attribute, mixed $value, \Closure $fail) use ($assistants): void {
                         $id = $value['id'] ?? null;
-                        if (null === $id || !Assistant::query()->whereKey($id)->exists()) {
+                        if (null === $id || !$assistants->exists((int) $id)) {
                             $fail('The selected assistant does not exist.');
                         }
                     },
@@ -169,12 +172,11 @@ class AssistantVersionRequest extends ResourceRequest
      * The identity whose draft is created — the `assistant` relationship of
      * the store document.
      */
-    public function identity(): Assistant
+    public function identity(AssistantRepository $assistants): Assistant
     {
-        /** @var Assistant $assistant */
-        $assistant = Assistant::query()->findOrFail((int) $this->validated('assistant')['id']);
+        $id = (int) $this->validated('assistant')['id'];
 
-        return $assistant;
+        return $assistants->findOne($id) ?? throw (new ModelNotFoundException)->setModel(Assistant::class, [$id]);
     }
 
     /**
