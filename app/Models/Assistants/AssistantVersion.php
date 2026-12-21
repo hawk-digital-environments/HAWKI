@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models\Assistants;
 
+use App\Casts\AsNonBlankText;
 use App\Models\Ai\AiTool;
 use App\Models\Organization;
 use App\Models\User;
@@ -197,16 +198,6 @@ class AssistantVersion extends Model
             );
     }
 
-    /**
-     * A blank warning is no warning.
-     */
-    protected function warning(): \Illuminate\Database\Eloquent\Casts\Attribute
-    {
-        return \Illuminate\Database\Eloquent\Casts\Attribute::make(
-            set: static fn (?string $value): ?string => null !== $value && '' !== trim($value) ? $value : null,
-        );
-    }
-
     protected function casts(): array
     {
         return [
@@ -214,6 +205,8 @@ class AssistantVersion extends Model
             'release_stage' => AssistantReleaseStage::class,
             'version' => 'integer',
             'published_at' => 'datetime',
+            'warning' => AsNonBlankText::class,
+            'release_note' => AsNonBlankText::class,
             'allow_remix' => 'boolean',
             'allow_model_select' => 'boolean',
             'capabilities' => 'array',

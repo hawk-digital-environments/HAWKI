@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models\Assistants;
 
+use App\Casts\AsNonBlankText;
 use App\Models\User;
 use App\Policies\AssistantReviewPolicy;
 use App\Services\Assistant\Values\AssistantReleaseStage;
@@ -46,6 +47,7 @@ class AssistantReview extends Model
         return [
             'status' => AssistantReviewStatus::class,
             'requested_release_stage' => AssistantReleaseStage::class,
+            'message' => AsNonBlankText::class,
             'submitted_at' => 'datetime',
             'reviewed_at' => 'datetime',
         ];

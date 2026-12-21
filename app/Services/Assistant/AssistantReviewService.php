@@ -79,7 +79,7 @@ readonly class AssistantReviewService
         return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
             $locked = $this->lockOrFail($review);
 
-            if (null === $locked->message || '' === trim($locked->message)) {
+            if (null === $locked->message) {
                 throw AssistantReviewMessageMissingException::forReview($locked->id);
             }
 
@@ -154,14 +154,6 @@ readonly class AssistantReviewService
 
             return $locked;
         });
-    }
-
-    public function setWarning(AssistantVersion $releaseRow, ?string $warning): AssistantVersion
-    {
-        $releaseRow->warning = null !== $warning && '' !== trim($warning) ? $warning : null;
-        $releaseRow->save();
-
-        return $releaseRow;
     }
 
     private function lockOrFail(AssistantReview $review): AssistantReview

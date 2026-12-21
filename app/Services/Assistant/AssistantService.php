@@ -172,7 +172,7 @@ readonly class AssistantService
                 throw AssistantDraftMissingException::forAssistant($locked->id);
             }
 
-            $draft->release_note = null !== $note && '' !== trim($note) ? $note : null;
+            $draft->release_note = $note;
             $draft->save();
 
             if ($target->isPublic()) {
