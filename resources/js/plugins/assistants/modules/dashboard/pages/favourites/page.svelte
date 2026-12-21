@@ -1,7 +1,6 @@
 <script lang="ts">
     import AssistantBrowser from '$plugins/assistants/modules/dashboard/components/assistantBrowser/AssistantBrowser.svelte';
     import { readBrowserUrlState } from '$plugins/assistants/modules/dashboard/components/assistantBrowser/browserUrlState.js';
-    import { ReleaseMode } from '$plugins/assistants/types/assistant';
     import { useApp } from '$lib/app/hooks/useApp.svelte.js';
     import { useTranslator } from '$lib/app/hooks/useTranslator.svelte.js';
     import { useToastContext } from '$lib/components/ui/toast/ToastContext.svelte.js';
@@ -38,8 +37,7 @@
         list.setFilter({
             name: searchQuery,
             assistant_category: [...activeFilters],
-            is_favorite: true,
-            release_stage: [ReleaseMode.PRIVATE, ReleaseMode.ORGANIZATIONAL, ReleaseMode.FEDERATED]
+            is_favorite: true
         });
     }
 

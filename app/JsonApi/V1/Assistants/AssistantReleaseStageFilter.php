@@ -24,9 +24,10 @@ final class AssistantReleaseStageFilter extends WhereIn
     public function apply($query, $value)
     {
         $stages = [];
+        $values = \is_array($value) ? $value : \explode(',', (string) $value);
 
-        foreach (array_map('trim', explode(',', (string) $value)) as $stage) {
-            $parsed = AssistantReleaseStage::tryFrom($stage);
+        foreach ($values as $stage) {
+            $parsed = AssistantReleaseStage::tryFrom(\trim((string) $stage));
 
             if (null !== $parsed) {
                 $stages[] = $parsed;

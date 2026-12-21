@@ -18,6 +18,8 @@ readonly class AssistantReleaseStageChangedEvent
         public Assistant $assistant,
         public AssistantReleaseStage $oldStage,
         public AssistantReleaseStage $newStage,
+        /** The org admin's note on an unpublish; null on any other stage change. */
+        public ?string $note = null,
     ) {
     }
 }

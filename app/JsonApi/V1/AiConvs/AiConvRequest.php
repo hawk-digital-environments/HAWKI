@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\JsonApi\V1\AiConvs;
 
 use App\Models\Assistants\Assistant;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use LaravelJsonApi\Laravel\Http\Requests\ResourceRequest;
 
 class AiConvRequest extends ResourceRequest
@@ -18,8 +19,9 @@ class AiConvRequest extends ResourceRequest
      * The assistant handle optionally binds the conversation to an assistant
      * (plaintext metadata, not chat content). It travels inside the
      * `hawkiExtensions` envelope — the JSON:API home for HAWKI-specific
-     * extensions. Only assistants visible to the requesting user may be
-     * bound.
+     * extensions. Only released assistants visible to the requesting user
+     * may be bound: a handle stays correctable until the assistant is
+     * released, and a binding must not drift.
      */
     public function rules(): array
     {
@@ -39,8 +41,18 @@ class AiConvRequest extends ResourceRequest
 
                     $assistant = Assistant::query()->where('handle', $value)->first();
 
-                    if ($assistant !== null && !$this->user()?->can('view', $assistant)) {
+                    if ($assistant === null) {
+                        return;
+                    }
+
+                    if (!$this->user()?->can('view', $assistant)) {
                         $fail('The selected assistant is not accessible.');
+
+                        return;
+                    }
+
+                    if (null === app(AssistantRepository::class)->releaseRow($assistant->id)) {
+                        $fail('The requested assistant has not been released yet.');
                     }
                 },
             ],

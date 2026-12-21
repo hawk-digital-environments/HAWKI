@@ -800,6 +800,15 @@ class AssistantIndexTest extends TestCase
             $this->sortedIds([$organizational, $privateAssistant]),
             collect($response->json('data'))->pluck('id')->sort()->values()->all(),
         );
+
+        // The array form — repeated query parameters — is accepted as well.
+        $arrayForm = $this->jsonApiRaw('get', '/api/hawki/v1/assistants?' . http_build_query(['filter' => ['release_stage' => [AssistantReleaseStage::ORGANIZATIONAL->value, AssistantReleaseStage::PRIVATE->value]]]))
+            ->assertOk();
+
+        static::assertSame(
+            $this->sortedIds([$organizational, $privateAssistant]),
+            collect($arrayForm->json('data'))->pluck('id')->sort()->values()->all(),
+        );
     }
 
     /**

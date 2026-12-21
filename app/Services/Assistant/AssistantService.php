@@ -206,7 +206,7 @@ readonly class AssistantService
      */
     public function unpublish(Assistant $assistant, ?string $note = null): void
     {
-        $this->draftRepository->transaction(function () use ($assistant): void {
+        $this->draftRepository->transaction(function () use ($assistant, $note): void {
             $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
             $release = $this->repository->releaseRow($locked->id);
             if (null === $release) {
@@ -215,8 +215,8 @@ readonly class AssistantService
 
             $oldStage = $release->release_stage;
             if ($this->repository->setReleaseStage($release, AssistantReleaseStage::PRIVATE)) {
-                $this->draftRepository->afterCommit(function () use ($locked, $oldStage): void {
-                    $this->events->dispatch(new AssistantReleaseStageChangedEvent($locked, $oldStage, AssistantReleaseStage::PRIVATE));
+                $this->draftRepository->afterCommit(function () use ($locked, $oldStage, $note): void {
+                    $this->events->dispatch(new AssistantReleaseStageChangedEvent($locked, $oldStage, AssistantReleaseStage::PRIVATE, $note));
                 });
             }
         });
