@@ -50,7 +50,7 @@ import {
   createEmptyAssistant,
   ASSISTANT_SETTING_KEYS
 } from "$plugins/assistants/api/schemas/resources/assistants.schema";
-import {avatarToApi} from "$plugins/assistants/api/schemas/resources/assistant-avatars.schema"
+import { avatarToApi } from "$plugins/assistants/api/schemas/resources/assistant-avatars.schema";
 import {
   createAssistant,
   updateAssistant,
@@ -77,8 +77,8 @@ import { BuilderValidatorContext } from "./BuilderValidatorContext.svelte.js";
 import { clone, valuesEqual, IDENTITY_KEYS, getMaxOutputTokensLimit, handleCandidates, firstFreeHandle, ensureAiCatalogsLoaded } from "./builderUtils.js";
 import { fetchExistingHandles } from "$plugins/assistants/api/resources/assistantsClient.js";
 import { rememberBuilderReturnPath } from "./builderReturn.js";
-import {KNOWLEDGE_BASE_CAPABILITY, isAiToolAvailableFor} from "$plugins/core/stores/aiToolStoreData.js";
-import {fulfillableTransfers} from "$plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js";
+import { KNOWLEDGE_BASE_CAPABILITY, isAiToolAvailableFor } from "$plugins/core/stores/aiToolStoreData.js";
+import { fulfillableTransfers } from "$plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js";
 import { ApiError } from "$plugins/assistants/api/errors";
 import type {ToastContext} from "$lib/components/ui/toast/ToastContext.svelte.js";
 import {useStore} from "$lib/app/hooks/useStore.svelte";
@@ -286,8 +286,8 @@ export class BuilderContext {
     if (intent?.type === "create") {
       // "Erstellen" from the sidebar: always mint a fresh assistant instead
       // of resuming the session draft. startNew() reports its own failures,
-      // so on one fall through to the restore path below (same degraded
-      // behaviour as a failed edit/remix intent) without toasting twice.
+      // so falling through to the restore path below (same degraded
+      // behaviour as a failed edit/remix intent) must not toast twice.
       try {
         await this.startNew();
         return;
@@ -825,10 +825,10 @@ export class BuilderContext {
         this.commitKeys(["starterPrompts"]);
       }
 
-      if(changedKeys.has("avatar")){
+      if (changedKeys.has("avatar")) {
         changedKeys.delete("avatar");
         currentField = "avatar";
-        if(this.draft.avatar){
+        if (this.draft.avatar) {
           const avatar = await createOrUpdateAssistantAvatar(
               draftRowId,
               avatarToApi(draftRowId, this.draft.avatar))

@@ -332,7 +332,7 @@
         row-gap: var(--space-2);
         padding: var(--space-4);
     }
-    /* Fixed number of lines before truncating (same pattern as VersionCard)
+    /* Fixed number of lines before truncating
        so long descriptions can't grow one card taller than its neighbours;
        the full text stays available on the assistant's detail page. */
     .description {

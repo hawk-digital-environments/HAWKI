@@ -9,11 +9,13 @@ use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantCategory;
 use App\Models\Assistants\AssistantSetting;
 use App\Models\Assistants\AssistantTag;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Ai\Agents\Utils\ExtractTextCollector;
 use App\Services\Ai\AiService;
 use App\Services\Ai\Models\Repositories\AiModelRepository;
 use App\Services\Ai\SystemModels\Values\WellKnownSystemModelTypes;
 use App\Services\Assistant\BuilderGuide\Values\AssistantBuilderDraftSchema;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantFieldRules;
 use App\Services\Assistant\Values\AssistantSystemModelTypes;
 use App\Services\Storage\FileStorageService;
@@ -54,7 +56,7 @@ class AssistantBuilderGuideService
         private readonly AiModelRepository $modelRepository,
         private readonly FileStorageService $fileStorage,
         private readonly ExtractTextCollector $extractTextCollector,
-        private readonly \App\Services\Assistant\Repositories\AssistantRepository $assistantRepository,
+        private readonly AssistantRepository $assistantRepository,
     ) {
     }
 
@@ -141,7 +143,7 @@ class AssistantBuilderGuideService
         return $out;
     }
 
-    private function resolveModel(?\App\Models\Assistants\AssistantVersion $draftRow): AiModel
+    private function resolveModel(?AssistantVersion $draftRow): AiModel
     {
         foreach ([AssistantSystemModelTypes::GUIDE, WellKnownSystemModelTypes::DEFAULT] as $type) {
             $systemModel = $this->aiService
@@ -181,7 +183,7 @@ class AssistantBuilderGuideService
      * @param array<string, list<string>> $settingOptions    option values per settings field
      * @param list<string>                $avatarBackgrounds
      */
-    private function buildInstructions(?\App\Models\Assistants\AssistantVersion $draftRow, array $draft, string $locale, array $categories, array $models, array $settingOptions, array $avatarBackgrounds): string
+    private function buildInstructions(?AssistantVersion $draftRow, array $draft, string $locale, array $categories, array $models, array $settingOptions, array $avatarBackgrounds): string
     {
         $current = [];
 
@@ -275,7 +277,7 @@ class AssistantBuilderGuideService
      * Name and text excerpt of every knowledge file, so the guide can shape
      * the instructions around them.
      */
-    private function collectKnowledge(?\App\Models\Assistants\AssistantVersion $draftRow): string
+    private function collectKnowledge(?AssistantVersion $draftRow): string
     {
         if (null === $draftRow || $draftRow->assistantAttachments->isEmpty()) {
             return '(none)';

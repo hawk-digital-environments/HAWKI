@@ -171,8 +171,6 @@ export const createChatStore = (config: ChatConfigApi): ChatStoreApi => {
 
         // Land edits still pending in the builder's autosave first: the
         // backend composes the run from the saved row, not from this payload.
-        // Land edits still pending in the builder's autosave first: the
-        // backend composes the run from the saved row, not from this payload.
         await config.beforeSend?.();
         // Read through a getter: another turn may have started while the
         // flush was awaited, and TS keeps the earlier narrowing across awaits.

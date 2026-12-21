@@ -370,7 +370,7 @@ class MigrateAssistantsToIdentityAndContentRows extends Migration
      * @var array<string, array{has_orphans: bool, old_unique: null|list<string>, new_unique: null|list<string>}>
      */
     private const array CHILD_TABLES = [
-        'assistant_attachments' => ['has_orphans' => true, 'old_unique' => null, 'new_unique' => null],
+        'assistant_attachments' => ['has_orphans' => false, 'old_unique' => null, 'new_unique' => null],
         'assistant_tools' => ['has_orphans' => true, 'old_unique' => null, 'new_unique' => null],
         'assistant_tag' => [
             'has_orphans' => false,

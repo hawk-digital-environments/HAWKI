@@ -233,7 +233,7 @@
 
     /* Field layout -------------------------------------------------------- */
     /* Field container: label/error header stacked above the control;
-       consumers use it directly (KnowledgeBases, ReleaseStage, …). */
+       consumers use it directly (KnowledgeBases, …). */
     .wrapper-grid :global(.input-container) {
         position: relative;
         display: flex;

@@ -6,6 +6,7 @@ namespace App\Services\Assistant\Observers;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
 use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
@@ -64,7 +65,7 @@ class AssistantObserver
         // Cascade attachment deletion row by row across all content rows so
         // each AssistantAttachment delete fires its deleting listeners.
         $assistant->assistantVersions()->with('assistantAttachments')->get()
-            ->each(static function (\App\Models\Assistants\AssistantVersion $version): void {
+            ->each(static function (AssistantVersion $version): void {
                 $version->assistantAttachments->each(
                     static fn (AssistantAttachment $attachment) => $attachment->delete(),
                 );

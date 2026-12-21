@@ -32,6 +32,7 @@ use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantShare;
 use App\Services\Storage\Values\FileReference;
+use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,7 +61,7 @@ class AssistantController extends Controller
         private readonly AssistantService $assistantService,
         private readonly AssistantDraftService $draftService,
         private readonly AssistantRepository $assistantRepository,
-        private readonly \Illuminate\Contracts\Events\Dispatcher $events,
+        private readonly EventDispatcher $events,
     ) {
     }
 
