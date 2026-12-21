@@ -43,7 +43,7 @@ The prompt's citation rule has the model mark claims inline with the document's 
 | `api_url` | `HAWKI_RAG_API_URL` | `http://localhost:8080/api` | RAG server REST base |
 | `api_key` | `HAWKI_RAG_API_KEY` | | Bearer token with the `rag:text-ingest` ability |
 | `timeout` | `HAWKI_RAG_API_TIMEOUT` | `30` | Per-request timeout for ingestion calls (raise for `file` mode) |
-| `dataset_prefix` | — | `assistant_` | Dataset id prefix (`assistant_<id>`) |
+| `dataset_prefix` | — | `assistant_` | Dataset id prefix (`assistant_<id>-<row id>`) |
 | `attachment_ingestion` | `HAWKI_RAG_ATTACHMENT_INGESTION` | `text` | `text` = local extraction, `file` = server-side conversion |
 | `query_tool` | — | `hawki-rag-query-search` | Local identity of the MCP query tool (wire contract) |
 
@@ -89,3 +89,13 @@ Web search used to be the RAG server's `hawki-rag-web-search-tool` and is now th
 3. Assign it per model — nothing is assigned automatically: `php artisan ai:tools:assign --tool=web_search --model=<provider/model_id>`.
 4. Re-point assistants that still use `hawki-rag-web-search-tool`: attach `web_search` instead, and replace a stored `capability:web_search:hawki-rag-web-search-tool` with `capability:web_search:web_search`.
 5. Disable the old row, otherwise `capability:web_search:auto` may still resolve to it: `php artisan ai:tools:configure --tool=hawki-rag-web-search-tool` (toggle *Active*).
+
+### Upgrading from before content rows
+
+Assistants used to have one RAG dataset each (`assistant_<id>`); since content rows every row has its own (`assistant_<id>-<row id>`). The transform migration moves the files but cannot move what is indexed, so it resets every knowledge file's `rag_*` state. Nothing re-ingests those files by itself, and no code addresses the old datasets any more. Run this once after `migrate`, with a queue worker up:
+
+```bash
+php artisan hawki:assistants:requeue-rag
+```
+
+It re-queues every file without ingestion state, then removes the old per-assistant datasets — the server cleans up their vectors; the command reports how many it removed, found already gone, or was refused. Both steps are no-ops while `HAWKI_RAG_ENABLED` is off, where files are inlined into the prompt instead. To keep the old datasets until the upgrade is proven, run it with `--without-cleanup` first and plain once it is; repeating it is safe.

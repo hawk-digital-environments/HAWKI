@@ -9,6 +9,7 @@ use App\Services\Rag\Exceptions\RagIngestionRequestException;
 use App\Services\Rag\Implementations\HawkiRagIngester;
 use App\Services\Rag\Values\FileIngestionPayload;
 use App\Services\Rag\Values\RagIngestionOutcome;
+use App\Services\Rag\Values\RagDatasetRemoval;
 use App\Services\Rag\Values\TextIngestionPayload;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -485,6 +486,39 @@ class HawkiRagIngesterTest extends TestCase
         ]);
 
         static::assertFalse($this->sut->deleteDocument('assistant_1', 'file-uuid'));
+    }
+
+    public function testItRemovesADatasetWhetherItsCleanupIsDoneOrStillPending(): void
+    {
+        Http::fake([
+            self::API_URL . '/datasets/assistant_1/storage' => Http::sequence()
+                ->push(['message' => 'Dataset assistant_1 cleanup is complete.'], 200)
+                ->push(['message' => 'Dataset assistant_1 is hidden. Scoped cleanup will continue automatically in the background.'], 202),
+        ]);
+
+        static::assertSame(RagDatasetRemoval::DELETED, $this->sut->deleteDataset('assistant_1'));
+        static::assertSame(RagDatasetRemoval::DELETED, $this->sut->deleteDataset('assistant_1'));
+
+        Http::assertSent(static fn ($request): bool => 'DELETE' === $request->method()
+            && self::API_URL . '/datasets/assistant_1/storage' === $request->url());
+    }
+
+    public function testItReportsAMissingDatasetAsAbsent(): void
+    {
+        Http::fake([
+            self::API_URL . '/datasets/assistant_1/storage' => Http::response(json_encode(['message' => 'Dataset assistant_1 was not found.']), 404),
+        ]);
+
+        static::assertSame(RagDatasetRemoval::ABSENT, $this->sut->deleteDataset('assistant_1'));
+    }
+
+    public function testItReportsARefusedDatasetRemovalAsSuch(): void
+    {
+        Http::fake([
+            self::API_URL . '/datasets/assistant_1/storage' => Http::response(json_encode(['message' => 'Forbidden']), 403),
+        ]);
+
+        static::assertSame(RagDatasetRemoval::REFUSED, $this->sut->deleteDataset('assistant_1'));
     }
 
     public function testItDeletesTextIngestionsThroughTheirSourceHandle(): void

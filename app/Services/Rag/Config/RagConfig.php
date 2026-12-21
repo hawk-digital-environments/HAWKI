@@ -56,9 +56,9 @@ class RagConfig extends AbstractConfig implements PublicConfigInterface
     public readonly int $timeout;
 
     /**
-     * Dataset id prefix; one dataset per assistant, named
-     * `{datasetPrefix}{assistant-id}` (mirrored by the query-side agent
-     * tool's dataset derivation).
+     * Dataset id prefix; one dataset per assistant content row, named
+     * `{datasetPrefix}{assistant-id}-{version-row-id}` (mirrored by the
+     * query-side agent tool's dataset derivation).
      */
     public readonly string $datasetPrefix;
 

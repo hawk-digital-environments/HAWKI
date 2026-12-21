@@ -10,12 +10,13 @@ use App\Services\Rag\Values\FileIngestionResult;
 use App\Services\Rag\Values\RagIngestionCheck;
 use App\Services\Rag\Values\TextIngestionPayload;
 use App\Services\Rag\Values\TextIngestionResult;
+use App\Services\Rag\Values\RagDatasetRemoval;
 
 /**
  * No-op ingester bound when `rag.driver` resolves to nothing usable. Guards
  * a misconfiguration (RAG enabled but no driver): dataset provisioning never
- * fails an upload, and an ingestion attempt fails loudly (empty handle)
- * instead of silently pretending success.
+ * fails an upload, an ingestion attempt fails loudly (empty handle) instead
+ * of silently pretending success, and nothing it is asked to remove exists.
  */
 class NullRagIngester implements RagIngesterInterface
 {
@@ -42,5 +43,10 @@ class NullRagIngester implements RagIngesterInterface
     public function deleteDocument(string $datasetId, string $externalDocumentId): bool
     {
         return true;
+    }
+
+    public function deleteDataset(string $datasetId): RagDatasetRemoval
+    {
+        return RagDatasetRemoval::ABSENT;
     }
 }

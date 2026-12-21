@@ -10,6 +10,7 @@ use App\Services\AssistantKnowledge\Repositories\RagIngestionStateRepository;
 use App\Services\AssistantKnowledge\Values\RagDatasetId;
 use App\Services\Rag\Config\RagConfig;
 use App\Services\Rag\Contracts\RagIngesterInterface;
+use App\Services\Rag\Values\RagDatasetRemoval;
 use App\Services\Rag\Values\RagIngestionStatus;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Support\Facades\Bus;
@@ -31,8 +32,9 @@ use Psr\Log\LoggerInterface;
  * rag_status = null ("not applicable"). De-registration is best-effort by
  * design: a failing de-ingestion only logs a warning, because the
  * attachment deletion itself must never be blocked by the RAG server.
- * Orphaned vectors are cleaned up by clearing the dataset when the whole
- * assistant is removed.
+ * Datasets themselves are not dropped when an assistant is removed — its
+ * documents go one by one; only the post-upgrade cleanup
+ * ({@see removeLegacyDataset()}) removes a dataset as a whole.
  */
 #[Singleton]
 final class RagIngestionService
@@ -152,6 +154,32 @@ final class RagIngestionService
                 'RAG de-ingestion failed; orphaned vectors may remain in the dataset',
                 ['exception' => $e, 'assistant_version_id' => $attachment->assistant_version_id, 'attachment_uuid' => $attachment->uuid],
             );
+        }
+    }
+
+    /**
+     * Removes the assistant's pre-upgrade dataset, the one per assistant
+     * before content rows existed. The identity/content transform moved its
+     * files into per-row datasets and left it behind; its documents are not
+     * addressable any more, so only the dataset as a whole can go.
+     */
+    public function removeLegacyDataset(int $assistantId): RagDatasetRemoval
+    {
+        if (!$this->config->enabled) {
+            return RagDatasetRemoval::ABSENT;
+        }
+
+        $datasetId = RagDatasetId::forAssistant($this->config, $assistantId);
+
+        try {
+            return $this->ingester->deleteDataset($datasetId);
+        } catch (\Throwable $e) {
+            $this->logger->warning(
+                'Removing a pre-upgrade RAG dataset failed; its vectors may remain on the server',
+                ['exception' => $e, 'assistant_id' => $assistantId, 'dataset_id' => $datasetId],
+            );
+
+            return RagDatasetRemoval::REFUSED;
         }
     }
 }

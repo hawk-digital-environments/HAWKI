@@ -12,6 +12,7 @@ use App\Services\Rag\Values\FileIngestionResult;
 use App\Services\Rag\Values\RagIngestionCheck;
 use App\Services\Rag\Values\TextIngestionPayload;
 use App\Services\Rag\Values\TextIngestionResult;
+use App\Services\Rag\Values\RagDatasetRemoval;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 
@@ -261,24 +262,40 @@ class HawkiRagIngester implements RagIngesterInterface
             // direct-text pipeline run, removed through its own endpoint.
             // Deletion requires an Idempotency-Key whose charset forbids
             // the underscores in dataset/source ids, hence the hash.
-            return $this->deleteWithRetry(
+            return $this->sendDeleteWithRetry(
                 "{$this->config->apiUrl}/integrations/text-ingestions/{$externalDocumentId}",
                 'delete-' . hash('sha256', "{$datasetId}|{$externalDocumentId}"),
-            );
+            )->successful();
         }
 
         // Unified document endpoint: keys by the managed document id
         // (`adoc_*`) or the legacy indexed uuid alone — no dataset scope.
-        return $this->deleteWithRetry("{$this->config->apiUrl}/documents/{$externalDocumentId}");
+        return $this->sendDeleteWithRetry("{$this->config->apiUrl}/documents/{$externalDocumentId}")->successful();
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function deleteDataset(string $datasetId): RagDatasetRemoval
+    {
+        // The server answers 200 once its cleanup is done and 202 while it
+        // continues in the background; an unknown dataset is a 404.
+        $response = $this->sendDeleteWithRetry("{$this->config->apiUrl}/datasets/{$datasetId}/storage");
+
+        if ($response->successful()) {
+            return RagDatasetRemoval::DELETED;
+        }
+
+        return 404 === $response->status() ? RagDatasetRemoval::ABSENT : RagDatasetRemoval::REFUSED;
     }
 
     /**
      * Best-effort deletion that never throws: retryable refusals (source
      * busy, throttling, server errors, transport failures) are retried up
      * to {@see self::DELETE_ATTEMPTS} times; permanent 4xx rejections are
-     * final and surface as `false`.
+     * final. The final response is the caller's to judge.
      */
-    private function deleteWithRetry(string $url, ?string $idempotencyKey = null): bool
+    private function sendDeleteWithRetry(string $url, ?string $idempotencyKey = null): \Illuminate\Http\Client\Response
     {
         $request = $this->request();
 
@@ -286,11 +303,9 @@ class HawkiRagIngester implements RagIngesterInterface
             $request = $request->withHeader('Idempotency-Key', $idempotencyKey);
         }
 
-        $response = $request
+        return $request
             ->retry(self::DELETE_ATTEMPTS, self::DELETE_RETRY_DELAY_MS, self::isRetryableDeletionFailure(...), throw: false)
             ->delete($url);
-
-        return $response->successful();
     }
 
     private static function isRetryableDeletionFailure(\Throwable $exception): bool
