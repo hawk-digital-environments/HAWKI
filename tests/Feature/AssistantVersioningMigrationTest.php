@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\Schema;
+use MigrateAssistantsToIdentityAndContentRows;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
 
@@ -58,7 +59,7 @@ class AssistantVersioningMigrationTest extends TestCase
         (require database_path('migrations/2026_08_28_000001_create_assistants.php'))->up();
 
         $beforeColumns = Schema::getColumnListing('assistants');
-        (require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php'))->up();
+        $this->transform()->up();
 
         self::assertSame($beforeColumns, Schema::getColumnListing('assistants'));
         self::assertFalse(Schema::hasTable('_assistants_migration_backup'));
@@ -71,7 +72,7 @@ class AssistantVersioningMigrationTest extends TestCase
         $this->buildDeployedProdSchema();
         $this->seedDeployedProdData();
 
-        $migration = require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php');
+        $migration = $this->transform();
         $migration->up();
 
         // Backup tables cleaned up.
@@ -185,7 +186,7 @@ class AssistantVersioningMigrationTest extends TestCase
         $this->dropAllTables();
         $this->buildDeployedProdSchema();
         $this->seedDeployedProdData();
-        (require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php'))->up();
+        $this->transform()->up();
         $migratedSnapshot = $this->snapshotSchema(self::TOUCHED_TABLES);
 
         foreach (self::TOUCHED_TABLES as $table) {
@@ -202,6 +203,29 @@ class AssistantVersioningMigrationTest extends TestCase
         }
     }
 
+    public function testCatchUpKeepsCapabilitiesAndReadsABlankWorkingNoteAsNoNote(): void
+    {
+        $this->buildDeployedProdSchema();
+        $this->seedDeployedProdData();
+
+        // A later deployed release added the capabilities column.
+        Schema::table('assistants', static function (Blueprint $table): void {
+            $table->json('capabilities')->nullable();
+        });
+        DB::table('assistants')->where('id', 3)->update(['capabilities' => '["capability:search:auto"]']);
+
+        // The pending submission's working note is blank: no note, although an older version carries one.
+        DB::table('assistant_versions')->where('assistant_id', 4)->where('version', 0.0)->update(['text' => '']);
+
+        $this->transform()->up();
+
+        $versions = DB::table('assistant_versions')->orderBy('assistant_id')->get()->keyBy('assistant_id');
+
+        self::assertSame('["capability:search:auto"]', $versions[3]->capabilities);
+        self::assertNull($versions[4]->release_note);
+        self::assertNull($versions[2]->capabilities);
+    }
+
     public function testResumesAfterStep1WithEmptyBackup(): void
     {
         $this->buildDeployedProdSchema();
@@ -212,7 +236,7 @@ class AssistantVersioningMigrationTest extends TestCase
         DB::statement('CREATE TABLE _assistant_reviews_migration_backup AS SELECT * FROM assistant_reviews WHERE 1 = 0');
         DB::statement('CREATE TABLE _assistant_versions_migration_backup AS SELECT * FROM assistant_versions WHERE 1 = 0');
 
-        (require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php'))->up();
+        $this->transform()->up();
 
         self::assertSame(4, DB::table('assistant_versions')->count());
         self::assertSame(4, DB::table('assistant_reviews')->count());
@@ -256,7 +280,7 @@ class AssistantVersioningMigrationTest extends TestCase
             $table->unique(['assistant_id', 'release_state']);
         });
 
-        (require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php'))->up();
+        $this->transform()->up();
 
         self::assertSame(4, DB::table('assistant_versions')->count());
         self::assertSame(4, DB::table('assistant_reviews')->count());
@@ -290,7 +314,7 @@ class AssistantVersioningMigrationTest extends TestCase
             $table->unsignedBigInteger('assistant_version_id')->nullable();
         });
 
-        (require database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php'))->up();
+        $this->transform()->up();
 
         self::assertSame(4, DB::table('assistant_versions')->count());
         self::assertSame(4, DB::table('assistant_reviews')->count());
@@ -617,6 +641,17 @@ class AssistantVersioningMigrationTest extends TestCase
         }
 
         return $out;
+    }
+
+    /**
+     * The transform is a named class in its file — loaded once per process,
+     * as the migrator does; requiring it again would redeclare the class.
+     */
+    private function transform(): MigrateAssistantsToIdentityAndContentRows
+    {
+        require_once database_path('migrations/2026_12_12_100000_migrate_assistants_to_identity_and_content_rows.php');
+
+        return new MigrateAssistantsToIdentityAndContentRows();
     }
 
     private function dropAllTables(): void
