@@ -18,6 +18,8 @@ use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\Rag\Values\RagIngestionStatus;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\StoredFile;
+use App\Services\System\Time\CarbonClockInterface;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Bus;
@@ -49,6 +51,11 @@ class MonitorAssistantReleaseIngestionTest extends TestCase
     private bool $ragEnabled = true;
     private bool $blobExists = true;
 
+    private CarbonClockInterface&MockObject $clock;
+
+    /** The monitor's idea of "now", in seconds since the epoch. */
+    private int $now = 0;
+
     /** @var list<AssistantAttachment> */
     private array $rows = [];
 
@@ -63,6 +70,17 @@ class MonitorAssistantReleaseIngestionTest extends TestCase
         $this->storage = $this->createMock(FileStorageService::class);
         $this->pipeline = $this->createMock(AssistantReleasePipeline::class);
         $this->job = $this->createMock(Job::class);
+        $this->clock = $this->createMock(CarbonClockInterface::class);
+        $this->clock->method('now')->willReturnCallback(fn (): CarbonImmutable => CarbonImmutable::createFromTimestamp($this->now));
+
+        // An attempt starts with a state write that carries no batch id yet.
+        $this->ingestionState->method('updateState')->willReturnCallback(
+            function (int $attachmentId, RagIngestionStatus $status, ?string $taskId = null, ?string $error = null, ?string $documentId = null, ?string $batchId = null): void {
+                if (null === $batchId) {
+                    $this->reingested[] = $attachmentId;
+                }
+            },
+        );
     }
 
     private function attachment(int $id, ?RagIngestionStatus $status): AssistantAttachment
@@ -118,9 +136,6 @@ class MonitorAssistantReleaseIngestionTest extends TestCase
         // shows up as a state write for that attachment.
         $ingester = $this->createMock(RagIngesterInterface::class);
         $ingester->method('ensureDataset')->willReturn(true);
-        $this->ingestionState->method('updateState')->willReturnCallback(function (int $attachmentId): void {
-            $this->reingested[] = $attachmentId;
-        });
         $ingestion = new RagIngestionService($ingester, $this->ingestionState, $config, $this->createStub(LoggerInterface::class));
 
         $expectations();
@@ -133,6 +148,7 @@ class MonitorAssistantReleaseIngestionTest extends TestCase
             $this->storage,
             $this->pipeline,
             $this->createStub(LoggerInterface::class),
+            $this->clock,
         );
     }
 
@@ -206,6 +222,37 @@ class MonitorAssistantReleaseIngestionTest extends TestCase
         $this->handle($approved, $this->expectItWaits(...));
 
         static::assertSame([2], array_unique($this->reingested), 'a failed file is retried, never skipped');
+    }
+
+    /** With RAG off a state left behind — failed, ingesting — is not applicable: nothing waits for it. */
+    public function testWithoutRagItSwapsDespiteAStateLeftBehind(): void
+    {
+        $this->ragEnabled = false;
+        $approved = $this->approvedRow();
+        $this->poll(
+            $this->attachment(1, RagIngestionStatus::FAILED),
+            $this->attachment(2, RagIngestionStatus::INGESTING),
+        );
+
+        $this->handle($approved, fn () => $this->expectItSwaps($approved));
+
+        static::assertSame([], $this->reingested, 'nothing is ingested while RAG is off');
+    }
+
+    /** A failed file is retried at once, then only once each delay has passed: 30 s, 60 s, … */
+    public function testItBacksOffBetweenTheRetriesOfAFailedFile(): void
+    {
+        $approved = $this->approvedRow();
+        $this->poll($this->attachment(2, RagIngestionStatus::FAILED));
+
+        $this->pipeline->expects(static::never())->method('swap');
+        $this->job->expects(static::exactly(5))->method('release')->with(self::POLL_DELAY);
+
+        foreach ([0, 10, 31, 61, 92] as $this->now) {
+            $this->handle($approved, static function (): void {});
+        }
+
+        static::assertSame([2, 2, 2], $this->reingested, 'retried at 0 s, after the 30 s delay, after the 60 s delay');
     }
 
     /** With RAG off a file has no ingestion state; what is waited for is its copy. */

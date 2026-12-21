@@ -15,6 +15,7 @@ use App\Services\Rag\Config\RagConfig;
 use App\Services\Rag\Values\RagIngestionStatus;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\StoredFileIdentifier;
+use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -37,6 +38,9 @@ class MonitorAssistantReleaseIngestion implements ShouldQueue
 
     private const int POLL_DELAY_SECONDS = 10;
 
+    /** Seconds between two ingestion attempts of a failed file; the last one repeats. */
+    private const array FAILED_RETRY_DELAYS = [30, 60, 300, 900];
+
     /** Unlimited attempts; the approved row's existence bounds the job. */
     public int $tries = 0;
 
@@ -49,6 +53,9 @@ class MonitorAssistantReleaseIngestion implements ShouldQueue
     ) {
     }
 
+    /** When each failed file was last re-queued and how often: [timestamp, retries]. @var array<int, array{int, int}> */
+    private array $failedRetries = [];
+
     public function handle(
         AssistantDraftRepository $drafts,
         AssistantAttachmentRepository $attachments,
@@ -57,6 +64,7 @@ class MonitorAssistantReleaseIngestion implements ShouldQueue
         FileStorageService $storage,
         AssistantReleasePipeline $pipeline,
         LoggerInterface $logger,
+        CarbonClockInterface $clock,
     ): void {
         $approved = $drafts->findVersion($this->approvedVersionId);
 
@@ -87,10 +95,15 @@ class MonitorAssistantReleaseIngestion implements ShouldQueue
                 continue;
             }
 
+            if (!$rag->enabled) {
+                // RAG off: nothing moves a state left behind, so nothing waits for it.
+                continue;
+            }
+
             if (RagIngestionStatus::FAILED === $status) {
                 // Permanent rejection surfaces as FAILED; the monitor keeps
                 // re-queueing so a fixed server-side condition recovers.
-                $ingestion->ingestAttachment($attachment);
+                $this->requeueFailed($attachment, $ingestion, $clock->now()->getTimestamp());
                 $unresolved[] = $attachment->id;
 
                 continue;
@@ -109,6 +122,21 @@ class MonitorAssistantReleaseIngestion implements ShouldQueue
         }
 
         $this->release(self::POLL_DELAY_SECONDS);
+    }
+
+    /** Re-queues a failed file with a backing-off delay, so a lasting rejection never hammers the server. */
+    private function requeueFailed(AssistantAttachment $attachment, RagIngestionService $ingestion, int $now): void
+    {
+        [$lastAttemptAt, $retries] = $this->failedRetries[$attachment->id] ?? [0, 0];
+        // The delay after the n-th attempt is the n-th entry.
+        $delay = self::FAILED_RETRY_DELAYS[\max(0, \min($retries - 1, \count(self::FAILED_RETRY_DELAYS) - 1))];
+
+        if (0 !== $retries && $now - $lastAttemptAt < $delay) {
+            return;
+        }
+
+        $ingestion->ingestAttachment($attachment);
+        $this->failedRetries[$attachment->id] = [$now, $retries + 1];
     }
 
     private function blobExists(FileStorageService $storage, AssistantAttachment $attachment): bool
