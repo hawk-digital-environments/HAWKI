@@ -7,6 +7,7 @@ namespace Tests\Feature\Api\Assistant;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantTag;
 use App\Models\User;
+use App\Services\Assistant\Values\AssistantReleaseStage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
@@ -110,5 +111,33 @@ class AssistantRelationshipEndpointsTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistant-versions/{$draft->id}/relationships/assistant-tags", [
             'data' => [['type' => 'assistant-tags', 'id' => (string) $tag->id]],
         ])->assertForbidden();
+    }
+
+    public function testLiveReleaseRowRejectsRelationshipWrites(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::ORGANIZATIONAL)->create(['creator_id' => $owner->id]);
+        $release = $assistant->release()->first();
+        $tool = $this->createAiTool();
+        $tag = AssistantTag::create(['text' => 'php']);
+
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-versions/{$release->id}/relationships/ai-tools", [
+            'data' => [['type' => 'ai-tools', 'id' => (string) $tool->id]],
+        ])->assertUnprocessable();
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-versions/{$release->id}/relationships/assistant-tags", [
+            'data' => [['type' => 'assistant-tags', 'id' => (string) $tag->id]],
+        ])->assertUnprocessable();
+
+        // The same writes inside a whole-document PATCH: no attribute is
+        // written there, so the attribute guard alone would let them through.
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$release->id}", $this->versionPayload($release->id, [], [
+            'ai_tools' => $this->toMany('ai-tools', [$tool->id]),
+            'assistant_tags' => $this->toMany('assistant-tags', [$tag->id]),
+        ]))->assertUnprocessable();
+
+        $this->assertDatabaseMissing('assistant_tools', ['assistant_version_id' => $release->id]);
+        $this->assertDatabaseMissing('assistant_tag', ['assistant_version_id' => $release->id]);
     }
 }

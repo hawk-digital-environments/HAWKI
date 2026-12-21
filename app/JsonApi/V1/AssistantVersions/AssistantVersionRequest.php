@@ -12,6 +12,7 @@ use App\Services\Ai\Models\Capabilities\AiModelCapabilityRegistry;
 use App\Services\Ai\Models\Identifiers\ModelFinder;
 use App\Services\Ai\Tools\CapabilityAvailability;
 use App\Services\Assistant\Values\AssistantFieldRules;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use LaravelJsonApi\Laravel\Http\Requests\ResourceRequest;
 use LaravelJsonApi\Validation\Rule as JsonApiRule;
 
@@ -34,6 +35,19 @@ class AssistantVersionRequest extends ResourceRequest
         'detail_description',
         'capabilities',
     ];
+
+    /** The attribute keys that make up a row's content, writable on draft rows only. */
+    private const CONTENT_ATTRIBUTES = [
+        'name', 'system_prompt', 'greeting', 'description', 'detail_description',
+        'allow_remix', 'allow_model_select', 'model', 'capabilities',
+        'max_tokens', 'temp', 'top_p',
+    ];
+
+    /** The relationships that belong to a row's content, writable on draft rows only. */
+    private const CONTENT_RELATIONSHIPS = ['assistant_category', 'ai_tools', 'assistant_tags'];
+
+    /** The keys a live release row takes: the author's or an org admin's warning. */
+    private const RELEASE_WRITABLE_ATTRIBUTES = ['warning'];
 
     public function rules(
         AiModelCapabilityRegistry $capabilityRegistry,
@@ -79,26 +93,43 @@ class AssistantVersionRequest extends ResourceRequest
     }
 
     /**
-     * The keys this update writes.
+     * The keys this update writes, attributes and relationships alike.
      *
-     * @return list<string>
+     * @return array{0: list<string>, 1: list<string>}
      */
-    public function writtenAttributeKeys(): array
+    public function writtenKeys(): array
     {
-        $attributes = $this->json('data.attributes');
-
-        return \is_array($attributes) ? array_keys($attributes) : [];
+        return [$this->keysOf('data.attributes'), $this->keysOf('data.relationships')];
     }
 
     /**
-     * The attribute/relationship keys that make up a row's content.
+     * Whether a write of these keys may land on a row in the given state: its
+     * content on a draft, `warning` only on a live release, nothing on a row in
+     * the release pipeline.
      *
+     * @param list<string> $attributeKeys
+     * @param list<string> $relationshipKeys
+     */
+    public static function writeAllowedOn(AssistantReleaseState $state, array $attributeKeys, array $relationshipKeys): bool
+    {
+        if (AssistantReleaseState::RELEASE === $state) {
+            return [] === $relationshipKeys
+                && [] === array_diff($attributeKeys, self::RELEASE_WRITABLE_ATTRIBUTES);
+        }
+
+        return AssistantReleaseState::DRAFT === $state
+            && [] === array_diff($attributeKeys, self::CONTENT_ATTRIBUTES)
+            && [] === array_diff($relationshipKeys, self::CONTENT_RELATIONSHIPS);
+    }
+
+    /**
      * @return list<string>
      */
-    public static function contentKeys(): array
+    private function keysOf(string $path): array
     {
-        return ['name', 'system_prompt', 'greeting', 'description', 'detail_description', 'allow_remix', 'allow_model_select',
-            'assistant_category', 'model', 'capabilities', 'max_tokens', 'temp', 'top_p', 'ai_tools', 'assistant_tags'];
+        $value = $this->json($path);
+
+        return \is_array($value) ? array_keys($value) : [];
     }
 
     /**

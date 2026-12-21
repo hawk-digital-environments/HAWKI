@@ -37,9 +37,6 @@ class AssistantVersionsController extends Controller
     use Actions\Update;
     use Actions\UpdateRelationship;
 
-    /** The keys a release row accepts: the author's or an org admin's warning. */
-    private const RELEASE_WRITABLE = ['warning'];
-
     public function __construct(
         private readonly AssistantDraftService $draftService,
         private readonly Dispatcher $events,
@@ -68,29 +65,14 @@ class AssistantVersionsController extends Controller
     }
 
     /**
-     * The draft guard, evaluated before the write: a release row takes a
-     * warning-only write, any other non-draft row is read-only, and a draft
-     * must be unlocked.
+     * The record condition of every write, evaluated before it: the row's
+     * state decides which keys it takes (422), and a draft must be unlocked.
      *
      * @param mixed $query
      */
     public function updating(AssistantVersion $version, AssistantVersionRequest $request, $query): ?Response
     {
-        $written = $request->writtenAttributeKeys();
-
-        if (AssistantReleaseState::DRAFT !== $version->release_state) {
-            if (AssistantReleaseState::RELEASE === $version->release_state && [] === array_diff($written, self::RELEASE_WRITABLE)) {
-                return null;
-            }
-
-            throw AssistantVersionNotEditableException::forVersion($version);
-        }
-
-        if ([] !== array_diff($written, AssistantVersionRequest::contentKeys())) {
-            throw AssistantVersionNotEditableException::forVersion($version);
-        }
-
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, ...$request->writtenKeys());
 
         return null;
     }
@@ -138,7 +120,7 @@ class AssistantVersionsController extends Controller
      */
     public function updatingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['ai_tools']);
     }
 
     /**
@@ -146,7 +128,7 @@ class AssistantVersionsController extends Controller
      */
     public function attachingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['ai_tools']);
     }
 
     /**
@@ -154,7 +136,7 @@ class AssistantVersionsController extends Controller
      */
     public function detachingAiTools(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['ai_tools']);
     }
 
     /**
@@ -162,7 +144,7 @@ class AssistantVersionsController extends Controller
      */
     public function updatingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['assistant_tags']);
     }
 
     /**
@@ -170,7 +152,7 @@ class AssistantVersionsController extends Controller
      */
     public function attachingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['assistant_tags']);
     }
 
     /**
@@ -178,6 +160,21 @@ class AssistantVersionsController extends Controller
      */
     public function detachingAssistantTags(AssistantVersion $version, $request, $query): void
     {
-        $this->draftService->assertDraftUnlocked($version->assistant_id);
+        $this->assertWriteAllowed($version, [], ['assistant_tags']);
+    }
+
+    /**
+     * @param list<string> $attributeKeys
+     * @param list<string> $relationshipKeys
+     */
+    private function assertWriteAllowed(AssistantVersion $version, array $attributeKeys, array $relationshipKeys): void
+    {
+        if (!AssistantVersionRequest::writeAllowedOn($version->release_state, $attributeKeys, $relationshipKeys)) {
+            throw AssistantVersionNotEditableException::forVersion($version);
+        }
+
+        if (AssistantReleaseState::DRAFT === $version->release_state) {
+            $this->draftService->assertDraftUnlocked($version->assistant_id);
+        }
     }
 }

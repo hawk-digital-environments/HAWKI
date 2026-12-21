@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\JsonApi\V1\AssistantVersions\AssistantVersionRequest;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
@@ -184,10 +185,10 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
 
     private function writesOnlyWarning(): bool
     {
-        $attributes = request()->input('data.attributes', []);
+        $attributes = array_keys((array) request()->input('data.attributes', []));
+        $relationships = array_keys((array) request()->input('data.relationships', []));
 
-        return \is_array($attributes)
-            && [] !== $attributes
-            && [] === array_diff(array_keys($attributes), ['warning']);
+        return [] !== $attributes
+            && AssistantVersionRequest::writeAllowedOn(AssistantReleaseState::RELEASE, $attributes, $relationships);
     }
 }
