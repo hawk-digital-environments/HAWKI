@@ -29,12 +29,12 @@ class AssistantUserPromptPolicy
 
     public function create(User $user): bool
     {
-        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'update');
+        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'writeChildren');
     }
 
     public function update(User $user, AssistantUserPrompt $prompt): bool
     {
-        return $this->versions()->updateDraft($user, $prompt->assistantVersion);
+        return $this->versions()->writeChildren($user, $prompt->assistantVersion);
     }
 
     public function delete(User $user, AssistantUserPrompt $prompt): bool

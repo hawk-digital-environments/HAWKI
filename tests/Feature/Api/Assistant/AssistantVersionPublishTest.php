@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Events\AssistantReleasePublishedEvent;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\AssistantKnowledge\Jobs\MonitorAssistantReleaseIngestion;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -157,6 +158,29 @@ class AssistantVersionPublishTest extends TestCase
         // Draft 4, release 4 -> both read 5 after the swap.
         self::assertSame(5, (int) AssistantVersion::query()->whereKey($approvedId)->value('version'));
         self::assertSame(5, (int) $assistant->draft()->value('version'));
+    }
+
+    public function testTheApprovedAndTheReleasedRowTakeNoChildWrites(): void
+    {
+        Queue::fake();
+
+        $assistant = $this->releasedWithDraft('V1', 'V2');
+        $assistant->draft()->first()->assistantUserPrompts()->create(['text' => 'Hello']);
+
+        $this->decide($this->submit($assistant, 'organizational'), 'approve');
+        $approvedId = (int) AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->value('id');
+        $prompt = AssistantVersion::query()->whereKey($approvedId)->first()->assistantUserPrompts()->first();
+
+        // Approved: the reviewer saw this content, the author cannot change it any more.
+        $this->actingAsUser($this->author);
+        $this->jsonApiRaw('delete', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}")->assertStatus(422);
+
+        $this->runIngestionMonitor($assistant->id, $approvedId);
+
+        // Live: the release row only moves through the pipeline or unpublish.
+        $this->jsonApiRaw('delete', "/api/hawki/v1/assistant-user-prompts/{$prompt->id}")->assertStatus(422);
+        self::assertSame(AssistantReleaseState::RELEASE, AssistantVersion::query()->whereKey($approvedId)->first()->release_state);
+        self::assertSame('Hello', $prompt->fresh()->text);
     }
 
     private function releasedWithDraft(string $liveName, string $draftName): Assistant

@@ -29,12 +29,12 @@ class AssistantSettingValuePolicy
 
     public function create(User $user): bool
     {
-        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'update');
+        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'writeChildren');
     }
 
     public function update(User $user, AssistantSettingValue $value): bool
     {
-        return $this->versions()->updateDraft($user, $value->assistantVersion);
+        return $this->versions()->writeChildren($user, $value->assistantVersion);
     }
 
     public function delete(User $user, AssistantSettingValue $value): bool

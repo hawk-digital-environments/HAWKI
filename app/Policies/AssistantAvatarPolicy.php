@@ -29,12 +29,12 @@ class AssistantAvatarPolicy
 
     public function create(User $user): bool
     {
-        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'update');
+        return $this->authorizeCreationAgainstRelated('assistant_version', AssistantVersion::class, 'writeChildren');
     }
 
     public function update(User $user, AssistantAvatar $avatar): bool
     {
-        return $this->versions()->updateDraft($user, $avatar->assistantVersion);
+        return $this->versions()->writeChildren($user, $avatar->assistantVersion);
     }
 
     public function delete(User $user, AssistantAvatar $avatar): bool

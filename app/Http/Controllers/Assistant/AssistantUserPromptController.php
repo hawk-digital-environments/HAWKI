@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Assistant;
 
 use App\Http\Controllers\Controller;
-use App\Models\Assistants\AssistantVersion;
+use App\JsonApi\V1\AssistantUserPrompts\AssistantUserPromptRequest;
 use App\Models\Assistants\AssistantUserPrompt;
+use App\Models\Assistants\AssistantVersion;
+use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
 use LaravelJsonApi\Laravel\Http\Controllers\Actions;
@@ -16,8 +18,23 @@ class AssistantUserPromptController extends Controller
     use Actions\Destroy;
     use Actions\Store;
 
-    public function __construct(private readonly EventDispatcher $events)
+    public function __construct(
+        private readonly AssistantDraftService $draftService,
+        private readonly EventDispatcher $events,
+    ) {
+    }
+
+    public function creating(AssistantUserPromptRequest $request): void
     {
+        $this->draftService->assertChildrenWritableOn((int) ((array) $request->validated('assistant_version'))['id']);
+    }
+
+    /**
+     * @param mixed $request
+     */
+    public function deleting(AssistantUserPrompt $prompt, $request): void
+    {
+        $this->draftService->assertChildrenWritable($prompt->assistantVersion);
     }
 
     /**

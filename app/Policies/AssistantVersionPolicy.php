@@ -65,7 +65,8 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
      * Authorization only decides who may write the row; which write a row
      * takes is the controller's record condition (422, the draft guard): a
      * release row takes a warning-only write by the author or an org admin,
-     * every other write needs the draft-edit tier.
+     * every other write needs the draft-edit tier. The row's children are
+     * gated by {@see writeChildren()}.
      */
     public function update(User $user, AssistantVersion $version): bool
     {
@@ -88,6 +89,12 @@ class AssistantVersionPolicy implements DefinesSensitiveIncludes
     public function updateDraft(User $user, AssistantVersion $version): bool
     {
         return $this->assistant->updateDraft($user, $version->assistant);
+    }
+
+    /** May create, update or delete the children of the row (settings, prompts, avatar); which rows take them is the controllers' record condition. */
+    public function writeChildren(User $user, AssistantVersion $version): bool
+    {
+        return $this->updateDraft($user, $version);
     }
 
     public function discardDraft(User $user, AssistantVersion $version): bool

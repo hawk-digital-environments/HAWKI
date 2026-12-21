@@ -11,12 +11,14 @@ use App\Services\Assistant\Events\AssistantDraftDiscardedEvent;
 use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
 use App\Services\Assistant\Exceptions\AssistantDraftNotDiscardableException;
 use App\Services\Assistant\Exceptions\AssistantReleaseRowMissingException;
+use App\Services\Assistant\Exceptions\AssistantVersionNotEditableException;
 use App\Services\Assistant\Repositories\AssistantDraftRepository;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReleaseState;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 
 /**
  * @api
@@ -127,5 +129,27 @@ readonly class AssistantDraftService
         if (null !== $reason) {
             throw AssistantDraftLockedException::forReason($reason);
         }
+    }
+
+    /**
+     * The record condition of every write to a content row's children
+     * (settings, prompts, avatar): the row is a draft, and it is unlocked.
+     */
+    public function assertChildrenWritable(AssistantVersion $row): void
+    {
+        if (AssistantReleaseState::DRAFT !== $row->release_state) {
+            throw AssistantVersionNotEditableException::forVersion($row);
+        }
+
+        $this->assertDraftUnlocked($row->assistant_id);
+    }
+
+    /** {@see assertChildrenWritable()} for the row a create request names by id. */
+    public function assertChildrenWritableOn(int $versionRowId): void
+    {
+        $row = $this->draftRepository->findVersion($versionRowId)
+            ?? throw (new ModelNotFoundException())->setModel(AssistantVersion::class, [$versionRowId]);
+
+        $this->assertChildrenWritable($row);
     }
 }
