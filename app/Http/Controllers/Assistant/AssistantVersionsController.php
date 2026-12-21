@@ -60,6 +60,9 @@ class AssistantVersionsController extends Controller
         $query = ResourceQuery::queryOne($resourceType);
 
         $draft = $this->draftService->createDraft($request->identity($this->assistantRepository));
+        $draft = $store->queryOne($resourceType, $draft)
+            ->withQuery($query)
+            ->first();
 
         return DataResponse::make($draft)
             ->withQueryParameters($query)
