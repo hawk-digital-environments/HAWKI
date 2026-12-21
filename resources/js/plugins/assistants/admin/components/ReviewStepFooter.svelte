@@ -4,6 +4,9 @@
   accent action — Begin review for an open submission, then Submit for the
   decision picked on the Review step, where the reason field and the decision
   cards live.
+
+  Sits in the Page shell's footer row: the scroll region above ends at the
+  footer, so no content disappears under it.
 -->
 <script lang="ts">
     import Button from '$lib/components/ui/button/Button.svelte';
@@ -41,56 +44,51 @@
 </script>
 
 <footer class="step-footer">
-    <div class="bar">
-        <div class="back">
-            {#if index > 0}
-                <Button
-                    class="press"
-                    variant="stroke"
-                    iconLeft={ArrowLeft01Icon}
-                    aria-label={__('assistants.admin.steps.back')}
-                    title={__('assistants.admin.steps.back')}
-                    onclick={() => goTo(REVIEW_STEPS[index - 1])}
-                />
-            {/if}
-        </div>
-        <div class="actions">
-            {#if !isLast}
-                <Button class="icon-end press" variant="accent" iconRight={ArrowRight01Icon} onclick={() => goTo(REVIEW_STEPS[index + 1])}>
-                    {__('assistants.admin.steps.continue_to', {step: __(`assistants.admin.steps.${REVIEW_STEPS[index + 1]}`)})}
-                </Button>
-            {:else if isOpen}
-                <Button
-                    class="icon-start press"
-                    variant="accent"
-                    iconLeft={CheckmarkBadge01Icon}
-                    disabled={review.deciding}
-                    onclick={() => void review.start()}
-                >
-                    {__('assistants.admin.detail.start_review')}
-                </Button>
-            {:else if isInReview}
-                <Button
-                    class="icon-start press"
-                    variant="accent"
-                    iconLeft={CheckmarkBadge01Icon}
-                    disabled={review.deciding || null === review.selectedDecision}
-                    onclick={() => void review.submit()}
-                >
-                    {__('assistants.admin.steps.submit')}
-                </Button>
-            {/if}
-        </div>
+  <div class="bar">
+    <div class="back">
+      {#if index > 0}
+        <Button
+            variant="stroke"
+            iconLeft={ArrowLeft01Icon}
+            aria-label={__('assistants.admin.steps.back')}
+            title={__('assistants.admin.steps.back')}
+            onclick={() => goTo(REVIEW_STEPS[index - 1])}
+        />
+      {/if}
     </div>
+    <div class="actions">
+      {#if !isLast}
+        <Button variant="accent" iconRight={ArrowRight01Icon} onclick={() => goTo(REVIEW_STEPS[index + 1])}>
+          {__('assistants.admin.steps.continue_to', {step: __(`assistants.admin.steps.${REVIEW_STEPS[index + 1]}`)})}
+        </Button>
+      {:else if isOpen}
+        <Button
+            variant="accent"
+            iconLeft={CheckmarkBadge01Icon}
+            disabled={review.deciding}
+            onclick={() => void review.start()}
+        >
+          {__('assistants.admin.detail.start_review')}
+        </Button>
+      {:else if isInReview}
+        <Button
+            variant="accent"
+            iconLeft={CheckmarkBadge01Icon}
+            disabled={review.deciding || null === review.selectedDecision}
+            onclick={() => void review.submit()}
+        >
+          {__('assistants.admin.steps.submit')}
+        </Button>
+      {/if}
+    </div>
+  </div>
 </footer>
 
 <style>
+    /* Aligned with the page's content column; a rule sets it off the scroll region above. */
     .step-footer {
-        position: fixed;
-        inset-inline: 0;
-        bottom: 0;
-        z-index: 10;
-        pointer-events: none;
+        border-top: var(--border);
+        background: var(--color-surface-raised);
         padding: var(--space-4) var(--space-8);
     }
 
@@ -101,6 +99,11 @@
         gap: var(--space-4);
         max-width: 64rem;
         margin: 0 auto;
-        pointer-events: auto;
+    }
+
+    @media (--bp-md-and-smaller) {
+        .step-footer {
+            padding-inline: var(--space-4);
+        }
     }
 </style>

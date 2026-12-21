@@ -147,9 +147,10 @@
             {@render children?.()}
         {/if}
     </div>
+    {#snippet footer()}
+        <ReviewStepFooter/>
+    {/snippet}
 </Page>
-
-<ReviewStepFooter/>
 
 <ConfirmDialog
     bind:open={unpublishConfirmOpen}
