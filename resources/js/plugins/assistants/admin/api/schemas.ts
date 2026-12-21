@@ -1,7 +1,7 @@
 import z from 'zod';
 import type { ReleaseMode } from '$plugins/assistants/types/assistant/ReleaseMode';
 import type { AssistantVersion } from '$plugins/assistants/types/assistant/Version';
-import type { DraftLockReason, Review, ReviewStage } from '$plugins/assistants/types/assistant';
+import { DraftLockReason, DraftLockReasonSchema, type Review, type ReviewStage } from '$plugins/assistants/types/assistant';
 import { ReviewRowWireSchema, isPreparedRow, toReview } from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
 import { WireVersionRowSchema } from '$plugins/assistants/api/schemas/resources/assistants.schema.js';
 import { toAssistantVersion } from '$plugins/assistants/api/schemas/resources/assistant-versions.schema.js';
@@ -27,7 +27,7 @@ const ReviewAssistantWireSchema = z.object({
     id: z.string(),
     handle: z.string().nullable().optional(),
     draft_locked: z.boolean().nullable().optional(),
-    lock_reason: z.enum(['review_pending', 'release_in_preparation']).nullable().optional(),
+    lock_reason: DraftLockReasonSchema.nullable().optional(),
     created_at: z.string().nullable().optional(),
     updated_at: z.string().nullable().optional(),
     creator: WireUserSchema.nullable().optional(),
@@ -96,7 +96,7 @@ export function toReviewTarget(wire: ReviewDetailWire): ReviewTarget {
             id: assistant?.id ?? '',
             handle: assistant?.handle ?? null,
             draftLocked: assistant?.draft_locked ?? false,
-            lockReason: assistant?.draft_locked ? (assistant.lock_reason ?? 'review_pending') : null,
+            lockReason: assistant?.draft_locked ? (assistant.lock_reason ?? DraftLockReason.REVIEW_PENDING) : null,
             createdAt: assistant?.created_at ?? null,
             creator: toCreator(assistant?.creator),
             release: assistant?.release ? toAssistantVersion(assistant.release) : null,

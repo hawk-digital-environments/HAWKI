@@ -26,7 +26,8 @@
  * just re-exports the domain schema below rather than duplicating it.
  */
 
-export { AssistantSchema, DraftLockReasonSchema, type Assistant, type AssistantKey, type DraftLockReason } from './Assistant';
+export { AssistantSchema, type Assistant, type AssistantKey } from './Assistant';
+export { DraftLockReason, DraftLockReasonSchema } from './DraftLockReason';
 export { AssistantAvatarSchema, type AssistantAvatar } from './AssistantAvatar';
 export { AssistantFeedbackSchema, type AssistantFeedback } from './AssistantFeedback';
 export {

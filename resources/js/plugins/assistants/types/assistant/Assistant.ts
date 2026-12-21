@@ -5,16 +5,13 @@ import { AssistantAvatarSchema } from './AssistantAvatar';
 import { AssistantFeedbackSchema } from './AssistantFeedback';
 import { AssistantCategorySchema } from './AssistantCategory';
 import { CreatorSchema } from './Creator';
+import { DraftLockReasonSchema } from './DraftLockReason';
 import { ReleaseMode } from './ReleaseMode';
 import { ReviewSchema } from './Review';
 import { RiskLevel } from './RiskLevel';
 import { AssistantTagSchema } from './AssistantTag';
 import { AssistantVersionSchema } from './Version';
 import {AiModelDescription} from '$plugins/core/schemas/resources/ai-model-descriptions.js';
-
-/** Why an assistant's draft is read-only right now. */
-export const DraftLockReasonSchema = z.enum(['review_pending', 'release_in_preparation']);
-export type DraftLockReason = z.infer<typeof DraftLockReasonSchema>;
 
 /**
  * The single working shape of an assistant across the whole app — list, card,

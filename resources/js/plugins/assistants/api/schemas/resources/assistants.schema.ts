@@ -1,12 +1,13 @@
 import z from 'zod';
 import { BACKGROUNDS, normalizeIconCss } from '$lib/plugins/assistants/presets/backgrounds';
 import {
+    DraftLockReason,
+    DraftLockReasonSchema,
     ReleaseMode,
     type Assistant,
     type AssistantAvatar,
     type AssistantKey,
     type AssistantVersion,
-    type DraftLockReason,
     type Review
 } from '$plugins/assistants/types/assistant';
 import { AssistantCategorySchema } from '$plugins/assistants/types/assistant/AssistantCategory';
@@ -193,7 +194,7 @@ export const AssistantResourceSchema = z.object({
     handle: z.string().nullable().optional(),
     /** Computed server-side: whether the draft row is read-only right now. */
     draft_locked: z.boolean().nullable().optional(),
-    lock_reason: z.enum(['review_pending', 'release_in_preparation']).nullable().optional(),
+    lock_reason: DraftLockReasonSchema.nullable().optional(),
     created_at: z.string().nullable().optional(),
     updated_at: z.string().nullable().optional(),
     /** Backed by a `withCount`, so it can arrive as `0`/`1` rather than a real boolean. */
@@ -292,7 +293,7 @@ function toVersion(wire: WireVersionRow | null | undefined): AssistantVersion | 
 const AssistantsSchema: z.ZodType<Assistant> = AssistantResourceSchema.transform((wire): Assistant => {
     // The row whose content the flat fields describe — see the module comment.
     const row: WireVersionRow | null = wire.draft ?? wire.release ?? null;
-    const lockReason: DraftLockReason | null = wire.draft_locked ? (wire.lock_reason ?? 'review_pending') : null;
+    const lockReason: DraftLockReason | null = wire.draft_locked ? (wire.lock_reason ?? DraftLockReason.REVIEW_PENDING) : null;
     const reviews = [...(wire.reviews ?? [])]
         .sort((a, b) => Number(b.id) - Number(a.id))
         .map(toReview);

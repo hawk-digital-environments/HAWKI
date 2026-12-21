@@ -17,6 +17,7 @@
     import SquareLock02Icon from '$lib/components/ui/icons/iconset/SquareLock02Icon.svelte';
     import {breakpointsQueries} from '$lib/components/util/breakpoints/breakpoints.js';
     import BuilderTestPanel from "$plugins/assistants/modules/builder/components/BuilderTestPanel.svelte";
+    import {DraftLockReason} from "$plugins/assistants/types/assistant/DraftLockReason";
 
     let { children } = $props();
 
@@ -64,10 +65,10 @@
                 <Alert
                     tone="info"
                     icon={SquareLock02Icon}
-                    title={__(builder.lockReason === 'release_in_preparation'
+                    title={__(builder.lockReason === DraftLockReason.RELEASE_IN_PREPARATION
                         ? 'assistants.builder.state.locked_pipeline_title'
                         : 'assistants.builder.state.locked_review_title')}
-                    description={__(builder.lockReason === 'release_in_preparation'
+                    description={__(builder.lockReason === DraftLockReason.RELEASE_IN_PREPARATION
                         ? 'assistants.builder.state.locked_pipeline_description'
                         : 'assistants.builder.state.locked_review_description')}
                 />

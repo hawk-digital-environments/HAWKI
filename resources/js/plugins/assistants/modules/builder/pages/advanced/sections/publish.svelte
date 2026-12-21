@@ -22,6 +22,7 @@ import SquareLock02Icon from "$lib/components/ui/icons/iconset/SquareLock02Icon.
 import AlertCircleIcon from "$lib/components/ui/icons/iconset/AlertCircleIcon.svelte";
 import {formatDate} from "$lib/utils/date.js";
 import {useTranslator} from "$lib/app/hooks/useTranslator.svelte.js";
+import {DraftLockReason} from "$plugins/assistants/types/assistant/DraftLockReason";
 
 /**
  * The kernel's route renderer instantiates page components without passing
@@ -39,7 +40,7 @@ const status = $derived(builder.releaseStatus);
 /** The newest submission — its verdict is the one the creator is told about. */
 const review = $derived(builder.draft.review ?? null);
 const denied = $derived(status === 'denied' ? review : null);
-const underReview = $derived(builder.draftLocked && builder.lockReason === 'review_pending');
+const underReview = $derived(builder.draftLocked && builder.lockReason === DraftLockReason.REVIEW_PENDING);
 const prepared = $derived(builder.draft.pendingRelease);
 /** Only the author's own private release can be stopped (from the lock banner); a public one is the reviewers' to control. */
 const canAbort = $derived(canAbortRelease(builder.draft));
