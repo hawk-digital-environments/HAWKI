@@ -54,6 +54,26 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[UsePolicy(AssistantVersionPolicy::class)]
 class AssistantVersion extends Model
 {
+    /**
+     * The content a row carries: what a clone of the row copies, besides
+     * its identity, state and bookkeeping columns.
+     */
+    public const array CONTENT_ATTRIBUTES = [
+        'name',
+        'system_prompt',
+        'greeting',
+        'description',
+        'detail_description',
+        'allow_remix',
+        'category_id',
+        'allow_model_select',
+        'model',
+        'capabilities',
+        'max_tokens',
+        'temp',
+        'top_p',
+    ];
+
     protected $attributes = [
         'release_state' => AssistantReleaseState::DRAFT,
         'release_stage' => AssistantReleaseStage::DRAFT,
@@ -204,6 +224,9 @@ class AssistantVersion extends Model
             'release_state' => AssistantReleaseState::class,
             'release_stage' => AssistantReleaseStage::class,
             'version' => 'integer',
+            'max_tokens' => 'integer',
+            'temp' => 'float',
+            'top_p' => 'float',
             'published_at' => 'datetime',
             'warning' => AsNonBlankText::class,
             'release_note' => AsNonBlankText::class,

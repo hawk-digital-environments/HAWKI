@@ -39,27 +39,29 @@ class AssistantRepository extends AbstractRepository
     ) {
     }
 
+    /** The identity's live release row, if any. */
     public function releaseRow(int $assistantId): ?AssistantVersion
     {
-        return AssistantVersion::query()
-            ->where('assistant_id', $assistantId)
-            ->where('release_state', AssistantReleaseState::RELEASE->value)
-            ->first();
+        return $this->rowInState($assistantId, AssistantReleaseState::RELEASE);
     }
 
+    /** The identity's editable draft row, if any. */
     public function draftRow(int $assistantId): ?AssistantVersion
     {
-        return AssistantVersion::query()
-            ->where('assistant_id', $assistantId)
-            ->where('release_state', AssistantReleaseState::DRAFT->value)
-            ->first();
+        return $this->rowInState($assistantId, AssistantReleaseState::DRAFT);
     }
 
+    /** The identity's row in the release pipeline, if any. */
     public function approvedRow(int $assistantId): ?AssistantVersion
+    {
+        return $this->rowInState($assistantId, AssistantReleaseState::APPROVED);
+    }
+
+    private function rowInState(int $assistantId, AssistantReleaseState $state): ?AssistantVersion
     {
         return AssistantVersion::query()
             ->where('assistant_id', $assistantId)
-            ->where('release_state', AssistantReleaseState::APPROVED->value)
+            ->where('release_state', $state->value)
             ->first();
     }
 
@@ -494,7 +496,9 @@ class AssistantRepository extends AbstractRepository
 
     /**
      * Creates a remix clone: a fresh identity plus its draft row cloned from
-     * the source's release row (knowledge files are not remixed).
+     * the source's release row (knowledge files are not remixed). The draft's
+     * children are cloned by the caller through
+     * {@see AssistantDraftRepository::cloneChildren()}.
      */
     public function clone(Assistant $source, int $creatorId, ?int $organizationId = null): Assistant
     {
@@ -510,22 +514,14 @@ class AssistantRepository extends AbstractRepository
 
         if (null !== $sourceRelease) {
             $draft = (new AssistantVersion())->forceFill([
+                ...$sourceRelease->only(AssistantVersion::CONTENT_ATTRIBUTES),
+                // Capabilities are gated configuration: they travel with the
+                // remix only through AssistantService's organization gate.
+                'capabilities' => null,
                 'assistant_id' => $clone->id,
                 'release_state' => AssistantReleaseState::DRAFT,
                 'release_stage' => AssistantReleaseStage::DRAFT,
                 'version' => 0,
-                'name' => $sourceRelease->name,
-                'description' => $sourceRelease->description,
-                'system_prompt' => $sourceRelease->system_prompt,
-                'greeting' => $sourceRelease->greeting,
-                'allow_remix' => $sourceRelease->allow_remix,
-                'allow_model_select' => $sourceRelease->allow_model_select,
-                'max_tokens' => $sourceRelease->max_tokens,
-                'temp' => $sourceRelease->temp,
-                'top_p' => $sourceRelease->top_p,
-                'model' => $sourceRelease->model,
-                'detail_description' => $sourceRelease->detail_description,
-                'category_id' => $sourceRelease->category_id,
             ]);
             $draft->save();
         }
