@@ -2,24 +2,12 @@
 
 declare(strict_types=1);
 
-use App\Services\Assistant\Values\AssistantPromptTemplate;
+use Database\Seeders\AssistantDefaultsSeeder;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class() extends Migration {
-    private const DEFAULT_CATEGORIES = [
-        'assistants.categories.academic_writing',
-        'assistants.categories.computer_science',
-        'assistants.categories.study_tools',
-        'assistants.categories.science',
-        'assistants.categories.campus_life',
-        'assistants.categories.research',
-        'assistants.categories.math',
-        'assistants.categories.languages',
-    ];
-
     /**
      * Run the migrations.
      */
@@ -315,7 +303,7 @@ return new class() extends Migration {
             });
         }
 
-        $this->seedDefaults();
+        (new AssistantDefaultsSeeder())->run();
     }
 
     /**
@@ -348,52 +336,5 @@ return new class() extends Migration {
         Schema::dropIfExists('assistant_versions');
         Schema::dropIfExists('assistants');
         Schema::dropIfExists('assistant_categories');
-    }
-
-    private function seedDefaults(): void
-    {
-        $now = now();
-
-        DB::table('assistant_categories')->insertOrIgnore(array_map(
-            static fn (string $text): array => ['text' => $text, 'created_at' => $now, 'updated_at' => $now],
-            self::DEFAULT_CATEGORIES,
-        ));
-
-        $settings = [
-            'language' => [
-                'options' => ['', 'en', 'de'],
-                'prompt_template' => AssistantPromptTemplate::LANGUAGE,
-            ],
-            'formality' => [
-                'options' => ['', 'casual', 'balanced', 'professional', 'academic'],
-                'prompt_template' => AssistantPromptTemplate::FORMALITY,
-            ],
-            'answer_style' => [
-                'options' => ['', 'concise', 'balanced', 'detailed'],
-                'prompt_template' => AssistantPromptTemplate::ANSWER_STYLE,
-            ],
-        ];
-
-        foreach ($settings as $key => $setting) {
-            DB::table('assistant_settings')->updateOrInsert(
-                ['key' => $key],
-                [
-                    'label' => "assistants.settings.{$key}.label",
-                    'description' => "assistants.settings.{$key}.description",
-                    'ui_type' => 'select',
-                    'ui_options' => json_encode(array_map(
-                        static fn (string $value): array => [
-                            'value' => $value,
-                            'label' => "assistants.settings.{$key}.options." . ('' === $value ? 'not_set' : $value),
-                        ],
-                        $setting['options'],
-                    )),
-                    'prompt_template' => $setting['prompt_template'],
-                    'default_value' => json_encode(''),
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ],
-            );
-        }
     }
 };
