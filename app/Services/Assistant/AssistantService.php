@@ -24,7 +24,7 @@ use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
 use App\Services\Assistant\Repositories\AssistantSubmissionBlockRepository;
-use App\Services\Assistant\Values\AssistantReleaseOutcome;
+use App\Services\Assistant\Values\AssistantReleaseResult;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Assistant\Values\AssistantShare;
@@ -154,9 +154,9 @@ readonly class AssistantService
         $this->repository->invalidateShareLinks($assistant);
     }
 
-    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null, ?User $actor = null): AssistantReleaseOutcome
+    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null, ?User $actor = null): AssistantReleaseResult
     {
-        return $this->draftRepository->transaction(function () use ($assistant, $target, $note, $actor): AssistantReleaseOutcome {
+        return $this->draftRepository->transaction(function () use ($assistant, $target, $note, $actor): AssistantReleaseResult {
             $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
 
             $subjectUser = $actor ?? $locked->creator;
@@ -190,13 +190,13 @@ readonly class AssistantService
                     $this->events->dispatch(new AssistantReviewSubmittedEvent($locked, $review));
                 });
 
-                return AssistantReleaseOutcome::underReview($locked, $review);
+                return AssistantReleaseResult::underReview($locked, $review);
             }
 
             // Private target skips review and enters the same async release pipeline.
             $approved = $this->pipeline->start($locked, $draft, AssistantReleaseStage::PRIVATE);
 
-            return AssistantReleaseOutcome::preparing($locked, $approved);
+            return AssistantReleaseResult::preparing($locked, $approved);
         });
     }
 

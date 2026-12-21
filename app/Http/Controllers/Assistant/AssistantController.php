@@ -174,11 +174,7 @@ class AssistantController extends Controller
     ): Responsable {
         $outcome = $this->assistantService->release($assistant, $request->releaseStage(), $request->note(), $request->user());
 
-        $meta = null !== $outcome->review
-            ? ['review' => ['type' => 'assistant-reviews', 'id' => (string) $outcome->review->id]]
-            : ['pending_release' => ['type' => 'assistant-versions', 'id' => (string) $outcome->pendingRelease->id]];
-
-        return $this->refetchedResponse($route, $store, $outcome->assistant)->withMeta($meta);
+        return $this->refetchedResponse($route, $store, $outcome->assistant)->withMeta($outcome->toArray());
     }
 
     /**
