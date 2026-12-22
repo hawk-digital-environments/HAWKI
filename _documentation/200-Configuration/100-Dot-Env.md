@@ -133,8 +133,8 @@ Backend of the built-in web search tool, which models without native web search 
 
 | Variable                      | Default Value                                   | Description                                                                                      |
 |-------------------------------|-------------------------------------------------|--------------------------------------------------------------------------------------------------|
-| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave", "tavily", "staan" or "searxng". Empty = the tool returns an error when a model calls it |
-| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave", "tavily", "staan" or "searxng". Empty = no fallback         |
+| WEB_SEARCH_PROVIDER           |                                                 | Default provider: "brave", "tavily", "staan", "parallel" or "searxng". Empty = the tool returns an error when a model calls it |
+| WEB_SEARCH_FALLBACK_PROVIDER  |                                                 | Provider used when the default fails: "brave", "tavily", "staan", "parallel" or "searxng". Empty = no fallback |
 | BRAVE_SEARCH_API_KEY          |                                                 | Brave Search API subscription token                                                              |
 | BRAVE_SEARCH_API_URL          | https://api.search.brave.com/res/v1/web/search  | Brave Search API endpoint                                                                        |
 | TAVILY_SEARCH_API_KEY         |                                                 | Tavily API key                                                                                   |
@@ -143,6 +143,11 @@ Backend of the built-in web search tool, which models without native web search 
 | STAAN_SEARCH_API_URL          | https://api.staan.ai/v2/search/web              | Staan Web Search API endpoint                                                                    |
 | STAAN_SEARCH_MARKET           | de-de                                           | Staan search market: "de-de", "en-us" or "fr-fr"                                                 |
 | STAAN_SEARCH_EXTRA_SNIPPETS   | true                                            | true = Staan fetches each result page and returns its passages most relevant to the query ("Web Search for AI"; slower, billed separately). false = short search-result snippets only |
+| PARALLEL_SEARCH_API_KEY       |                                                 | Parallel API key; the same key is valid for the EU endpoint                                       |
+| PARALLEL_SEARCH_API_URL       | https://eu.parallel.ai/v1/search                | Parallel Search API endpoint. The EU endpoint processes the search in the EU; the global endpoint (api.parallel.ai) in the USA |
+| PARALLEL_SEARCH_MODE          | fast                                            | Search mode: "fast", "basic" or "turbo" (English and Japanese queries only). "advanced" is not available on the EU endpoint and is rejected by HAWKI |
+| PARALLEL_SEARCH_LOCATION      |                                                 | Optional ISO 3166-1 country code for geo-targeted results, e.g. "de". Empty = the parameter is not sent      |
+| PARALLEL_SEARCH_MAX_CHARS_TOTAL | 8000                                          | Upper bound for the excerpt characters of one search across all results. Do not set it below about 1,500        |
 | SEARXNG_SEARCH_API_URL        |                                                 | Search endpoint of a self-hosted SearXNG instance, e.g. https://searx.example.org/search          |
 
 Example with Tavily as default and Brave as fallback:
@@ -178,6 +183,22 @@ WEB_SEARCH_PROVIDER=searxng
 WEB_SEARCH_FALLBACK_PROVIDER=brave
 SEARXNG_SEARCH_API_URL=https://searx.example.org/search
 BRAVE_SEARCH_API_KEY=your-brave-key
+```
+
+### Parallel (EU endpoint)
+
+The `parallel` provider calls Parallel's Search API on its **EU endpoint** (`https://eu.parallel.ai/v1/search`) instead of the global one: the query, objective, results and excerpts are processed in the EU and not retained by Parallel, and no result page is fetched live. Parallel is still a US company; billing, usage and connection data without search content are processed in the USA. Parallel's Customer Terms require a signed data processing agreement when personal data is processed, so check this before using the provider for chats that may contain personal data.
+
+- Keep `PARALLEL_SEARCH_API_URL` on `eu.parallel.ai`. Pointing it at `https://api.parallel.ai/v1/search` sends the queries to the USA.
+- `PARALLEL_SEARCH_MODE` must be `fast`, `basic` or `turbo`. Parallel's default mode `advanced` is not available on the EU endpoint (HTTP 422), so HAWKI rejects it with a configuration error instead of sending the request.
+- Freshly created API keys are activated for the EU endpoint after about one hour; run a search before relying on the provider.
+- An EU pair is Staan as default provider with Parallel as fallback. Approve both providers for the same kind of queries before enabling the fallback.
+
+```dotenv
+WEB_SEARCH_PROVIDER=staan
+WEB_SEARCH_FALLBACK_PROVIDER=parallel
+STAAN_SEARCH_API_KEY=your-staan-key
+PARALLEL_SEARCH_API_KEY=your-parallel-key
 ```
 
 ## Filesystem Storage

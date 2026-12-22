@@ -1,6 +1,6 @@
 # Web Search
 
-This document describes how HAWKI gives AI models access to the web: which models search natively, how the built-in web search tool works, how to choose and configure one of its four search providers, and how to use an external MCP server as the web search tool instead.
+This document describes how HAWKI gives AI models access to the web: which models search natively, how the built-in web search tool works, how to choose and configure one of its five search providers, and how to use an external MCP server as the web search tool instead.
 
 ## Table of Contents
 
@@ -15,6 +15,7 @@ This document describes how HAWKI gives AI models access to the web: which model
     - [Brave Search](#brave-search)
     - [Tavily](#tavily)
     - [Staan](#staan)
+    - [Parallel (EU endpoint)](#parallel-eu-endpoint)
     - [SearXNG (self-hosted)](#searxng-self-hosted)
 6. [Using an MCP Server for Web Search](#using-an-mcp-server-for-web-search)
     - [External search services with an MCP server](#external-search-services-with-an-mcp-server)
@@ -30,10 +31,10 @@ Web search is one of HAWKI's well-known **capabilities** (`web_search`). A model
 | Source                     | Where the search runs                                                                                               | Configured in                                                                    |
 |----------------------------|---------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|
 | **Native (provider-side)** | At the AI provider itself, e.g. OpenAI web search or Google Search grounding for Gemini                             | Provider adapter; per model via `native_capabilities`                            |
-| **Built-in tool**          | In HAWKI: the function tool `web_search` queries Brave, Tavily, Staan or a self-hosted SearXNG instance            | `config/web_search.php` + `.env` (this document)                                 |
+| **Built-in tool**          | In HAWKI: the function tool `web_search` queries Brave, Tavily, Staan, Parallel (EU endpoint) or a self-hosted SearXNG instance | `config/web_search.php` + `.env` (this document)                                 |
 | **MCP tool**               | On an external MCP server whose tool is mapped to the `web_search` capability                                       | `config/tools.php` or the MCP CLI commands (see [AI Models & Tools](300-AI-Models-and-Tools.md)) |
 
-The built-in tool exists for models **without** native web search, typically open-weight models served by GWDG, Ollama or Open WebUI, and for models whose native capabilities are disabled. It needs no extra service besides an API key for one of the four supported search providers (or no key at all with SearXNG).
+The built-in tool exists for models **without** native web search, typically open-weight models served by GWDG, Ollama or Open WebUI, and for models whose native capabilities are disabled. It needs no extra service besides an API key for one of the five supported search providers (or no key at all with SearXNG).
 
 ---
 
@@ -86,7 +87,7 @@ php hawki tools assign --list
 ### Default and fallback provider
 
 ```dotenv
-WEB_SEARCH_PROVIDER=tavily          # brave | tavily | staan | searxng
+WEB_SEARCH_PROVIDER=tavily          # brave | tavily | staan | parallel | searxng
 WEB_SEARCH_FALLBACK_PROVIDER=brave  # optional, recommended
 ```
 
@@ -111,21 +112,22 @@ Because every provider's response is normalized into the same structure, you can
 
 ## Choosing a Search Provider
 
-All four providers deliver ranked results with title, URL and text. They differ mainly in **how much text** they return per result, **where the index and company are located**, and **what it costs to run**.
+All five providers deliver ranked results with title, URL and text. They differ mainly in **how much text** they return per result, **where the index and company are located**, and **what it costs to run**.
 
 | Provider    | Type                              | Content per result                                       | Index / hosting                                     | API key | Typical strengths                                                                 |
 |-------------|-----------------------------------|----------------------------------------------------------|-----------------------------------------------------|---------|-----------------------------------------------------------------------------------|
 | **Brave**   | Commercial search API             | Short search-result description                          | Own independent web index (USA)                     | Yes     | Fast, cheap per query, large independent index, no tracking of API queries       |
 | **Tavily**  | Search API built for LLM agents   | Extracted page content relevant to the query (`advanced` depth) | Aggregates several sources (USA)              | Yes     | Answer-ready content, good for research-style questions                           |
 | **Staan**   | Commercial search API             | Optional "Web Search for AI": best passages of each page | Own independent European web index (France / EU)    | Yes     | European provider, markets `de-de` / `en-us` / `fr-fr`, relevance-ranked passages |
+| **Parallel (EU endpoint)** | Search API built for LLM agents | Excerpts of each page, focused on the query; text per search is capped | Own web index; US company, processing in the EU via `eu.parallel.ai` | Yes | EU processing without retention of the search content, sub-second answers, low price |
 | **SearXNG** | Self-hosted open-source metasearch | Snippets from the upstream engines                      | Your own server, forwards to engines you enable     | No      | No contract or per-query cost, full control over engines and logging             |
 
 **Recommendations:**
 
-- **Data protection / EU hosting is the priority:** use **Staan** (European company and index) or **SearXNG** on your own infrastructure. Combine SearXNG with a commercial provider as fallback, because upstream engines may block or rate-limit an instance.
+- **Data protection / EU hosting is the priority:** use **Staan** (European company and index) or **SearXNG** on your own infrastructure. Combine SearXNG with a commercial provider as fallback, because upstream engines may block or rate-limit an instance. **Parallel on its EU endpoint** also processes the queries in the EU and retains no search content, which makes it a natural fallback in an EU-only pair; it remains a US company, so check its terms.
 - **Best answer quality with little effort:** **Tavily** or **Staan with `STAAN_SEARCH_EXTRA_SNIPPETS=true`**. Both return the relevant text of each page, so the model does not have to answer from short snippets. Expect higher latency and a higher price per search, and more tokens in the model's context.
 - **Lowest latency and cost:** **Brave**, or Staan without extra snippets. The model gets short descriptions only, which is usually enough for facts, news and finding sources.
-- **Reliability:** always pair two providers, e.g. `staan` + `brave`, `tavily` + `brave` or `searxng` + `brave`.
+- **Reliability:** always pair two providers, e.g. `staan` + `brave`, `tavily` + `brave`, `searxng` + `brave`, or `staan` + `parallel` to keep the processing in the EU on both sides.
 
 > Pricing, free tiers and terms of the commercial providers change frequently, so this document does not quote prices. Each provider section below links to the provider's documentation and pricing page. Check them before signing a contract and make sure the terms allow the intended use (e.g. storing results in chat histories).
 
@@ -196,6 +198,35 @@ Behavior worth knowing:
 - Queries longer than 400 characters are shortened, since Staan rejects them otherwise.
 - The request timeout is 10 s with extra snippets and 5 s without. A timeout counts as a failure and triggers the fallback provider.
 - If a page could not be fetched, its plain snippet is used instead of passages.
+
+### Parallel (EU endpoint)
+
+Parallel's Search API, called on its **EU endpoint**: Parallel processes the search in the EU and does not retain the request or response content. Create an API key in the [Parallel platform](https://platform.parallel.ai); the same key is valid for the EU endpoint, where freshly created keys are activated after about one hour.
+
+**Links:** [Search API reference](https://docs.parallel.ai/api-reference/search/web) · [EU data residency](https://docs.parallel.ai/resources/eu-data-residency) · [Search modes](https://docs.parallel.ai/search/modes) · [Pricing](https://docs.parallel.ai/getting-started/pricing)
+
+```dotenv
+WEB_SEARCH_PROVIDER=parallel
+PARALLEL_SEARCH_API_KEY=your-parallel-key
+PARALLEL_SEARCH_MODE=fast                 # fast (default) | basic | turbo
+# PARALLEL_SEARCH_LOCATION=de             # optional: ISO 3166-1 country code for geo-targeting
+# PARALLEL_SEARCH_MAX_CHARS_TOTAL=8000    # default
+# PARALLEL_SEARCH_API_URL=https://eu.parallel.ai/v1/search   # default
+```
+
+| Variable                          | Effect                                                                                                                                                                                                                          |
+|-----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `PARALLEL_SEARCH_MODE`            | `fast` (default) suits German queries and usually answers in well under a second; `basic` returns longer excerpts at a higher price; `turbo` is the fastest and cheapest mode but made for English and Japanese queries. Parallel's own default `advanced` is not available on the EU endpoint, so HAWKI refuses it with a configuration error instead of sending a request that would fail. |
+| `PARALLEL_SEARCH_LOCATION`        | Optional ISO 3166-1 country code that geo-targets the results, e.g. `de`. Empty = the parameter is not sent.                                                                                                                      |
+| `PARALLEL_SEARCH_MAX_CHARS_TOTAL` | Upper bound for the excerpt text of one search across all results, 8000 by default (about 2,000 tokens). Without it, five results can be 15,000 characters and more. Do not set it below about 1,500, or the last results come back almost empty. |
+
+Behavior worth knowing:
+
+- The model's query is sent as the keyword query and as the *objective* (cut to 5,000 characters, Parallel's limit). Parallel truncates keyword queries over 200 characters itself and reports that in a warning.
+- The query travels only in the JSON body of a `POST`, never in a URL. HAWKI sends no chat, user or session identifier: the `session_id` request field is left out.
+- The API key is sent as `x-api-key`. The request timeout is 10 s; a timeout counts as a failure and triggers the fallback provider.
+- The EU endpoint answers from Parallel's index without fetching pages live, so excerpts can be older than the page.
+- Parallel is a US company (Parallel Web Systems, Inc.). Billing, usage metrics and edge logs without search content are processed in the USA, and the Customer Terms require a signed data processing agreement when personal data is processed.
 
 ### SearXNG (self-hosted)
 
@@ -296,7 +327,7 @@ The following services offer MCP servers suitable for web search. Endpoints, aut
 
 | Service                                       | MCP server                                     | Notes                                                                                                                         | Links                                                                                                                                                                      |
 |-----------------------------------------------|------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [Parallel](https://parallel.ai)               | Hosted                                         | Search API for agents that returns compressed, relevant excerpts per result; anonymous use without an API key is rate-limited | [MCP docs](https://docs.parallel.ai/integrations/mcp/search-mcp) · [Pricing](https://docs.parallel.ai/getting-started/pricing)                                             |
+| [Parallel](https://parallel.ai)               | Hosted                                         | Built in as `parallel` on the EU endpoint, which processes in the EU; this MCP server processes in the USA. Search API for agents with compressed, relevant excerpts per result; anonymous use without an API key is rate-limited | [MCP docs](https://docs.parallel.ai/integrations/mcp/search-mcp) · [Pricing](https://docs.parallel.ai/getting-started/pricing)                                             |
 | [Perplexity](https://www.perplexity.ai)       | Hosted (`https://api.perplexity.ai/mcp`) or local | Search API returns ranked results; its answer APIs return an AI-written summary with citations, at a higher cost per query | [MCP docs](https://docs.perplexity.ai/docs/getting-started/integrations/mcp-server) · [Pricing](https://docs.perplexity.ai/getting-started/pricing)                        |
 | [Exa](https://exa.ai)                         | Hosted (`https://mcp.exa.ai/mcp`) or local     | Neural (embedding-based) search, good for finding similar pages, papers and companies; can return full page text              | [MCP server](https://github.com/exa-labs/exa-mcp-server) · [Pricing](https://exa.ai/docs/reference/pricing)                                                                |
 | [Tavily](https://tavily.com)                  | Hosted remote MCP                              | Same service as the built-in provider, plus extract / crawl / map tools                                                       | [Documentation](https://docs.tavily.com/) · [Pricing](https://docs.tavily.com/documentation/api-credits)                                                                   |
@@ -304,7 +335,7 @@ The following services offer MCP servers suitable for web search. Endpoints, aut
 | [Firecrawl](https://www.firecrawl.dev)        | Hosted or self-hosted                          | Search combined with scraping and crawling of full pages into markdown                                                        | [Documentation](https://docs.firecrawl.dev/) · [Pricing](https://www.firecrawl.dev/pricing)                                                                                |
 | [Jina AI](https://jina.ai)                    | Hosted (`https://mcp.jina.ai/v1`)              | Search (web, arXiv, images) plus a "reader" that converts any URL into clean text; works without a key at low rate limits     | [MCP server](https://github.com/jina-ai/MCP) · [Pricing](https://jina.ai/api-dashboard/pricing)                                                                            |
 
-For Tavily and Brave the built-in tool is usually the better choice: it needs no MCP server, supports a fallback provider and returns compact, normalized results. Use their MCP servers only if you need the additional tools.
+For Tavily, Brave and Parallel the built-in tool is usually the better choice: it needs no MCP server, supports a fallback provider and returns compact, normalized results. For Parallel it is also the only way to process the searches in the EU. Use their MCP servers only if you need the additional tools.
 
 ---
 
@@ -315,6 +346,7 @@ Whichever option you choose, the **search queries leave HAWKI**. They are writte
 - **Native search** sends the query to the AI provider (OpenAI, Google) that already receives the whole conversation.
 - **Built-in tool** and **MCP tools** send the query to the search provider, an additional third party. Check its data processing terms and, where required, conclude a data processing agreement.
 - **SearXNG** keeps the provider relationship in your hands, but the upstream engines still receive the queries from your server's IP.
+- **Parallel on the EU endpoint** processes the query in the EU and retains no search content, but Parallel is a US company and processes content-free billing and usage data in the USA. Its hosted MCP server and the global API endpoint (`api.parallel.ai`) process in the USA.
 - HAWKI does not log search queries; the fallback warning contains only provider names, HTTP status and error type.
 
 Inform your users in your privacy policy which search provider is used.
@@ -327,8 +359,9 @@ Inform your users in your privacy policy which search provider is used.
 |-------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Model says it cannot search / no tool call happens                      | The tool is not assigned to the model, or the model has `tool_calling` set to `false`. Check with `php hawki tools assign --list`.                                              |
 | "No web search provider is configured"                                  | `WEB_SEARCH_PROVIDER` is empty. Set it and run `php hawki clear-cache`.                                                                                                         |
-| "Invalid default / fallback web search provider"                        | `WEB_SEARCH_PROVIDER` or `WEB_SEARCH_FALLBACK_PROVIDER` is not one of `brave`, `tavily`, `staan`, `searxng`.                                                                    |
+| "Invalid default / fallback web search provider"                        | `WEB_SEARCH_PROVIDER` or `WEB_SEARCH_FALLBACK_PROVIDER` is not one of `brave`, `tavily`, `staan`, `parallel`, `searxng`.                                                    |
 | "… web search configuration is missing"                                 | The selected provider's API key or URL is empty.                                                                                                                                |
+| "… web search configuration is invalid"                                 | `PARALLEL_SEARCH_MODE` is not `fast`, `basic` or `turbo`; `advanced` is not available on the EU endpoint.                                                                         |
 | SearXNG fails with HTTP 403                                             | JSON format is not enabled in the instance's `settings.yml`.                                                                                                                    |
 | SearXNG works at first, then fails with HTTP 429                        | The bot limiter blocks HAWKI; add the HAWKI server's IP to `pass_ip`.                                                                                                           |
 | "Web search provider failed, using the fallback provider" in the log    | The default provider failed and the fallback answered. Check the logged HTTP status: 401/403 = key invalid, 429 = rate limit or quota exhausted, none = timeout or network error. |
