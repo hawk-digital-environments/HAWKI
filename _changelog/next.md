@@ -12,6 +12,8 @@
 ### Quality of Life
 
 - API responses now carry richer error information (status code, server-provided error title/details) so failures surface more useful feedback instead of a generic error.
+- Requests that cannot start are stopped before the answer begins, with a clear message: a selected tool on an offline MCP server, or a model with tool calling switched off. The composer already blocks both before sending.
+- Failed AI requests now show a specific, translated message (AI provider unreachable or busy, response could not be generated, model or tool no longer available) instead of a generic error text.
 
 ### Bugfix
 
@@ -46,6 +48,7 @@
 - `ConnectionHandle` now treats 401/403 on the connection fetch as "guest" instead of retrying, drops the old identity immediately, and fires `connectionChanged` when the authenticated *user* changes even if the connection type doesn't; the connection resource carries a new `keychain_state` (`setup_required`/`inconsistent`/…) derived by `KeychainStateResolver`.
 - Route **meta guards run composed into the matched leaf's action** instead of as path-less middleware ancestors — `universal-router` executes an ancestor action while merely probing a subtree, which made guards fire for non-matching sibling routes. If you build custom routers, read the comment in `RouteRegistrar.buildRouteFromOptions`.
 - Passkey backups gained a `passkey_backup_archives` table: the new unique index on `passkey_backups.username` archives duplicates instead of failing, with a daily `passkey-backups:cleanup-archive` schedule.
+- Every stream `error` packet carries a stable `ClientErrorCode` (`TOOL_UNAVAILABLE`, `MODEL_UNAVAILABLE`, `PROVIDER_UNREACHABLE`, `PROVIDER_BUSY`, `GENERATION_FAILED`); on the non-streaming API path the same exceptions render as HTTP 422 with that code. Tool resolution enforces availability server-side on both the by-name and the capability path; an MCP server whose status was not checked yet (`unknown`) is still attempted, and a failing call is reported to the model as before. Regeneration runs only through the composer's regen mode; plugins hook into sends and regenerations via the new `chatSend` and `chatRegenerateGroups` hooks.
 
 ### Deprecation
 
