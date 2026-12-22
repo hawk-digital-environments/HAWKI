@@ -11,7 +11,8 @@
     the user declines (the draft row is deleted; the released version stays
     exactly as it is), requests a review (the shared publish dialog opens; the
     exit completes once a stage was chosen) or keeps the draft as private (it
-    is released through the private pipeline). Not even an untouched session
+    is released through the private pipeline — offered only where the live
+    release is not public, see `canTargetPrivate`). Not even an untouched session
     leaves quietly here — the draft row itself is the thing to decide about.
   - Any other assistant without a live version — a **create / remix** that
     minted a record, or an unreleased draft opened for edit — is kept
@@ -240,6 +241,7 @@
     bind:open={exitDialogOpen}
     busy={exitBusy}
     variant={dialogVariant}
+    allowPrivate={builder.canTargetPrivate}
     onKeep={chooseKeep}
     onDiscard={chooseDiscard}
     onRequestReview={() => (publishOpen = true)}
@@ -250,5 +252,6 @@
 <PublishDialog
     bind:open={publishOpen}
     busy={exitBusy}
+    allowPrivate={builder.canTargetPrivate}
     onConfirm={requestReview}
 />

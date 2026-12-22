@@ -124,13 +124,16 @@ class AssistantVersionPublishTest extends TestCase
         $this->assertLiveUnchanged($assistant, $liveId, 'V1');
         $this->assertVisibleInTheStoreAs($assistant, 'V1');
 
-        // Keep as private: a private submission prepares a release; until the
-        // swap the public one keeps serving.
+        // Keep as private under a public release: refused. The public one
+        // keeps serving and nothing is prepared.
         $this->actingAsUser($this->author);
-        $draft = $this->jsonApiRaw('post', '/api/hawki/v1/assistant-versions', $this->versionPayload(null, [], ['assistant' => $this->toOne('assistants', $assistant->id)]))
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-versions', $this->versionPayload(null, [], ['assistant' => $this->toOne('assistants', $assistant->id)]))
             ->assertCreated();
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))->assertOk();
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', "Assistant {$assistant->id} has a public release; a private target would demote it. Unpublish (organization admin) is the only demotion.");
 
+        self::assertSame(0, AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->count());
         $this->assertLiveUnchanged($assistant, $liveId, 'V1');
         $this->assertVisibleInTheStoreAs($assistant, 'V1');
     }

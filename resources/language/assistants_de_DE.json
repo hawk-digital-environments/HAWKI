@@ -237,6 +237,7 @@
                 "discard_failed": "Der Entwurf konnte nicht verworfen werden.",
                 "decide_title": "Was soll mit deinen Änderungen passieren?",
                 "decide_description": "Verwerfen oder Prüfung anfragen lässt die veröffentlichte Version unangetastet. „Als privat behalten“ ersetzt sie durch eine private Version deines Entwurfs.",
+                "decide_description_public_release": "Verwerfen oder Prüfung anfragen lässt die veröffentlichte Version unangetastet.",
                 "decide_decline": "Änderungen verwerfen",
                 "decide_request_review": "Prüfung anfragen",
                 "decide_keep_private": "Als privat behalten",

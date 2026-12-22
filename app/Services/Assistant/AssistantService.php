@@ -12,6 +12,7 @@ use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
 use App\Services\Assistant\Events\AssistantReviewSubmittedEvent;
 use App\Services\Assistant\Exceptions\AssistantDraftMissingException;
+use App\Services\Assistant\Exceptions\AssistantReleaseDemotionException;
 use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Exceptions\AssistantReleaseReviewGatedException;
 use App\Services\Assistant\Exceptions\AssistantReleaseRowMissingException;
@@ -172,6 +173,12 @@ readonly class AssistantService
             $draft = $this->repository->draftRow($locked->id);
             if (null === $draft) {
                 throw AssistantDraftMissingException::forAssistant($locked->id);
+            }
+
+            // Unpublish (org admin) is the only demotion: a private target never replaces a public release.
+            $live = $this->repository->releaseRow($locked->id);
+            if (AssistantReleaseStage::PRIVATE === $target && null !== $live && $live->release_stage->isPublic()) {
+                throw AssistantReleaseDemotionException::forAssistant($locked->id);
             }
 
             $draft->release_note = $note;

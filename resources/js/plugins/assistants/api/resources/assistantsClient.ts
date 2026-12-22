@@ -274,7 +274,9 @@ export async function deleteAssistant(id: string): Promise<void> {
  * Requests a release via the dedicated `actions/release` endpoint. A public
  * target (`organizational` / `federated`) opens a review; a private target
  * starts the release pipeline right away. Either way the live release is not
- * touched — the new content goes live through the pipeline's swap.
+ * touched — the new content goes live through the pipeline's swap. A private
+ * target under a live public release is refused (422): the swap would
+ * demote, and only unpublish does that.
  *
  * `release_stage` is not writable on any resource (`ReleaseAssistantRequest`
  * validates exactly `data.attributes.release_stage`), so it can't be sent

@@ -208,6 +208,7 @@
 <PublishDialog
     bind:open={publishOpen}
     busy={publishing}
+    allowPrivate={builder.canTargetPrivate}
     onConfirm={(stage, note) => void release(stage, note)}
 />
 

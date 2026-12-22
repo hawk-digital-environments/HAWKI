@@ -65,6 +65,16 @@ test('abort: only the author\'s private release in preparation can be stopped fr
     assert.equal(canAbortRelease({pendingRelease: null}), false);
 });
 
+test('private target: offered without a release and above a private one, never above a public one', async () => {
+    const {canTargetPrivate} = await import('../../../resources/js/plugins/assistants/modules/builder/contexts/builderReleaseState.js');
+
+    assert.equal(canTargetPrivate({release: null}), true);
+    assert.equal(canTargetPrivate({release: row('3', ReleaseMode.PRIVATE)}), true);
+    // A private version would take a public assistant out of the store — only unpublish demotes.
+    assert.equal(canTargetPrivate({release: row('3', ReleaseMode.ORGANIZATIONAL)}), false);
+    assert.equal(canTargetPrivate({release: row('3', ReleaseMode.FEDERATED)}), false);
+});
+
 test('withdraw: a submission can be withdrawn only while no reviewer has picked it up', async () => {
     const {canCancelSubmission} = await import('../../../resources/js/plugins/assistants/modules/builder/contexts/builderReleaseState.js');
 

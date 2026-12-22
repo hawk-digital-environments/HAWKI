@@ -43,6 +43,15 @@ export function canAbortRelease(prepared: Pick<Assistant, 'pendingRelease'>): bo
     return prepared.pendingRelease?.releaseStage === ReleaseMode.PRIVATE;
 }
 
+/**
+ * Whether a release may still target `private`: not while a public release
+ * is live. That would take the assistant out of the store, and unpublish
+ * (an org admin's tool) is the only demotion — the server refuses the target.
+ */
+export function canTargetPrivate(assistant: Pick<Assistant, 'release'>): boolean {
+    return assistant.release === null || assistant.release.releaseStage === ReleaseMode.PRIVATE;
+}
+
 /** A submission can be withdrawn only while no reviewer has picked it up yet. */
 export function canCancelSubmission(assistant: Pick<Assistant, 'draftLocked' | 'review'>): boolean {
     return assistant.draftLocked && assistant.review?.status === ReviewStage.OPEN;

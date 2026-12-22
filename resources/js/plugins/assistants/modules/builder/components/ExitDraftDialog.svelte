@@ -10,7 +10,9 @@
     table, the draft is. Three decisions: decline (the draft row is deleted,
     the released version stays as it is), request review (the shared publish
     dialog opens; the exit completes once a stage was chosen) or keep as
-    private (the draft is released privately through the pipeline).
+    private (the draft is released privately through the pipeline) — the
+    last only while `allowPrivate` holds: above a live public release it
+    would take the assistant out of the store, which only unpublish may.
 
   Escape and outside clicks dismiss the dialog, meaning "neither — continue
   editing" (stay in the builder); both are reported through onDismiss.
@@ -37,6 +39,8 @@
         busy?: boolean;
         /** Which decision to present — see the component comment. */
         variant?: ExitDialogVariant;
+        /** `'decide'` only: whether "keep as private" is offered — not above a live public release. */
+        allowPrivate?: boolean;
         /** `'draft'`: keep — save pending edits, then leave the builder. */
         onKeep?: () => unknown | Promise<unknown>;
         /** `'draft'`: discard — delete the assistant, then leave. `'decide'`: decline — delete the draft row, then leave. */
@@ -53,6 +57,7 @@
         open = $bindable(false),
         busy = false,
         variant = 'draft',
+        allowPrivate = true,
         onKeep,
         onDiscard,
         onRequestReview,
@@ -66,7 +71,11 @@
         variant === 'decide'
             ? {
                 title: __('assistants.builder.exit_dialog.decide_title'),
-                description: __('assistants.builder.exit_dialog.decide_description'),
+                description: __(
+                    allowPrivate
+                        ? 'assistants.builder.exit_dialog.decide_description'
+                        : 'assistants.builder.exit_dialog.decide_description_public_release'
+                ),
                 decline: __('assistants.builder.exit_dialog.decide_decline'),
                 keepPrivate: __('assistants.builder.exit_dialog.decide_keep_private'),
                 requestReview: __('assistants.builder.exit_dialog.decide_request_review')
@@ -103,9 +112,11 @@
             <Button variant="delete" size="sm" disabled={busy} onclick={onDiscard}>
                 {t.decline}
             </Button>
-            <Button variant="stroke" size="sm" disabled={busy} onclick={onKeepPrivate}>
-                {t.keepPrivate}
-            </Button>
+            {#if allowPrivate}
+                <Button variant="stroke" size="sm" disabled={busy} onclick={onKeepPrivate}>
+                    {t.keepPrivate}
+                </Button>
+            {/if}
             <Button variant="fill" size="sm" disabled={busy} autofocus onclick={onRequestReview}>
                 {t.requestReview}
             </Button>

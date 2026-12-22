@@ -3,7 +3,9 @@
   picked. A release always submits the assistant's **draft** — a private
   target starts the release pipeline, a public one opens a review — and this
   dialog collects the two inputs that decision takes: the stage and the
-  optional version note the reviewers see.
+  optional version note the reviewers see. The private target is offered
+  only where it is allowed (`allowPrivate`) — never above a live public
+  release, which only an org admin's unpublish takes back.
 
   Used everywhere a release is requested: the builder's Publish step (its
   footer action), the exit dialog's "Request review", and the detail page's
@@ -37,21 +39,26 @@
         open?: boolean;
         /** Disables the actions and ignores close requests while the release request is in flight. */
         busy?: boolean;
+        /** Whether the private target is offered — not while a public release is live (`canTargetPrivate`). */
+        allowPrivate?: boolean;
         onConfirm?: (stage: ReleaseMode, note: string) => unknown | Promise<unknown>;
         /** Dismissed via Escape or an outside click. */
         onDismiss?: () => void;
     }
 
-    let {open = $bindable(false), busy = false, onConfirm, onDismiss}: Props = $props();
+    let {open = $bindable(false), busy = false, allowPrivate = true, onConfirm, onDismiss}: Props = $props();
 
-    /** The stage picked in this dialog; a draft has no live stage, so it defaults to private. */
+    /** The targets on offer, in their order; without the private one where it is not allowed. */
+    const stages = $derived(allowPrivate ? STAGES : STAGES.filter(({stage}) => stage !== ReleaseMode.PRIVATE));
+
+    /** The stage picked in this dialog; it opens on the first target offered. */
     let stage = $state<ReleaseMode>(ReleaseMode.PRIVATE);
     let note = $state('');
 
     // Every opening starts from the same choice, without a note typed earlier.
     $effect(() => {
         if (open) {
-            stage = ReleaseMode.PRIVATE;
+            stage = stages[0].stage;
             note = '';
         }
     });
@@ -77,7 +84,7 @@
     <div class="picker">
         <p class="u-label">{__('assistants.publish_dialog.stage_title')}</p>
         <RadioSwitch value={stage} onchange={(value) => (stage = value as ReleaseMode)} name="publish-stage">
-            {#each STAGES as option (option.stage)}
+            {#each stages as option (option.stage)}
                 <RadioOption
                     value={option.stage}
                     icon={option.icon}

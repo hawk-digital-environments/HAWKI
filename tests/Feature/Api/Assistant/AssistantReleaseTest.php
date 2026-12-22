@@ -17,13 +17,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
 use Tests\TestCase;
 
 /**
  * `POST /assistants/{id}/actions/release`: a public target opens a review,
  * a private target starts the release pipeline. The live release row is
- * never touched by a submission.
+ * never touched by a submission, and a private target never replaces a
+ * public one — unpublish is the only demotion.
  */
 #[CoversNothing()]
 class AssistantReleaseTest extends TestCase
@@ -123,6 +125,64 @@ class AssistantReleaseTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.relationships.release.data', null)
             ->assertJsonPath('data.relationships.pending_release.data.id', (string) $approved->id);
+    }
+
+    /** @return iterable<string, array{AssistantReleaseStage}> */
+    public static function providePublicStages(): iterable
+    {
+        yield 'organizational' => [AssistantReleaseStage::ORGANIZATIONAL];
+
+        yield 'federated' => [AssistantReleaseStage::FEDERATED];
+    }
+
+    #[DataProvider('providePublicStages')]
+    public function testAPrivateTargetIsRefusedWhileAPublicReleaseIsLive(AssistantReleaseStage $stage): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()
+            ->released($stage, ['name' => 'Live'])
+            ->withDraft(['name' => 'Edited'])
+            ->create(['creator_id' => $user->id]);
+        $live = $assistant->release()->firstOrFail();
+        $draft = $assistant->draft()->firstOrFail();
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private', 'Must not be stored.'))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', "Assistant {$assistant->id} has a public release; a private target would demote it. Unpublish (organization admin) is the only demotion.");
+
+        // Nothing moved: no prepared row, no review, no note, and the public release still serves.
+        self::assertSame(0, AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->count());
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+        $this->assertDatabaseHas('assistant_versions', ['id' => $draft->id, 'release_note' => null]);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $live->id, 'release_state' => 'release', 'release_stage' => $stage->value]);
+    }
+
+    public function testAPrivateTargetIsOfferedAgainOnceTheReleaseIsUnpublished(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        [$admin] = $this->orgUsers($user);
+        $assistant = Assistant::factory()
+            ->released(AssistantReleaseStage::ORGANIZATIONAL, ['name' => 'Live'])
+            ->withDraft(['name' => 'Edited'])
+            ->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/unpublish")->assertOk();
+
+        $this->actingAsUser($user);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
+            ->assertOk()
+            ->assertJsonPath('meta.pending_release.type', 'assistant-versions');
+
+        $approved = AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->firstOrFail();
+        self::assertSame(AssistantReleaseStage::PRIVATE, $approved->release_stage);
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
     }
 
     public function testEverySubmissionIsAFreshReviewRow(): void

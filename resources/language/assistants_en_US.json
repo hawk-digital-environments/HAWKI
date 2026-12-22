@@ -237,6 +237,7 @@
                 "discard_failed": "The draft could not be discarded.",
                 "decide_title": "What should happen to your changes?",
                 "decide_description": "Discarding or requesting a review leaves the released version as it is. Keeping as private replaces it with a private version of your draft.",
+                "decide_description_public_release": "Discarding or requesting a review leaves the released version as it is.",
                 "decide_decline": "Discard changes",
                 "decide_request_review": "Request review",
                 "decide_keep_private": "Keep as private",

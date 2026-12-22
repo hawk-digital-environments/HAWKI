@@ -43,7 +43,7 @@
 import { createStableContext } from '$lib/utils/stableContext.js';
 import type { Assistant } from "$plugins/assistants/types/assistant/Assistant";
 import { ReleaseMode } from "$plugins/assistants/types/assistant/ReleaseMode";
-import { canAbortRelease, canCancelSubmission, publishStateOf, type PublishState } from "./builderReleaseState.js";
+import { canAbortRelease, canCancelSubmission, canTargetPrivate, publishStateOf, type PublishState } from "./builderReleaseState.js";
 import {
   assistantIdentityToApi,
   assistantToApi,
@@ -201,6 +201,9 @@ export class BuilderContext {
 
   /** The identity has a live release — its draft is "changes next to a released version". */
   readonly hasLiveRelease = $derived(this.draft.release !== null);
+
+  /** Whether a release may still target private: not while a public release is live. */
+  readonly canTargetPrivate = $derived(canTargetPrivate(this.draft));
 
   /**
    * The identity has a release row, so its handle is frozen for good: chats
@@ -396,8 +399,8 @@ export class BuilderContext {
   /**
    * Whether this session edits a draft that sits next to a live release —
    * the state whose exit is always a decision (decline / request review /
-   * keep as private), never silent. A locked draft is not decidable, so it
-   * does not count.
+   * keep as private where `canTargetPrivate` allows it), never silent. A
+   * locked draft is not decidable, so it does not count.
    */
   readonly hasDecidableChanges = $derived(this.hasLiveRelease && this.draftRowId !== null && !this.draftLocked);
 

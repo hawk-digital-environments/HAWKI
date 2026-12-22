@@ -10,6 +10,7 @@ use App\Models\Assistants\AssistantSubmissionBlock;
 use App\Models\User;
 use App\Services\Assistant\AssistantService;
 use App\Services\Assistant\Exceptions\AssistantDraftLockedException;
+use App\Services\Assistant\Exceptions\AssistantReleaseDemotionException;
 use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
 use App\Services\Assistant\Exceptions\AssistantReleaseReviewGatedException;
 use App\Services\Assistant\Exceptions\AssistantSubmissionBlockedException;
@@ -55,7 +56,7 @@ class AssistantReleaseLifecycleTest extends TestCase
     public function testPrivateTargetStartsPipelineWithoutReview(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->released(AssistantReleaseStage::ORGANIZATIONAL)->withDraft()->create(['creator_id' => $user->id]);
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::PRIVATE)->withDraft()->create(['creator_id' => $user->id]);
 
         app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE, null, $user);
 
@@ -65,6 +66,15 @@ class AssistantReleaseLifecycleTest extends TestCase
         self::assertNotNull($approved);
         self::assertSame(AssistantReleaseStage::PRIVATE, $approved->release_stage);
         self::assertSame(AssistantLockReason::RELEASE_IN_PREPARATION, $repository->draftLockReason($assistant->id));
+    }
+
+    public function testPrivateTargetIsRefusedWhileAPublicReleaseIsLive(): void
+    {
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->released(AssistantReleaseStage::ORGANIZATIONAL)->withDraft()->create(['creator_id' => $user->id]);
+
+        $this->expectException(AssistantReleaseDemotionException::class);
+        app(AssistantService::class)->release($assistant, AssistantReleaseStage::PRIVATE, null, $user);
     }
 
     public function testAbortReleaseUnlocksDraftAndDeflectsForApprovedReview(): void
