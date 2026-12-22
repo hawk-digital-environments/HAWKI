@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\JsonApi\V1\Assistants;
 
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Support\Facades\Auth;
 use LaravelJsonApi\Eloquent\Contracts\Filter;
@@ -27,24 +28,26 @@ class AssistantReviewStatusFilter implements Filter
 
     public function apply($query, $value)
     {
-        $statuses = array_values(array_filter(
-            array_map('trim', explode(',', (string) $value)),
-            static fn (string $status): bool => null !== AssistantReviewStatus::tryFrom($status),
-        ));
+        $statuses = [];
+        foreach (array_map('trim', explode(',', (string) $value)) as $status) {
+            $parsed = AssistantReviewStatus::tryFrom($status);
+            if (null !== $parsed) {
+                $statuses[] = $parsed;
+            }
+        }
 
         if ([] === $statuses) {
             return $query;
         }
 
         $user = Auth::user();
-
         if (null === $user) {
             return $query;
         }
 
-        return $query
-            ->where('assistants.creator_id', $user->id)
-            ->whereHas('assistantReview', static fn ($review) => $review->whereIn('status', $statuses));
+        return app(AssistantRepository::class)
+            ->filterByReviewStatus($query, $statuses)
+            ->where('assistants.creator_id', $user->id);
     }
 
     public function isSingular(): bool

@@ -1,19 +1,37 @@
 import z from 'zod';
+import { ReleaseModeSchema } from './ReleaseMode';
+import { ReleaseStateSchema } from './ReleaseState';
 
 /**
- * One entry in an assistant's revision history, listed on the detail page.
- * Versions are created server-side whenever a released assistant changes.
+ * A content row of an assistant: its `draft`, its live `release`, or the
+ * transient `approved` row a release is prepared on. At most one row per
+ * state exists per assistant.
+ *
+ * A row's *content* is flattened onto the `Assistant` domain shape by the
+ * wire mapping (`assistants.schema.ts`); this type only describes which row
+ * it is. `id` is what the content-row endpoints are addressed by
+ * (`PATCH /assistant-versions/{id}`).
  */
-export const VersionSchema = z.object({
+export const AssistantVersionSchema = z.object({
     id: z.string(),
-    /** Human-readable changelog note for this revision. */
-    text: z.string(),
-    /** Version label as shown in the UI, e.g. `"1.2"`. */
-    version: z.string(),
-    /** Assistant fields this revision touched; `null` when the server did not record a diff. */
-    changedKeys: z.array(z.string()).nullable(),
-    createdAt: z.string(),
-    updatedAt: z.string()
+    releaseState: ReleaseStateSchema,
+    /** Rolling counter; internal bookkeeping — nothing user-facing reads it. */
+    version: z.number(),
+    /** `draft` on non-release rows; the published stage on a release row. */
+    releaseStage: ReleaseModeSchema,
+    /** The author's note attached to the submission that produced this row. */
+    releaseNote: z.string().nullable(),
+    /** The author's notice on a live release; end-user visible. */
+    warning: z.string().nullable(),
+    publishedAt: z.string().nullable(),
+    /** Mirrors the derived draft lock of the assistant this row belongs to. */
+    draftLocked: z.boolean(),
+    /**
+     * Any of the row's knowledge files failed to index. Only meaningful on a
+     * prepared release (its files are copied and indexed before it goes
+     * live) and only known when the row's attachments were included.
+     */
+    filesFailed: z.boolean()
 });
 
-export type Version = z.infer<typeof VersionSchema>;
+export type AssistantVersion = z.infer<typeof AssistantVersionSchema>;

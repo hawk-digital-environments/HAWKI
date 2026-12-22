@@ -9,11 +9,13 @@ use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantCategory;
 use App\Models\Assistants\AssistantSetting;
 use App\Models\Assistants\AssistantTag;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Ai\Agents\Utils\ExtractTextCollector;
 use App\Services\Ai\AiService;
 use App\Services\Ai\Models\Repositories\AiModelRepository;
 use App\Services\Ai\SystemModels\Values\WellKnownSystemModelTypes;
 use App\Services\Assistant\BuilderGuide\Values\AssistantBuilderDraftSchema;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Values\AssistantFieldRules;
 use App\Services\Assistant\Values\AssistantSystemModelTypes;
 use App\Services\Storage\FileStorageService;
@@ -54,6 +56,7 @@ class AssistantBuilderGuideService
         private readonly AiModelRepository $modelRepository,
         private readonly FileStorageService $fileStorage,
         private readonly ExtractTextCollector $extractTextCollector,
+        private readonly AssistantRepository $assistantRepository,
     ) {
     }
 
@@ -81,9 +84,13 @@ class AssistantBuilderGuideService
             ->all();
         $settingOptions = $this->loadSettingOptions();
 
+        // The guide reads the builder's editable surface: the draft row's
+        // model and knowledge files.
+        $draftRow = $this->assistantRepository->draftRow($assistant->id);
+
         $agent = $this->agentFactory->createAgent([
-            'model' => $this->resolveModel($assistant),
-            'instructions' => $this->buildInstructions($assistant, $draft, $locale, $categories, $models, $settingOptions, $avatarBackgrounds),
+            'model' => $this->resolveModel($draftRow),
+            'instructions' => $this->buildInstructions($draftRow, $draft, $locale, $categories, $models, $settingOptions, $avatarBackgrounds),
             'messages' => $this->toMessages($messages),
             'categoryIds' => array_map(strval(...), array_keys($categories)),
             'modelIds' => array_map(strval(...), array_keys($models)),
@@ -136,7 +143,7 @@ class AssistantBuilderGuideService
         return $out;
     }
 
-    private function resolveModel(Assistant $assistant): AiModel
+    private function resolveModel(?AssistantVersion $draftRow): AiModel
     {
         foreach ([AssistantSystemModelTypes::GUIDE, WellKnownSystemModelTypes::DEFAULT] as $type) {
             $systemModel = $this->aiService
@@ -149,9 +156,9 @@ class AssistantBuilderGuideService
             }
         }
 
-        abort_if('' === (string) $assistant->model, 422, 'No model available.');
+        abort_if(null === $draftRow || '' === (string) $draftRow->model, 422, 'No model available.');
 
-        return $this->modelRepository->findOneOrFail($assistant->model);
+        return $this->modelRepository->findOneOrFail($draftRow->model);
     }
 
     /**
@@ -176,7 +183,7 @@ class AssistantBuilderGuideService
      * @param array<string, list<string>> $settingOptions    option values per settings field
      * @param list<string>                $avatarBackgrounds
      */
-    private function buildInstructions(Assistant $assistant, array $draft, string $locale, array $categories, array $models, array $settingOptions, array $avatarBackgrounds): string
+    private function buildInstructions(?AssistantVersion $draftRow, array $draft, string $locale, array $categories, array $models, array $settingOptions, array $avatarBackgrounds): string
     {
         $current = [];
 
@@ -186,7 +193,7 @@ class AssistantBuilderGuideService
 
         $jsonFlags = \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES;
         $currentJson = json_encode($current, $jsonFlags);
-        $files = $this->collectKnowledge($assistant);
+        $files = $this->collectKnowledge($draftRow);
         $required = implode(', ', AssistantBuilderDraftSchema::REQUIRED_FIELDS);
         $missing = array_values(array_filter(
             AssistantBuilderDraftSchema::REQUIRED_FIELDS,
@@ -270,18 +277,16 @@ class AssistantBuilderGuideService
      * Name and text excerpt of every knowledge file, so the guide can shape
      * the instructions around them.
      */
-    private function collectKnowledge(Assistant $assistant): string
+    private function collectKnowledge(?AssistantVersion $draftRow): string
     {
-        $assistant->loadMissing('assistantAttachments');
-
-        if ($assistant->assistantAttachments->isEmpty()) {
+        if (null === $draftRow || $draftRow->assistantAttachments->isEmpty()) {
             return '(none)';
         }
 
         $blocks = [];
         $budget = self::FILES_TOTAL_CHARS;
 
-        foreach ($assistant->assistantAttachments as $attachment) {
+        foreach ($draftRow->assistantAttachments as $attachment) {
             $excerpt = '';
 
             if (0 < $budget) {

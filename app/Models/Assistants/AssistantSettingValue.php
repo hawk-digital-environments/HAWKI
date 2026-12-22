@@ -12,8 +12,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * @property Assistant             $assistant
- * @property int                   $assistant_id
+ * @property AssistantVersion      $assistantVersion
+ * @property int                   $assistant_version_id
  * @property int                   $id
  * @property null|AssistantSetting $setting
  * @property int                   $setting_id
@@ -30,11 +30,11 @@ class AssistantSettingValue extends Model
     ];
 
     /**
-     * @return BelongsTo<Assistant, $this>
+     * @return BelongsTo<AssistantVersion, $this>
      */
-    public function assistant(): BelongsTo
+    public function assistantVersion(): BelongsTo
     {
-        return $this->belongsTo(Assistant::class);
+        return $this->belongsTo(AssistantVersion::class, 'assistant_version_id');
     }
 
     /**

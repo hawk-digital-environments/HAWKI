@@ -11,8 +11,8 @@ import { getAssistant } from "$plugins/assistants/api/resources/assistantsClient
  * `failed`/`skipped` outcome disables the row with the failure reason in
  * its tooltip (the attachment itself stays persisted).
  *
- * This module owns the data plane: it polls the assistant's
- * `assistant_attachments` include (which carries `rag_status`/`rag_error`/
+ * This module owns the data plane: it polls the draft row's files
+ * (`draft.assistant_attachments`, which carry `rag_status`/`rag_error`/
  * `rag_user_error`) and reports state changes per attachment uuid. UI
  * decisions (statuses, toasts, row removal) stay in `FileUpload.svelte`.
  */
@@ -82,7 +82,7 @@ export function watchRagIngestion(
         inFlight = true;
         let files: { uuid?: string; ragStatus?: string | null; ragError?: string | null; ragUserError?: string | null }[] = [];
         try {
-            const assistant = await getAssistant(assistantId, { include: ["assistant_attachments"] });
+            const assistant = await getAssistant(assistantId, { include: ["draft.assistant_attachments"] });
             files = assistant.files ?? [];
         } catch (err) {
             console.warn("RAG ingestion status poll failed; retrying next interval", err);

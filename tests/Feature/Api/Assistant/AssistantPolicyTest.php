@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api\Assistant;
 
-use App\Models\Ai\AiTool;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantFeedback;
 use App\Models\Assistants\AssistantReview;
@@ -14,9 +13,10 @@ use App\Models\Assistants\AssistantTag;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use Database\Factories\Assistants\AssistantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
@@ -59,15 +59,15 @@ class AssistantPolicyTest extends TestCase
     public static function privilegedRelatedUrls(): iterable
     {
         yield from [
-            'setting values' => ['assistant-setting-values'],
-            'review' => ['assistant-review'],
-            'ai tools' => ['ai-tools'],
+            'draft' => ['draft'],
+            'pending release' => ['pending-release'],
+            'reviews' => ['reviews'],
+            'feedback' => ['assistant-feedback'],
         ];
     }
 
     /**
-     * Feedback has no related-resource URL; it is only reachable via include
-     * paths, which are subject to the same privileged policy.
+     * Sensitive include paths on assistants are subject to the privileged policy.
      */
     #[DataProvider('privilegedIncludes')]
     public function testPrivilegedIncludeMatrix(string $include, string $type): void
@@ -76,9 +76,6 @@ class AssistantPolicyTest extends TestCase
         $this->seedChildren($assistant);
 
         $url = "/api/hawki/v1/assistants/{$assistant->id}?include={$include}";
-
-        // Content-asserting viewers must see the attached ai_tools through
-        // the discovery scope.
 
         $this->actingAsUser($users['owner']);
         $ownerResp = $this->jsonApiRaw('get', $url)->assertOk();
@@ -98,10 +95,9 @@ class AssistantPolicyTest extends TestCase
     {
         yield from [
             'feedback' => ['assistant_feedback', 'assistant-feedback'],
-            'setting values' => ['assistant_setting_values', 'assistant-setting-values'],
-            'review' => ['assistant_review', 'assistant-reviews'],
-            'attachments' => ['assistant_attachments', 'assistant-attachments'],
-            'ai tools' => ['ai_tools', 'ai-tools'],
+            'reviews' => ['reviews', 'assistant-reviews'],
+            'draft' => ['draft', 'assistant-versions'],
+            'pending release' => ['pending_release', 'assistant-versions'],
         ];
     }
 
@@ -110,7 +106,7 @@ class AssistantPolicyTest extends TestCase
         [$assistant, $users] = $this->stakeholderAssistant();
         $this->seedChildren($assistant);
 
-        $url = "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_tags";
+        $url = "/api/hawki/v1/assistants/{$assistant->id}?include=release.assistant_tags";
 
         foreach ($users as $user) {
             $this->actingAsUser($user);
@@ -124,41 +120,38 @@ class AssistantPolicyTest extends TestCase
         [$assistant, $users] = $this->stakeholderAssistant();
         $this->seedChildren($assistant);
 
-        $url = "/api/hawki/v1/assistants/{$assistant->id}/assistant-user-prompts";
+        $url = "/api/hawki/v1/assistants/{$assistant->id}?include=release.assistant_user_prompts";
 
         foreach ($users as $user) {
             $this->actingAsUser($user);
-            $this->jsonApiRaw('get', $url)->assertOk();
+            $response = $this->jsonApiRaw('get', $url)->assertOk();
+            self::assertNotEmpty(collect($response->json('included') ?? [])->where('type', 'assistant-user-prompts'));
         }
     }
 
     /**
-     * Editing ai_tools (attach/detach) requires the privileged tier
-     * (creator or org admin); shared users and other viewers are excluded.
+     * Editing ai_tools on a draft requires the privileged tier
+     * (creator, edit-granted sharee, or org admin); plain shared users and other viewers are excluded.
      */
     #[DataProvider('aiToolsEditRoles')]
     public function testAiToolsAttachRequiresPrivileged(string $role, int $expected): void
     {
         [$assistant, $users] = $this->stakeholderAssistant();
+        $draft = $assistant->draft()->first();
         $tool = $this->createAiTool();
-
-        // Every stakeholder can see the tool, so the outcome is decided by
-        // the ownership policy alone (403), not by tool discovery (404).
-        foreach ($users as $user) {
-        }
 
         $this->actingAsUser($users[$role]);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/relationships/ai-tools", [
-            'data' => [['type' => 'ai-tools', 'id' => (string) $tool->id]],
-        ])->assertStatus($expected);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, [], [
+            'ai_tools' => $this->toMany('ai-tools', [$tool->id]),
+        ]))->assertStatus($expected);
     }
 
     public static function aiToolsEditRoles(): iterable
     {
         yield from [
-            'owner' => ['owner', 204],
-            'admin' => ['admin', 204],
+            'owner' => ['owner', 200],
+            'admin' => ['admin', 200],
             'member' => ['member', 403],
             'shared' => ['shared', 403],
             'public' => ['public', 403],
@@ -170,14 +163,14 @@ class AssistantPolicyTest extends TestCase
     {
         $org = Organization::first();
         $owner = User::factory()->create();
-        $owned = Assistant::factory()->create([
+        $owned = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'organization_id' => $org->id,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
         $this->seedChildren($owned);
 
-        $other = Assistant::factory()->create([
+        $other = Assistant::factory()->withDraft()->create([
             'creator_id' => User::factory()->create()->id,
             'organization_id' => $org->id,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
@@ -224,11 +217,11 @@ class AssistantPolicyTest extends TestCase
         $admin->organizations()->attach(Organization::first()->id, ['role' => 'admin']);
 
         $this->actingAsUser($admin);
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/assistant-setting-values")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/reviews")
             ->assertForbidden();
 
         $this->actingAsUser($owner);
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/assistant-setting-values")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}/reviews")
             ->assertOk();
     }
 
@@ -263,7 +256,7 @@ class AssistantPolicyTest extends TestCase
         $orgId ??= Organization::first()->id;
 
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'organization_id' => $orgId,
             'release_stage' => $stage,
@@ -288,20 +281,22 @@ class AssistantPolicyTest extends TestCase
 
     private function seedChildren(Assistant $assistant): void
     {
+        $release = $assistant->release()->first();
         $setting = AssistantSetting::factory()->create();
 
         AssistantSettingValue::forceCreate([
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $release->id,
             'setting_id' => $setting->id,
             'value' => ['formality' => 'professional'],
         ]);
 
-        $assistant->assistantTags()->attach(AssistantTag::firstOrCreate(['text' => 'sample']));
+        $release->assistantTags()->attach(AssistantTag::firstOrCreate(['text' => 'sample']));
         AssistantFeedback::forceCreate(['assistant_id' => $assistant->id, 'user_id' => $assistant->creator_id, 'text' => 'nice']);
-        AssistantReview::forceCreate(['assistant_id' => $assistant->id, 'status' => AssistantReviewStatus::PENDING->value]);
-        $assistant->assistantUserPrompts()->create(['text' => 'hello']);
-        $assistant->ai_tools()->sync([$this->createAiTool()->id]);
-        $assistant->assistantAttachments()->create([
+        AssistantReview::forceCreate(['assistant_id' => $assistant->id, 'status' => AssistantReviewStatus::OPEN->value]);
+        AssistantFactory::createContentRow($assistant, AssistantReleaseState::APPROVED, AssistantReleaseStage::ORGANIZATIONAL);
+        $release->assistantUserPrompts()->create(['text' => 'hello']);
+        $release->ai_tools()->sync([$this->createAiTool()->id]);
+        $release->assistantAttachments()->create([
             'uuid' => 'policy-' . uniqid(),
             'name' => 'knowledge.pdf',
             'type' => 'document',

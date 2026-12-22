@@ -9,1068 +9,493 @@ use App\Models\Assistants\AssistantReview;
 use App\Models\Assistants\AssistantVersion;
 use App\Models\Organization;
 use App\Models\User;
-use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\AssistantKnowledge\Jobs\MonitorAssistantReleaseIngestion;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
 use Tests\TestCase;
 
+/**
+ * Decisions are transitions on append-only review rows. Evaluation order per
+ * transition: policy (403) → record conditions (422) → machine legality
+ * (422); nothing is written before all checks pass.
+ */
 #[CoversNothing()]
 class AssistantReviewTest extends TestCase
 {
+    use AssistantFixture;
     use RefreshDatabase;
 
-    public function testReleaseCreatesPendingReview(): void
+    private User $author;
+
+    private User $admin;
+
+    private User $member;
+
+    private Assistant $assistant;
+
+    private AssistantVersion $draft;
+
+    protected function setUp(): void
     {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
+        parent::setUp();
 
-        $this->actingAsUser($user);
+        // The factory files new assistants under the first organization.
+        $organization = Organization::first() ?? Organization::create(['name' => 'Review Org']);
+        $this->author = User::factory()->create();
+        $organization->users()->attach($this->author);
+        $this->admin = User::factory()->create();
+        $organization->users()->attach($this->admin, ['role' => 'admin']);
+        $this->member = User::factory()->create();
+        $organization->users()->attach($this->member, ['role' => 'member']);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
-            ->assertOk();
+        $this->assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $this->author->id]);
+        $this->draft = $this->assistant->draft()->firstOrFail();
+    }
 
-        // Pending approval: the assistant stays private but records the desired
-        // stage and opens a pending review.
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
+    // --- Submission ---
+
+    public function testASubmissionCreatesAnOpenReviewRow(): void
+    {
+        $review = $this->submit('organizational');
 
         $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+            'id' => $review->id,
+            'assistant_id' => $this->assistant->id,
+            'assistant_version_id' => $this->draft->id,
+            'status' => AssistantReviewStatus::OPEN->value,
+            'requested_release_stage' => 'organizational',
         ]);
     }
 
-    public function testEscalationReopensExistingReview(): void
+    public function testASubmissionIsReadableByTheAuthor(): void
     {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-        ]);
+        $review = $this->submit('organizational');
 
-        $this->actingAsUser($user);
+        $this->actingAsUser($this->author);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::FEDERATED->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        // Escalation between public stages requires a fresh approval: the
-        // existing review is reopened and the assistant stays put.
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::FEDERATED, $assistant->requested_release_stage);
-
-        static::assertEquals(1, AssistantReview::where('assistant_id', $assistant->id)->count());
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-    }
-
-    public function testReleaseToPrivateDoesNotCreateReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::PRIVATE->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $this->assertDatabaseMissing('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-        ]);
-    }
-
-    public function testReleaseToDraftDoesNotCreateReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-
-        $this->actingAsUser($user);
-
-        // No Event::fake: the AssistantReleaseStatus listener runs for real
-        // so this genuinely verifies it skips review creation when the target
-        // stage is draft (matching the existing behaviour for private).
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::DRAFT->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $this->assertDatabaseMissing('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-        ]);
-    }
-
-    public function testTransitioningToPrivateDeletesNonDeniedReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-            'reason' => 'Looks good',
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::PRIVATE->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $this->assertDatabaseMissing('assistant_reviews', ['assistant_id' => $assistant->id]);
-    }
-
-    public function testTransitioningToDraftDeletesNonDeniedReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::DRAFT->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $this->assertDatabaseMissing('assistant_reviews', ['assistant_id' => $assistant->id]);
-    }
-
-    public function testTransitioningToPrivateKeepsDeniedReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-            'reason' => 'Not ready for release',
-        ]);
-
-        $this->actingAsUser($user);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::PRIVATE->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-            'reason' => 'Not ready for release',
-        ]);
-    }
-
-    public function testItShowsTheCreatorTheReviewStateOfTheirOwnSubmission(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($user);
-
-        // The admin menu is gated by the `actions/permissions` probe, but the
-        // creator-facing read path stays open: the assistant's
-        // assistant_review include is how the dashboard surfaces the
-        // submission's state.
-        $show = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_review")
-            ->assertOk();
-
-        $included = collect($show->json('included') ?? [])
-            ->first(static fn ($item) => $item['type'] === 'assistant-reviews');
-        static::assertNotNull($included, 'include=assistant_review did not surface the review for its creator');
-        static::assertSame((string) $review->id, $included['id']);
-        static::assertSame(AssistantReviewStatus::PENDING->value, $included['attributes']['status']);
-    }
-
-    public function testItShowsAnOrgAdminThePendingPrivateSubmissionForReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($this->createAdmin());
-
-        $show = $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_review,assistant_versions,creator")
-            ->assertOk();
-
-        $included = collect($show->json('included') ?? []);
-        $reviewIncluded = $included->first(static fn ($item) => $item['type'] === 'assistant-reviews');
-        static::assertNotNull($reviewIncluded, 'include=assistant_review did not surface the review for the reviewing admin');
-        static::assertSame((string) $review->id, $reviewIncluded['id']);
-        static::assertNotNull(
-            $included->first(static fn ($item) => $item['type'] === 'assistant-versions'),
-            'include=assistant_versions did not surface a version for the reviewing admin',
-        );
-    }
-
-    public function testItDoesNotShowAPrivateSubmissionToAMemberOfTheOrganization(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($this->createMember());
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_review")
-            ->assertForbidden();
-    }
-
-    public function testItDoesNotShowAPrivateSubmissionToAnotherOrganizationsAdmin(): void
-    {
-        $foreignOrg = Organization::create(['name' => 'Other University']);
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'organization_id' => $foreignOrg->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($this->createAdmin());
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
-            ->assertForbidden();
-    }
-
-    public function testItShowsAnOrgAdminAPrivateAssistantWithADecidedReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-            'reason' => 'Please tighten the greeting.',
-        ]);
-
-        $this->actingAsUser($this->createAdmin());
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_review")
-            ->assertOk();
-    }
-
-    public function testItDoesNotShowAnOrgAdminAPrivateAssistantWithoutReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($this->createAdmin());
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
-            ->assertForbidden();
-    }
-
-    public function testItDoesNotShowAnOrgAdminADraftAssistantWithoutReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-
-        $this->actingAsUser($this->createAdmin());
-
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
-            ->assertForbidden();
-    }
-
-    public function testItDoesNotShowAStrangerTheReviewStateOfSomeoneElsesAssistant(): void
-    {
-        $creator = User::factory()->create();
-        $stranger = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $creator->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        // The privileged include 403s the whole fetch for non-privileged
-        // viewers — even for an assistant the stranger can otherwise see.
-        $this->actingAsUser($stranger);
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=assistant_review")
-            ->assertForbidden();
-
-        // Without the include the detail stays readable; no review leaks.
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-reviews/{$review->id}?include=assistant,assistant_version")
             ->assertOk()
-            ->assertJsonMissing(['type' => 'assistant-reviews']);
+            ->assertJsonPath('data.attributes.status', 'open')
+            ->assertJsonPath('data.relationships.assistant_version.data.id', (string) $this->draft->id);
     }
 
-    public function testDenyFlowKeepsDeniedReview(): void
+    // --- Who may transition ---
+
+    public function testTheAuthorCannotOpenOrDecideTheirOwnReview(): void
     {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
+        $review = $this->submit('organizational');
+        $this->actingAsUser($this->author);
 
-        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])->assertForbidden();
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not ready for release',
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/approve", [])->assertForbidden();
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::OPEN->value]);
+    }
+
+    public function testAnOrgMemberCannotDecideReviews(): void
+    {
+        $review = $this->submit('organizational');
+        $this->actingAsUser($this->member);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])->assertForbidden();
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", $this->reviewDocument($review, ['message' => 'hi']))->assertForbidden();
+
+        $this->actingAsUser(User::factory()->create());
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-reviews/{$review->id}")->assertForbidden();
+    }
+
+    public function testAnOrgAdminOfAnotherOrganizationCannotDecide(): void
+    {
+        $review = $this->submit('organizational');
+
+        $otherOrganization = Organization::create(['name' => 'Elsewhere']);
+        $foreignAdmin = User::factory()->create();
+        $otherOrganization->users()->attach($foreignAdmin, ['role' => 'admin']);
+
+        $this->actingAsUser($foreignAdmin);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])->assertForbidden();
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-reviews/{$review->id}")->assertForbidden();
+    }
+
+    public function testGuestsCannotReachReviews(): void
+    {
+        $review = AssistantReview::unguarded(function (): AssistantReview {
+            return AssistantReview::query()->create([
+                'assistant_id' => $this->assistant->id,
+                'assistant_version_id' => $this->draft->id,
+                'status' => AssistantReviewStatus::OPEN,
+            ]);
+        });
+
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews')->assertStatus(401);
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-reviews/{$review->id}")->assertStatus(401);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])->assertForbidden();
+    }
+
+    public function testTheAuthorCanCancelAnOpenReview(): void
+    {
+        $review = $this->submit('organizational');
+
+        $this->actingAsUser($this->author);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/cancel", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'canceled');
+
+        // Cancellation unlocks the draft and ends the submission for good.
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$this->draft->id}", $this->versionPayload($this->draft->id, ['name' => 'Back to work']))
             ->assertOk();
 
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-
-        // The denied review must survive so an admin can manually clear it later.
-        $this->assertDatabaseHas('assistant_reviews', [
-            'id' => $review->id,
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-        ]);
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])->assertUnprocessable();
     }
 
-    public function testAdminCanApproveReview(): void
+    // --- The reviewer's path ---
+
+    public function testOpenMovesTheReviewInProgressAndRecordsTheReviewer(): void
     {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
+        $review = $this->submit('organizational');
 
-        $this->actingAsUser($admin);
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'in_progress');
 
-        $response = $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])
-            ->assertOk();
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::IN_PROGRESS->value, 'reviewer_id' => $this->admin->id]);
 
-        $response->assertJson([
-            'data' => [
-                'id' => (string) $review->id,
-                'type' => 'assistant-reviews',
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ]);
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->release_stage);
+        // A second open is an illegal pair: nothing changes.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/open", [])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Review transition "open" is illegal from state "in_progress". Allowed transitions: approve, deny.');
     }
 
-    public function testAnOrgAdminCannotDecideAnotherOrganizationsReview(): void
+    public function testOnlyTheReviewerWritesTheMessageWhileTheReviewRuns(): void
     {
-        $foreignOrg = Organization::create(['name' => 'Other University']);
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'organization_id' => $foreignOrg->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
+        $review = $this->submit('organizational');
 
-        // createAdmin() administers the default org; the review belongs to the other one.
-        $this->actingAsUser($this->createAdmin());
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", $this->reviewDocument($review, ['message' => 'early']))
             ->assertForbidden();
 
-        // The decision never landed: the review stays pending.
-        $this->assertDatabaseHas('assistant_reviews', [
-            'id' => $review->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-    }
+        $this->transition($review->id, 'open');
 
-    public function testApprovePromotesAssistantToRequestedStage(): void
-    {
-        // Fake up-front: AssistantService holds the Dispatcher via DI, so the
-        // fake must be bound before any request constructs the singleton.
-        Event::fake(AssistantReleaseStageChangedEvent::class);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", $this->reviewDocument($review, ['message' => 'The greeting discloses personal data.']))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.message', 'The greeting discloses personal data.');
 
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        // Creator submits a publication request: review opens as pending and
-        // the desired stage is recorded while the assistant stays private.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::FEDERATED->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-
-        $this->actingAsUser($admin);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::FEDERATED, $assistant->release_stage);
-        static::assertNull($assistant->requested_release_stage);
-
-        Event::assertDispatched(AssistantReleaseStageChangedEvent::class, static function (AssistantReleaseStageChangedEvent $event): bool {
-            return AssistantReleaseStage::PRIVATE === $event->oldStage
-                && AssistantReleaseStage::FEDERATED === $event->newStage;
-        });
-    }
-
-    public function testItRevokesAPublishedAssistantWhenItsApprovalIsDenied(): void
-    {
-        // Fake up-front: AssistantService holds the Dispatcher via DI, so the
-        // fake must be bound before any request constructs the singleton.
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        // Approve a publication request: the assistant goes public.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-
-        $this->actingAsUser($admin);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => ['status' => AssistantReviewStatus::APPROVED->value],
-            ],
-        ])->assertOk();
-
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->refresh()->release_stage);
-
-        // Revocation: denying the approved review demotes the assistant back
-        // to private and records who revoked it, when, and why.
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Revoked after publication',
-                ],
-            ],
-        ])->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertNull($assistant->requested_release_stage);
-
-        $review->refresh();
-        static::assertSame(AssistantReviewStatus::DENIED, $review->status);
-        static::assertSame('Revoked after publication', $review->reason);
-        static::assertSame($admin->id, $review->reviewer_id);
-        static::assertNotNull($review->reviewed_at);
-
-        Event::assertDispatched(AssistantReleaseStageChangedEvent::class, static function (AssistantReleaseStageChangedEvent $event): bool {
-            return AssistantReleaseStage::ORGANIZATIONAL === $event->oldStage
-                && AssistantReleaseStage::PRIVATE === $event->newStage;
-        });
-    }
-
-    public function testItUnblocksTheAssistantWhenADeniedReviewIsReApproved(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'name' => 'Denied Once',
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        // Creator submits, admin denies: the denial blocks any resubmission.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-
-        $this->actingAsUser($admin);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not yet',
-                ],
-            ],
-        ])->assertOk();
-
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->refresh()->release_stage);
-
-        // A denied review blocks a resubmission entirely — the request
-        // validator rejects it until an admin clears the denial.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertUnprocessable();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->refresh()->release_stage);
-
-        // Re-approval clears the denial: the frozen submission publishes as
-        // v1.0 and the creator is unblocked.
-        $this->actingAsUser($admin);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review->refresh();
-        static::assertSame(AssistantReviewStatus::APPROVED, $review->status);
-        static::assertNull($review->reason);
-        static::assertSame($admin->id, $review->reviewer_id);
-
-        $published = AssistantVersion::query()
-            ->where('assistant_id', $assistant->id)
-            ->where('version', '>', 0)
-            ->get();
-        static::assertCount(1, $published);
-        static::assertSame('1.0', $published->first()->version);
-        static::assertSame('Denied Once', $published->first()->payload['attributes']['name']);
-
-        // The denial is gone, but the re-approval never takes effect by
-        // itself: the next publication request opens a fresh review.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-        static::assertSame(AssistantReviewStatus::PENDING, $review->refresh()->status);
-    }
-
-    public function testItCanLiftADenialViaNeedsRevision(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        // Submit and deny: the creator is hard-blocked from resubmitting.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-
-        $this->actingAsUser($admin);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not ready',
-                ],
-            ],
-        ])->assertOk();
-
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertUnprocessable();
-
-        // The admin lifts the denial by requesting revision: a status-only
-        // change (needs_revision is a denial variant, no transition fires)
-        // that re-allows resubmission.
-        $this->actingAsUser($admin);
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-                    'reason' => 'Rework the greeting and resubmit',
-                ],
-            ],
-        ])->assertOk();
-
-        static::assertSame(AssistantReviewStatus::NEEDS_REVISION, $review->refresh()->status);
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->refresh()->release_stage);
-
-        // The creator resubmits: the review reopens fresh on the new state.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review->refresh();
-        static::assertSame(AssistantReviewStatus::PENDING, $review->status);
-        static::assertNull($review->reason);
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->refresh()->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->refresh()->requested_release_stage);
-    }
-
-    public function testDenyClearsRequestedStage(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])->assertOk();
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-
-        $this->actingAsUser($admin);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not ready for release',
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertNull($assistant->requested_release_stage);
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'id' => $review->id,
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-        ]);
-    }
-
-    public function testAdminCanDenyReview(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($admin);
-
-        $response = $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not ready for release',
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $response->assertJson([
-            'data' => [
-                'id' => (string) $review->id,
-                'type' => 'assistant-reviews',
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                    'reason' => 'Not ready for release',
-                ],
-            ],
-        ]);
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-    }
-
-    public function testDenyWithoutReasonReturnsValidationError(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($admin);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::DENIED->value,
-                ],
-            ],
-        ])
+        // The status is not writable: decisions are transitions.
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", ['data' => ['type' => 'assistant-reviews', 'id' => (string) $review->id, 'attributes' => ['status' => 'approved']]])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/reason');
+            ->assertJsonPath('errors.0.detail', 'The review status is not writable; post a transition instead.');
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::IN_PROGRESS->value]);
     }
 
-    public function testNeedsRevisionKeepsReviewAndAllowsResubmission(): void
+    public function testDenyRequiresAMessageAndUnlocksTheDraft(): void
     {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
+        $review = $this->submit('organizational');
+        $this->transition($review->id, 'open');
 
-        $this->actingAsUser($admin);
+        $this->actingAsUser($this->admin);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-                    'reason' => 'Please shorten the system prompt',
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        // Like a denial, a revision request demotes the assistant to private…
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-
-        // …but unlike a denial the review survives — including the demotion it
-        // just triggered — so the creator can see the reason and resubmit.
-        $this->assertDatabaseHas('assistant_reviews', [
-            'id' => $review->id,
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-            'reason' => 'Please shorten the system prompt',
-        ]);
-
-        // The creator resubmits: the review reopens as pending with the old
-        // denial reason cleared, and the requested stage is recorded again.
-        $this->actingAsUser($user);
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'id' => $review->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-            'reason' => null,
-        ]);
-    }
-
-    public function testNeedsRevisionWithoutReasonReturnsValidationError(): void
-    {
-        $admin = $this->createAdmin();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        $this->actingAsUser($admin);
-
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::NEEDS_REVISION->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/deny", [])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/reason');
+            ->assertJsonPath('errors.0.detail', "Review {$review->id} cannot be denied without a non-empty message.");
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::IN_PROGRESS->value]);
+
+        // A denial is two requests: PATCH the message, then post the transition.
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", $this->reviewDocument($review, ['message' => 'Not yet.']))->assertOk();
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/deny", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'denied');
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::DENIED->value, 'message' => 'Not yet.', 'reviewer_id' => $this->admin->id]);
+
+        // The denial changes nothing but the review row: the draft is editable again.
+        $this->actingAsUser($this->author);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$this->draft->id}", $this->versionPayload($this->draft->id, ['name' => 'Revised']))
+            ->assertOk();
     }
 
-    public function testNonAdminCannotUpdateReview(): void
+    public function testApproveStartsTheReleasePipelineWithoutTouchingTheLiveRelease(): void
     {
-        $member = $this->createMember();
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+        Queue::fake();
+
+        $assistant = Assistant::factory()
+            ->released(AssistantReleaseStage::PRIVATE, ['name' => 'Live', 'system_prompt' => 'live prompt'])
+            ->withDraft(['name' => 'Next', 'system_prompt' => 'next prompt'])
+            ->create(['creator_id' => $this->author->id]);
+        $liveId = $assistant->release()->firstOrFail()->id;
+
+        $this->actingAsUser($this->author);
+        $reviewId = (int) $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'organizational'))->assertOk()->json('meta.review.id');
+        $this->transition($reviewId, 'open');
+
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/approve", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'approved');
+
+        $approved = AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->firstOrFail();
+        self::assertSame('next prompt', $approved->system_prompt);
+        self::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $approved->release_stage);
+
+        // The review points at the prepared release; the live row did not move.
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $reviewId, 'status' => AssistantReviewStatus::APPROVED->value, 'assistant_version_id' => $approved->id]);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $liveId, 'release_state' => 'release', 'system_prompt' => 'live prompt', 'release_stage' => 'private']);
+
+        // The draft stays locked while the release is in preparation.
+        $this->actingAsUser($this->author);
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=pending_release")
+            ->assertOk()
+            ->assertJsonPath('data.attributes.draft_locked', true)
+            ->assertJsonPath('data.attributes.lock_reason', 'release_in_preparation')
+            ->assertJsonPath('data.relationships.pending_release.data.id', (string) $approved->id);
+    }
+
+    public function testAbortRetractsAnApprovalWhoseReleaseIsStillInPreparation(): void
+    {
+        Queue::fake();
+
+        $review = $this->submit('organizational');
+        $this->transition($review->id, 'open');
+        $this->transition($review->id, 'approve');
+
+        // The reviewer forgot to check something: back to in progress, same review.
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/abort", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'in_progress');
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::IN_PROGRESS->value, 'reviewer_id' => $this->admin->id, 'assistant_version_id' => $this->draft->id]);
+        self::assertSame(0, AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->count());
+
+        // The draft stays locked: the review continues.
+        $this->actingAsUser($this->author);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$this->draft->id}", $this->versionPayload($this->draft->id, ['name' => 'Nope']))
+            ->assertUnprocessable();
+
+        // The author has no public abort.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/abort", [])->assertForbidden();
+    }
+
+    public function testAbortAnswersUnprocessableWithoutAnApprovedRow(): void
+    {
+        Queue::fake();
+
+        $review = $this->submit('organizational');
+        $this->transition($review->id, 'open');
+        $this->transition($review->id, 'approve');
+
+        // The swap ran meanwhile: the approved row became the release row.
+        AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->update(['release_state' => 'release']);
+
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/abort", [])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', "Assistant {$this->assistant->id} has no release currently in preparation.");
+    }
+
+    /**
+     * An identity has one prepared row. Once a review's own release is live,
+     * that row belongs to a later submission — taking it back would drop it
+     * and strand the later review, approved with nothing in preparation.
+     */
+    public function testAbortIsRefusedOnceTheReviewOwnReleaseIsLive(): void
+    {
+        Queue::fake();
+
+        $first = $this->submit('organizational');
+        $this->transition($first->id, 'open');
+        $this->transition($first->id, 'approve');
+        $releasedId = (int) AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->value('id');
+        app(Dispatcher::class)->dispatchSync(new MonitorAssistantReleaseIngestion($this->assistant->id, $releasedId));
+
+        // The author's next submission is approved and still being prepared.
+        $second = $this->submit('organizational');
+        $this->transition($second->id, 'open');
+        $this->transition($second->id, 'approve');
+        $preparedId = (int) AssistantVersion::query()->where('assistant_id', $this->assistant->id)->where('release_state', 'approved')->value('id');
+
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$first->id}/transitions/abort", [])->assertUnprocessable();
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $first->id, 'status' => AssistantReviewStatus::APPROVED->value]);
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $second->id, 'status' => AssistantReviewStatus::APPROVED->value]);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $releasedId, 'release_state' => 'release']);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $preparedId, 'release_state' => 'approved']);
+
+        // The review that approved the prepared row may still take it back.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$second->id}/transitions/abort", [])
+            ->assertOk()
+            ->assertJsonPath('data.attributes.status', 'in_progress');
+    }
+
+    /** The review queue reads newest first; a sort the schema does not declare is a 400, never ignored. */
+    public function testTheQueueSortsByCreationTimeNewestFirst(): void
+    {
+        $first = $this->submit('organizational');
+        $this->travel(1)->seconds();
+        // The first submission locks its draft, so the second one comes from another assistant.
+        $other = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $this->author->id,
+            'organization_id' => $this->assistant->organization_id,
         ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
+        $second = $this->submitAssistant($other, $this->author, 'organizational');
+
+        $this->actingAsUser($this->admin);
+
+        $newestFirst = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=-created_at')->assertOk();
+        self::assertSame(
+            [(string) $second->id, (string) $first->id],
+            array_column($newestFirst->json('data'), 'id')
+        );
+
+        $oldestFirst = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=created_at')->assertOk();
+        self::assertSame(
+            [(string) $first->id, (string) $second->id],
+            array_column($oldestFirst->json('data'), 'id')
+        );
+
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?sort=-message')
+            ->assertStatus(400)
+            ->assertJsonPath('errors.0.detail', 'jsonapi-validation::validation.allowed_sort_parameters.singular');
+    }
+
+    public function testTheTransitionNameSpaceIsClosed(): void
+    {
+        $review = $this->submit('organizational');
+
+        $this->actingAsUser($this->admin);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/reopen", [])->assertNotFound();
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/needs_revision", [])->assertNotFound();
+    }
+
+    public function testAnIllegalTransitionWritesNothing(): void
+    {
+        $review = $this->submit('organizational');
+
+        $this->actingAsUser($this->admin);
+
+        // Record conditions come first (deny needs a message); approve has none,
+        // so the machine's error contract is what answers.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/deny", [])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', "Review {$review->id} cannot be denied without a non-empty message.");
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$review->id}/transitions/approve", [])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', 'Review transition "approve" is illegal from state "open". Allowed transitions: open, cancel.');
+
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $review->id, 'status' => AssistantReviewStatus::OPEN->value, 'reviewer_id' => null, 'reviewed_at' => null]);
+    }
+
+    // --- Queue ---
+
+    public function testTheQueueIsScopedAndFilterableByStatus(): void
+    {
+        $foreignOrganization = Organization::create(['name' => 'Elsewhere']);
+        $foreignAuthor = User::factory()->create();
+        $foreignOrganization->users()->attach($foreignAuthor);
+
+        $open = $this->submit('organizational');
+        $this->transition($open->id, 'open');
+        $inProgress = $this->submitFor($this->author, 'federated');
+        $denied = $this->submitFor($this->author, 'organizational');
+        $this->transition($denied->id, 'open');
+        AssistantReview::query()->whereKey($denied->id)->update(['message' => 'no', 'status' => AssistantReviewStatus::DENIED->value]);
+        // The foreign author's assistant lives in THEIR organization.
+        $foreignAssistant = Assistant::factory()->draftOnly()->create([
+            'creator_id' => $foreignAuthor->id,
+            'organization_id' => $foreignOrganization->id,
         ]);
+        $this->actingAsUser($foreignAuthor);
+        $foreignId = (int) $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$foreignAssistant->id}/actions/release", $this->releaseDocument($foreignAssistant, 'organizational'))->assertOk()->json('meta.review.id');
+        $foreign = AssistantReview::query()->findOrFail($foreignId);
 
-        $this->actingAsUser($member);
+        $this->actingAsUser($this->admin);
 
-        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$review->id}", [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => (string) $review->id,
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])
-            ->assertForbidden();
+        $response = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews?filter[status]=open,in_progress&include=assistant');
+        $response->assertOk();
+        $ids = collect($response->json('data'))->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+        self::assertEqualsCanonicalizing([$open->id, $inProgress->id], $ids);
+        self::assertNotContains($foreign->id, $ids);
+        self::assertSame('assistants', $response->json('included.0.type'));
+
+        $all = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews')->assertOk();
+        self::assertEqualsCanonicalizing([$open->id, $inProgress->id, $denied->id], collect($all->json('data'))->pluck('id')->map(static fn ($id): int => (int) $id)->all());
+
+        // The author sees their own submissions, never the org-wide queue.
+        $this->actingAsUser($this->author);
+        $mine = $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews')->assertOk();
+        self::assertEqualsCanonicalizing([$open->id, $inProgress->id, $denied->id], collect($mine->json('data'))->pluck('id')->map(static fn ($id): int => (int) $id)->all());
     }
 
-    public function testItCannotAccessReviewsAsGuest(): void
+    public function testThePermissionsProbeReportsTheReviewerCapability(): void
     {
-        $this->jsonApiRaw('patch', '/api/hawki/v1/assistant-reviews/1', [
-            'data' => [
-                'type' => 'assistant-reviews',
-                'id' => '1',
-                'attributes' => [
-                    'status' => AssistantReviewStatus::APPROVED->value,
-                ],
-            ],
-        ])
-            ->assertStatus(404);
+        $this->actingAsUser($this->admin);
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews/actions/permissions')
+            ->assertOk()
+            ->assertJsonPath('data.updateAny', 'ALLOWED');
+
+        $this->actingAsUser($this->member);
+        $this->jsonApiRaw('get', '/api/hawki/v1/assistant-reviews/actions/permissions')
+            ->assertOk()
+            ->assertJsonPath('data.updateAny', 'DENIED');
     }
 
-    private function createAdmin(): User
-    {
-        $user = User::factory()->create();
-        $org = Organization::first();
-        $user->organizations()->attach($org, ['role' => 'admin']);
+    // --- Helpers ---
 
-        return $user;
+    /**
+     * Submits the test's own assistant (valid while nothing is pending).
+     */
+    private function submit(string $stage): AssistantReview
+    {
+        return $this->submitAssistant($this->assistant, $this->author, $stage);
     }
 
-    private function createMember(): User
+    /**
+     * Submits a fresh assistant of the given author — a pending review locks
+     * its draft, so concurrent submissions need their own assistants.
+     */
+    private function submitFor(User $author, string $stage): AssistantReview
     {
-        $user = User::factory()->create();
-        $org = Organization::first();
-        $user->organizations()->attach($org, ['role' => 'member']);
+        return $this->submitAssistant(Assistant::factory()->draftOnly()->create(['creator_id' => $author->id]), $author, $stage);
+    }
 
-        return $user;
+    private function submitAssistant(Assistant $assistant, User $author, string $stage): AssistantReview
+    {
+        $this->actingAsUser($author);
+        $reviewId = (int) $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, $stage))
+            ->assertOk()
+            ->json('meta.review.id');
+
+        return AssistantReview::query()->findOrFail($reviewId);
+    }
+
+    private function transition(int $reviewId, string $transition): void
+    {
+        $this->actingAsUser($this->admin);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$reviewId}/transitions/{$transition}", [])->assertOk();
+    }
+
+    private function reviewDocument(AssistantReview $review, array $attributes): array
+    {
+        return ['data' => ['type' => 'assistant-reviews', 'id' => (string) $review->id, 'attributes' => $attributes]];
+    }
+
+    private function releaseDocument(Assistant $assistant, string $stage): array
+    {
+        return ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => ['release_stage' => $stage]]];
     }
 }

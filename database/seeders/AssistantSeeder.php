@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use App\Models\Assistants\Assistant;
@@ -7,31 +9,24 @@ use App\Models\Assistants\AssistantCategory;
 use App\Models\Assistants\AssistantTag;
 use App\Models\User;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
+use Database\Factories\Assistants\AssistantFactory;
 use Illuminate\Database\Seeder;
 
 class AssistantSeeder extends Seeder
 {
-    /**
-     * Every seeded assistant is attributed to this user. If no user with
-     * this id exists yet, one is created with this exact id.
-     */
     private const CREATOR_ID = 1;
 
-    /**
-     * Used when an entry does not define its own "release_stage".
-     */
-    private const DEFAULT_RELEASE_STAGE = AssistantReleaseStage::ORGANIZATIONAL->value;
+    private const DEFAULT_RELEASE_STAGE = AssistantReleaseStage::ORGANIZATIONAL;
 
     /**
-     * Editable list of seeded assistants.
-     *
      * @var list<array{
      *     name: string,
      *     handle: string,
      *     prompt: string,
      *     icon: string,
      *     background: string,
-     *     release_stage?: string,
+     *     release_stage?: AssistantReleaseStage,
      *     user_prompts?: list<string>,
      * }>
      */
@@ -97,7 +92,7 @@ class AssistantSeeder extends Seeder
             'prompt' => 'You are a friendly language coach who practices vocabulary, grammar and conversation with learners.',
             'icon' => '🌐',
             'background' => 'background: hsl(205 90% 84%); color: hsl(225 70% 25%)',
-            'release_stage' => 'federated',
+            'release_stage' => AssistantReleaseStage::FEDERATED,
             'user_prompts' => [
                 'Practice a conversation with me.',
                 'Explain this grammar rule.',
@@ -120,7 +115,7 @@ class AssistantSeeder extends Seeder
             'prompt' => 'You are a supportive career advisor who helps with orientation, applications and interview preparation.',
             'icon' => '🎯',
             'background' => 'background: hsl(22 95% 82%); color: hsl(15 70% 24%)',
-            'release_stage' => 'federated',
+            'release_stage' => AssistantReleaseStage::FEDERATED,
             'user_prompts' => [
                 'Review my application letter.',
                 'Prepare me for a job interview.',
@@ -130,45 +125,67 @@ class AssistantSeeder extends Seeder
 
     public function run(): void
     {
-        // Ensure the configured creator exists, with exactly the configured id.
         if (User::query()->whereKey(self::CREATOR_ID)->doesntExist()) {
             User::unguarded(static fn () => User::factory()->create([
                 'id' => self::CREATOR_ID,
             ]));
         }
 
-        // Default categories are inserted by migration.
         $categories = AssistantCategory::all();
 
-        // A small set of reusable tags.
         $tags = collect(['beginner', 'advanced', 'writing', 'coding', 'research'])
-            ->map(fn (string $text) => AssistantTag::firstOrCreate(['text' => $text]));
+            ->map(static fn (string $text) => AssistantTag::firstOrCreate(['text' => $text]));
 
-        foreach (self::ASSISTANTS as $assistantData) {
-            $assistant = Assistant::factory()->create([
-                'name' => $assistantData['name'],
+        foreach (self::ASSISTANTS as $index => $assistantData) {
+            $stage = $assistantData['release_stage'] ?? self::DEFAULT_RELEASE_STAGE;
+            $categoryId = $categories->random()->id;
+
+            $assistant = Assistant::factory()->bare()->create([
                 'handle' => $assistantData['handle'],
-                'system_prompt' => $assistantData['prompt'],
                 'creator_id' => self::CREATOR_ID,
                 'remixed_creator_id' => null,
-                'category_id' => $categories->random()->id,
-                'release_stage' => $assistantData['release_stage'] ?? self::DEFAULT_RELEASE_STAGE,
             ]);
 
-            $assistant->assistantAvatar()->create([
+            $releaseRow = AssistantFactory::createContentRow(
+                $assistant,
+                AssistantReleaseState::RELEASE,
+                $stage,
+                [
+                    'name' => $assistantData['name'],
+                    'system_prompt' => $assistantData['prompt'],
+                    'category_id' => $categoryId,
+                    'published_at' => now(),
+                ],
+            );
+
+            $releaseRow->assistantAvatar()->create([
                 'name' => $assistantData['icon'],
                 'icon_css' => $assistantData['background'],
             ]);
 
-            $assistant->assistantTags()->syncWithoutDetaching(
-                $tags->random(rand(1, 2))->pluck('id')->all()
+            $releaseRow->assistantTags()->syncWithoutDetaching(
+                $tags->random(rand(1, 2))->pluck('id')->all(),
             );
 
-            $assistant->assistantUserPrompts()->createMany(
-                collect($assistantData['user_prompts'] ?? [])
-                    ->map(fn (string $text) => ['text' => $text])
-                    ->all()
+            $releaseRow->assistantUserPrompts()->createMany(
+                collect($assistantData['user_prompts'])
+                    ->map(static fn (string $text): array => ['text' => $text])
+                    ->all(),
             );
+
+            // Seed one draft row so the dashboard drafts view has data.
+            if (0 === $index) {
+                AssistantFactory::createContentRow(
+                    $assistant,
+                    AssistantReleaseState::DRAFT,
+                    AssistantReleaseStage::DRAFT,
+                    [
+                        'name' => $assistantData['name'] . ' (Draft)',
+                        'system_prompt' => $assistantData['prompt'],
+                        'category_id' => $categoryId,
+                    ],
+                );
+            }
         }
     }
 }

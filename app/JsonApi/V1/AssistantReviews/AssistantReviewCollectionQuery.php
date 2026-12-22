@@ -16,6 +16,7 @@ class AssistantReviewCollectionQuery extends ResourceQuery
             'filter' => [JsonApiRule::filter()],
             'include' => [JsonApiRule::includePaths()],
             'page' => [JsonApiRule::page()],
+            'sort' => [JsonApiRule::sort()],
         ];
     }
 }

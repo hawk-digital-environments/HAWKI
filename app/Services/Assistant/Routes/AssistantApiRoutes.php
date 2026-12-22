@@ -12,9 +12,12 @@ use App\Http\Controllers\Assistant\AssistantGuideTurnController;
 use App\Http\Controllers\Assistant\AssistantReviewController;
 use App\Http\Controllers\Assistant\AssistantSettingController;
 use App\Http\Controllers\Assistant\AssistantSettingValueController;
+use App\Http\Controllers\Assistant\AssistantSubmissionBlockController;
 use App\Http\Controllers\Assistant\AssistantTagController;
 use App\Http\Controllers\Assistant\AssistantUserPromptController;
+use App\Http\Controllers\Assistant\AssistantVersionsController;
 use App\Http\Controllers\ClientSchemaController;
+use App\Services\Assistant\Values\AssistantReviewTransition;
 use Illuminate\Support\Facades\Route;
 use LaravelJsonApi\Laravel\Routing\ActionRegistrar;
 use LaravelJsonApi\Laravel\Routing\Relationships;
@@ -55,20 +58,16 @@ final class AssistantApiRoutes
         $server->resource('assistants', AssistantController::class)
             ->relationships(static function (Relationships $relationships): void {
                 $relationships->hasOne('assistant_category')->readOnly();
-                $relationships->hasOne('assistant_avatar')->readOnly();
-                $relationships->hasMany('assistant_setting_values')->readOnly();
-                $relationships->hasMany('assistant_user_prompts')->readOnly();
-                $relationships->hasMany('ai_tools');
+                $relationships->hasOne('draft')->readOnly();
+                $relationships->hasOne('release')->readOnly();
+                $relationships->hasOne('pending_release')->readOnly();
+                $relationships->hasMany('reviews')->readOnly();
                 $relationships->hasOne('creator')->readOnly();
                 $relationships->hasOne('remix_creator')->readOnly();
                 $relationships->hasOne('remixed_assistant')->readOnly();
-                $relationships->hasMany('assistant_versions')->readOnly();
                 $relationships->hasOne('organization')->readOnly();
-                $relationships->hasOne('assistant_review')->readOnly();
-                $relationships->hasMany('assistant_tags');
                 $relationships->hasMany('assistant_feedback')->readOnly();
                 $relationships->hasMany('shared_users')->readOnly();
-                $relationships->hasMany('assistant_attachments')->readOnly();
             })
             ->actions(static function (ActionRegistrar $actions): void {
                 // Collection-level read: which of the comma-separated
@@ -77,7 +76,8 @@ final class AssistantApiRoutes
                 $actions->get('actions/handles', 'handles');
                 $actions->withId()->post('actions/remix', 'remix');
                 $actions->withId()->post('actions/release', 'release');
-                $actions->withId()->post('actions/rollback', 'rollback');
+                $actions->withId()->post('actions/unpublish', 'unpublish');
+                $actions->withId()->post('actions/abort-release', 'abortRelease');
                 $actions->withId()->post('actions/favorite', 'addFavorite');
                 $actions->withId()->delete('actions/favorite', 'removeFavorite');
                 $actions->withId()->get('actions/share', 'listShares');
@@ -92,10 +92,26 @@ final class AssistantApiRoutes
                 $actions->withId()->delete('actions/attachment', 'deleteAttachment');
             });
 
+        // The content rows: draft editing lives here, so only the draft
+        // write surface is registered (no index).
+        $server->resource('assistant-versions', AssistantVersionsController::class)
+            ->only('show', 'store', 'update', 'destroy')
+            ->relationships(static function (Relationships $relationships): void {
+                $relationships->hasMany('assistant_attachments')->readOnly();
+                $relationships->hasMany('ai_tools');
+                $relationships->hasMany('assistant_tags');
+                $relationships->hasMany('assistant_setting_values')->readOnly();
+                $relationships->hasOne('assistant_avatar')->readOnly();
+                $relationships->hasMany('assistant_user_prompts')->readOnly();
+                $relationships->hasOne('assistant_category')->readOnly();
+                $relationships->hasMany('reviews')->readOnly();
+                $relationships->hasOne('assistant')->readOnly();
+            });
+
         $server->resource('assistant-avatars', AssistantAvatarController::class)
             ->only('index', 'show', 'store', 'update', 'destroy')
             ->relationships(static function (Relationships $relationships): void {
-                $relationships->hasOne('assistant')->readOnly();
+                $relationships->hasOne('assistant_version')->readOnly();
             });
 
         $server->resource('assistant-categories', AssistantCategoryController::class)
@@ -108,14 +124,20 @@ final class AssistantApiRoutes
             ->only('index', 'show', 'store');
 
         $server->resource('assistant-reviews', AssistantReviewController::class)
-            ->only('index', 'update')
+            ->only('index', 'show', 'update')
             ->relationships(static function (Relationships $relationships): void {
                 $relationships->hasOne('assistant')->readOnly();
+                $relationships->hasOne('assistant_version')->readOnly();
+                $relationships->hasOne('reviewer')->readOnly();
             })
             ->actions(static function (ActionRegistrar $actions): void {
                 // Collection-level probe: may the signed-in user decide
                 // reviews at all (class-level verdict, no {id}).
                 $actions->get('actions/permissions', 'permissions');
+                // Data-less decisions: the route constraint closes the name
+                // space, unknown names answer 404 before any controller runs.
+                $actions->withId()->post('transitions/{transition}', 'transition')
+                    ->where('transition', implode('|', AssistantReviewTransition::values()));
             });
 
         $server->resource('assistant-settings', AssistantSettingController::class)
@@ -127,7 +149,7 @@ final class AssistantApiRoutes
         $server->resource('assistant-setting-values', AssistantSettingValueController::class)
             ->only('index', 'show', 'store', 'update', 'destroy')
             ->relationships(static function (Relationships $relationships): void {
-                $relationships->hasOne('assistant')->readOnly();
+                $relationships->hasOne('assistant_version')->readOnly();
                 $relationships->hasOne('setting')->readOnly();
             });
 
@@ -139,5 +161,14 @@ final class AssistantApiRoutes
 
         $server->resource('assistant-feedback', AssistantFeedbackController::class)
             ->only('store');
+
+        // Org-admin submission blocks: a policy-scoped index plus the
+        // collection-level set/lift pair.
+        $server->resource('assistant-submission-blocks', AssistantSubmissionBlockController::class)
+            ->only('index')
+            ->actions(static function (ActionRegistrar $actions): void {
+                $actions->post('actions/block', 'block');
+                $actions->post('actions/unblock', 'unblock');
+            });
     }
 }

@@ -3,19 +3,21 @@ import {test} from 'node:test';
 import {setHawkiApp} from '../../../resources/js/legacy/legacy.js';
 import type {RestApi} from '../../../resources/js/kernel/api/RestApi.js';
 import {
-    AssistantReviewWireSchema,
-    ReviewTargetWireSchema,
-    DRAFT_VERSION,
-    toQueueRow
+    toQueueRow,
+    toReviewTarget,
+    ReviewDetailWireSchema
 } from '../../../resources/js/plugins/assistants/admin/api/schemas.js';
+import {ReviewQueueWireSchema} from '../../../resources/js/plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
 import {
-    listReviewQueue,
     getReviewTarget,
-    submitReviewDecision,
-    rollbackAssistant,
-    mayDecideReviews
+    listReviewQueue,
+    mayDecideReviews,
+    startReview,
+    submitReviewDecision
 } from '../../../resources/js/plugins/assistants/admin/api/reviewClient.js';
 import {mayReviewAssistants, probeReviewPermission} from '../../../resources/js/plugins/assistants/admin/reviewPermission.svelte.js';
+import {ReviewStage} from '../../../resources/js/plugins/assistants/types/assistant/ReviewStage.js';
+import {ReleaseMode} from '../../../resources/js/plugins/assistants/types/assistant/ReleaseMode.js';
 
 /**
  * Fake RestApi: records every call and answers from a mutable handler map.
@@ -42,8 +44,8 @@ setHawkiApp({
             calls.push({method: 'updateResource', resourceType, id, attributes, options});
             return handlers.updateResource?.(resourceType, id, attributes) ?? {};
         },
-        postToResourceAction: async (resourceType: string, action: string, body: unknown) => {
-            calls.push({method: 'postToResourceAction', resourceType, action, body});
+        postToResourceAction: async (resourceType: string, action: string, body: unknown, options?: unknown) => {
+            calls.push({method: 'postToResourceAction', resourceType, action, body, options});
             return handlers.postToResourceAction?.(resourceType, action, body) ?? {};
         },
         getFromResourceAction: async (resourceType: string, action: string, options: unknown) => {
@@ -63,190 +65,236 @@ function installRestApi(next: Record<string, any>) {
     return calls;
 }
 
-test('schemas: a review row parses with its assistant include', () => {
-    const review = AssistantReviewWireSchema.parse({
-        id: '7',
-        status: 'pending',
-        reason: null,
-        created_at: '2026-11-09T10:00:00Z',
-        updated_at: '2026-11-09T10:00:00Z',
-        assistant: {
-            id: '42',
-            name: 'Tutor',
-            handle: '@tutor',
-            release_stage: 'private',
-            requested_release_stage: 'organizational'
-        }
-    });
-
-    const row = toQueueRow(review);
-    assert.equal(row.reviewId, '7');
-    assert.equal(row.assistantId, '42');
-    assert.equal(row.status, 'pending');
-    assert.equal(row.requestedStage, 'organizational');
-    assert.equal(row.name, 'Tutor');
+const detailWire = () => ({
+    id: '77',
+    status: 'in_progress',
+    message: null,
+    requested_release_stage: 'organizational',
+    submitted_at: '2026-12-05T10:00:00Z',
+    reviewed_at: null,
+    created_at: '2026-12-05T09:00:00Z',
+    assistant_version: {
+        id: '11',
+        release_state: 'draft',
+        version: 2,
+        release_stage: 'draft',
+        release_note: 'Second attempt',
+        warning: null,
+        published_at: null,
+        draft_locked: true,
+        name: 'Submitted name',
+        system_prompt: 'Submitted prompt',
+        assistant_user_prompts: [{id: '1', text: 'Hi'}]
+    },
+    assistant: {
+        id: '10',
+        handle: 'my-assistant',
+        draft_locked: true,
+        lock_reason: 'review_pending',
+        created_at: '2026-11-01T10:00:00Z',
+        creator: {id: '5', display_name: 'Ada'},
+        release: {id: '12', release_state: 'release', version: 1, release_stage: 'private', release_note: null, warning: null, published_at: '2026-11-02T10:00:00Z', draft_locked: true},
+        pending_release: null,
+        reviews: [
+            {id: '40', status: 'denied', message: 'Too vague', reviewed_at: '2026-11-20T10:00:00Z'},
+            {id: '77', status: 'in_progress', requested_release_stage: 'organizational'}
+        ]
+    }
 });
 
-test('schemas: a review without the assistant include still maps', () => {
-    const row = toQueueRow(AssistantReviewWireSchema.parse({id: '8', status: 'approved'}));
+test('schemas: a review row parses on its own', () => {
+    const row = ReviewQueueWireSchema.parse({id: '77', status: 'open', created_at: '2026-12-05T09:00:00Z'});
+
+    assert.equal(row.status, ReviewStage.OPEN);
+});
+
+test('schemas: a queue row maps its submission, the identity and the live stage', () => {
+    const row = toQueueRow(
+        ReviewQueueWireSchema.parse({
+            id: '77',
+            status: 'approved',
+            requested_release_stage: 'organizational',
+            submitted_at: '2026-12-05T10:00:00Z',
+            message: null,
+            assistant_version: {id: '11', name: 'Submitted name'},
+            assistant: {
+                id: '10',
+                handle: 'my-assistant',
+                release: {release_stage: 'private'},
+                pending_release: {id: '11'}
+            }
+        })
+    );
+
+    assert.equal(row.id, '77');
+    assert.equal(row.reviewId, '77');
+    assert.equal(row.assistantId, '10');
+    assert.equal(row.name, 'Submitted name');
+    assert.equal(row.handle, 'my-assistant');
+    assert.equal(row.stage, ReleaseMode.PRIVATE);
+    assert.equal(row.requestedStage, ReleaseMode.ORGANIZATIONAL);
+    assert.equal(row.submittedAt, '2026-12-05T10:00:00Z');
+    assert.equal(row.versionId, '11');
+    assert.equal(row.inPreparation, true);
+});
+
+test('schemas: only the review whose own row is the prepared one is in preparation', () => {
+    // One identity, two submissions: the earlier review's release is live, the later one is being prepared.
+    const assistant = {id: '10', handle: 'my-assistant', release: {release_stage: 'organizational'}, pending_release: {id: '15'}};
+
+    const earlier = toQueueRow(ReviewQueueWireSchema.parse({id: '4', status: 'approved', assistant_version: {id: '12'}, assistant}));
+    const later = toQueueRow(ReviewQueueWireSchema.parse({id: '5', status: 'approved', assistant_version: {id: '15'}, assistant}));
+
+    assert.equal(earlier.inPreparation, false);
+    assert.equal(later.inPreparation, true);
+});
+
+test('schemas: the review target is in preparation only while its own row is the prepared one', () => {
+    const wire = detailWire();
+    const prepared = (id: string) => ({...wire.assistant_version, id});
+    const target = (pending: object) => toReviewTarget(
+        ReviewDetailWireSchema.parse({...wire, status: 'approved', assistant: {...wire.assistant, pending_release: pending}})
+    );
+
+    assert.equal(target(prepared('11')).inPreparation, true);
+    // The identity is preparing a later submission's release — not this review's.
+    assert.equal(target(prepared('15')).inPreparation, false);
+});
+
+test('schemas: a queue row without includes still maps', () => {
+    const row = toQueueRow(ReviewQueueWireSchema.parse({id: '77', status: 'open'}));
+
     assert.equal(row.assistantId, '');
-    assert.equal(row.requestedStage, null);
+    assert.equal(row.name, '');
+    assert.equal(row.stage, null);
+    assert.equal(row.inPreparation, false);
 });
 
-test('schemas: the review target parses with review, versions, creator and relation summaries', () => {
-    const target = ReviewTargetWireSchema.parse({
-        id: '42',
-        name: 'Tutor',
-        handle: '@tutor',
-        description: 'd',
-        detail_description: 'dd',
-        system_prompt: 's',
-        greeting: 'g',
-        model: 'gpt-4',
-        max_tokens: 4096,
-        temp: 0.7,
-        top_p: 1,
-        allow_remix: false,
-        allow_model_select: true,
-        release_stage: 'organizational',
-        assistant_review: {id: '7', status: 'pending', reason: null, history: [
-            {status: 'needs_revision', reason: 'Tighten the greeting.', reviewed_at: '2026-11-01T10:00:00+01:00'},
-            {status: 'denied', reason: null, reviewed_at: '2026-11-05T12:30:00+01:00'}
-        ]},
-        assistant_versions: [
-            {id: 'a', text: '', version: 0, changed_keys: ['name'], created_at: '2026-11-09T10:00:00Z', updated_at: '2026-11-09T10:00:00Z'},
-            {id: 'b', text: 'Initial', version: 1, changed_keys: null, created_at: '2026-11-08T10:00:00Z', updated_at: '2026-11-08T10:00:00Z'}
-        ],
-        creator: {id: '5', display_name: 'Jane'},
-        assistant_category: {text: 'assistants.categories.academic_writing'},
-        assistant_tags: [{text: 'essay'}, {text: 'thesis'}],
-        assistant_user_prompts: [{text: 'Help me plan.'}],
-        assistant_setting_values: [{value: 'en', setting: {key: 'language'}}],
-        ai_tools: [{name: 'Web search'}]
-    });
+test('schemas: the review target maps the submitted row, the identity and the newest-first history', () => {
+    const target = toReviewTarget(ReviewDetailWireSchema.parse(detailWire()));
 
-    assert.equal(target.assistant_review!.id, '7');
-    assert.equal(target.assistant_review!.history?.length, 2);
-    assert.equal(target.assistant_review!.history?.[1]?.status, 'denied');
-    assert.equal(target.assistant_review!.history?.[0]?.reason, 'Tighten the greeting.');
-    assert.equal(target.assistant_versions!.length, 2);
-    // The draft row arrives numeric on the wire; the page detects it by its
-    // stringified version.
-    assert.equal(String(target.assistant_versions![0].version), DRAFT_VERSION);
-    assert.equal(target.creator!.display_name, 'Jane');
-    assert.equal(target.detail_description, 'dd');
-    assert.equal(target.assistant_category?.text, 'assistants.categories.academic_writing');
-    assert.equal(target.assistant_setting_values?.[0]?.setting?.key, 'language');
-    assert.equal(target.ai_tools?.[0]?.name, 'Web search');
+    assert.equal(target.review.id, '77');
+    assert.equal(target.review.status, ReviewStage.IN_PROGRESS);
+    assert.equal(target.review.versionId, '11');
+    assert.equal(target.assistant.id, '10');
+    assert.equal(target.assistant.draftLocked, true);
+    assert.equal(target.assistant.lockReason, 'review_pending');
+    assert.equal(target.assistant.creator?.displayName, 'Ada');
+    assert.equal(target.assistant.release?.releaseStage, ReleaseMode.PRIVATE);
+    assert.equal(target.assistant.pendingRelease, null);
+    assert.deepEqual(target.assistant.reviews.map((review) => review.id), ['77', '40']);
+    // The submitted content row, flattened for the read-only step view; the handle is the identity's.
+    assert.equal(target.submitted?.name, 'Submitted name');
+    assert.equal(target.submitted?.release_note, 'Second attempt');
+    assert.equal(target.submitted?.handle, 'my-assistant');
 });
 
-test('client: listReviewQueue queries by status with the assistant include', async () => {
-    const calls = installRestApi({
+test('schemas: a decided review whose row is gone maps without submitted content', () => {
+    // The same identity, but this is its older, decided row — and the row it submitted is gone.
+    const target = toReviewTarget(
+        ReviewDetailWireSchema.parse({...detailWire(), id: '40', status: 'denied', message: 'Too vague', assistant_version: null})
+    );
+
+    assert.equal(target.submitted, null);
+    assert.equal(target.review.message, 'Too vague');
+    assert.equal(target.assistant.reviews.length, 2);
+});
+
+test('client: listReviewQueue queries by status with the queue includes, newest first', async () => {
+    const log = installRestApi({
         getResourceCollection: () =>
             Object.assign(
                 [
-                    {id: '7', status: 'pending', assistant: {id: '42', name: 'Tutor', handle: '@tutor', release_stage: 'private'}}
+                    ReviewQueueWireSchema.parse({
+                        id: '77',
+                        status: 'in_progress',
+                        assistant: {id: '10', release: {release_stage: 'private'}},
+                        assistant_version: {id: '11', name: 'Submitted name'}
+                    })
                 ],
-                {_pagination: {itemCount: 11, page: 1, pages: 1, pageSize: 1, hasNextPage: false, hasPreviousPage: false}}
+                {_pagination: {itemCount: 41}}
             )
     });
 
-    const page = await listReviewQueue('pending', {number: 2, size: 25});
+    const page = await listReviewQueue(ReviewStage.IN_PROGRESS, {number: 2, size: 25});
 
-    const call = calls[0];
-    assert.equal(call.resourceType, 'assistant-reviews');
-    assert.deepEqual(call.options.query.filter, {status: 'pending'});
-    assert.deepEqual(call.options.query.include, ['assistant']);
-    assert.deepEqual(call.options.query.page, {number: 2, size: 25});
-    assert.deepEqual(call.options.query.sort, ['-created_at']);
-
-    assert.equal(page.rows.length, 1);
-    assert.equal(page.rows[0].name, 'Tutor');
-    assert.equal(page.total, 11);
+    assert.equal(log[0]?.resourceType, 'assistant-reviews');
+    assert.deepEqual(log[0]?.options.query.filter, {status: 'in_progress'});
+    assert.deepEqual(log[0]?.options.query.include, ['assistant.creator', 'assistant.release', 'assistant.pending_release', 'assistant_version']);
+    assert.deepEqual(log[0]?.options.query.page, {number: 2, size: 25});
+    assert.deepEqual(log[0]?.options.query.sort, ['-created_at']);
+    assert.equal(log[0]?.options.validateSchema, false);
+    assert.equal(page.total, 41);
+    assert.equal(page.rows[0]?.name, 'Submitted name');
 });
 
 test('client: a null status omits the filter — the All tab', async () => {
-    const calls = installRestApi({
-        getResourceCollection: () => Object.assign([], {_pagination: {itemCount: 0}})
-    });
+    const log = installRestApi({getResourceCollection: () => []});
 
     await listReviewQueue(null, {number: 1, size: 25});
 
-    const query = calls[0].options.query;
-    assert.equal('filter' in query, false);
-    assert.deepEqual(query.include, ['assistant']);
-    assert.deepEqual(query.sort, ['-created_at']);
+    assert.equal('filter' in (log[0]?.options.query ?? {}), false);
 });
 
-test('client: getReviewTarget includes review, versions, creator and relation summaries', async () => {
-    const calls = installRestApi({
-        getResource: () => ({id: '42', name: 'Tutor'})
+test('client: getReviewTarget reads the review with the submitted row and the identity', async () => {
+    const log = installRestApi({getResource: () => detailWire()});
+
+    const target = await getReviewTarget('77');
+
+    assert.equal(log[0]?.resourceType, 'assistant-reviews');
+    assert.equal(log[0]?.id, '77');
+    const include: string[] = log[0]?.options.query.include;
+    assert.ok(include.includes('assistant'));
+    assert.ok(include.includes('assistant.creator'));
+    assert.ok(include.includes('assistant.release'));
+    assert.ok(include.includes('assistant.pending_release'));
+    assert.ok(include.includes('assistant.reviews'));
+    assert.ok(include.includes('assistant_version.assistant_user_prompts'));
+    assert.ok(include.includes('assistant_version.assistant_setting_values.setting'));
+    assert.equal(log[0]?.options.validateSchema, false);
+    assert.equal(target.submitted?.system_prompt, 'Submitted prompt');
+});
+
+test('client: a denial is two requests — the message first, then the transition', async () => {
+    const log = installRestApi({
+        postToResourceAction: (resourceType: string, action: string) => ({data: {id: '77', status: 'denied', assistant_version: {id: '11'}}})
     });
 
-    const target = await getReviewTarget('42');
+    await submitReviewDecision('77', {status: ReviewStage.DENIED, message: '  Too vague  '});
 
-    const call = calls[0];
-    assert.equal(call.resourceType, 'assistants');
-    assert.equal(call.id, '42');
-    assert.deepEqual(call.options.query.include, [
-        'assistant_review',
-        'assistant_versions',
-        'creator',
-        'assistant_category',
-        'assistant_avatar',
-        'assistant_attachments',
-        'assistant_tags',
-        'assistant_user_prompts',
-        'assistant_setting_values.setting',
-        'ai_tools'
-    ]);
-    assert.equal(target.name, 'Tutor');
+    assert.equal(log.length, 2);
+    assert.deepEqual(
+        {method: log[0]?.method, resourceType: log[0]?.resourceType, id: log[0]?.id, attributes: log[0]?.attributes},
+        {method: 'updateResource', resourceType: 'assistant-reviews', id: '77', attributes: {message: 'Too vague'}}
+    );
+    assert.deepEqual(
+        {method: log[1]?.method, resourceType: log[1]?.resourceType, action: log[1]?.action},
+        {method: 'postToResourceAction', resourceType: 'assistant-reviews', action: '77/transitions/deny?include=assistant_version'}
+    );
 });
 
-test('client: submitReviewDecision patches the review resource', async () => {
-    const calls = installRestApi({});
+test('client: an approval without a note is the transition alone', async () => {
+    const log = installRestApi({postToResourceAction: () => ({data: {id: '77', status: 'approved'}})});
 
-    await submitReviewDecision('7', {status: 'denied', reason: 'Not ready'});
+    await submitReviewDecision('77', {status: ReviewStage.APPROVED});
 
-    const call = calls[0];
-    assert.equal(call.method, 'updateResource');
-    assert.equal(call.resourceType, 'assistant-reviews');
-    assert.equal(call.id, '7');
-    assert.deepEqual(call.attributes, {status: 'denied', reason: 'Not ready'});
+    assert.equal(log.length, 1);
+    assert.equal(log[0]?.action, '77/transitions/approve?include=assistant_version');
 });
 
-test('client: submitReviewDecision omits an empty reason', async () => {
-    const calls = installRestApi({});
+test('client: taking a submission into review is the open transition', async () => {
+    const log = installRestApi({postToResourceAction: () => ({data: {id: '77', status: 'in_progress'}})});
 
-    await submitReviewDecision('7', {status: 'approved'});
+    await startReview('77');
 
-    assert.deepEqual(calls[0].attributes, {status: 'approved'});
-});
-
-test('client: rollbackAssistant posts the action with the version', async () => {
-    const calls = installRestApi({});
-
-    await rollbackAssistant('42', 1.0);
-
-    const call = calls[0];
-    assert.equal(call.method, 'postToResourceAction');
-    assert.equal(call.resourceType, 'assistants');
-    assert.equal(call.action, '42/actions/rollback');
-    assert.deepEqual(call.body, {
-        data: {type: 'assistants', id: '42', attributes: {version: 1.0}}
-    });
+    assert.equal(log[0]?.action, '77/transitions/open?include=assistant_version');
+    assert.equal(log[0]?.resourceType, 'assistant-reviews');
 });
 
 test('client: mayDecideReviews probes the class-level updateAny verdict', async () => {
-    const calls = installRestApi({
-        getFromResourceAction: () => ({data: {updateAny: 'ALLOWED'}})
-    });
+    installRestApi({getFromResourceAction: () => ({data: {updateAny: 'ALLOWED'}})});
 
     assert.equal(await mayDecideReviews(), true);
-
-    const call = calls[0];
-    assert.equal(call.resourceType, 'assistant-reviews');
-    assert.equal(call.action, 'actions/permissions');
 });
 
 test('client: a denied updateAny verdict maps to false', async () => {
@@ -256,7 +304,7 @@ test('client: a denied updateAny verdict maps to false', async () => {
 });
 
 test('store: probing stores the verdict once; unauthenticated apps never probe', async () => {
-    const calls = installRestApi({
+    const log = installRestApi({
         getFromResourceAction: () => ({data: {updateAny: 'ALLOWED'}})
     });
     const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -265,16 +313,16 @@ test('store: probing stores the verdict once; unauthenticated apps never probe',
 
     probeReviewPermission({connection: {isAuthenticated: false}} as never);
     await tick();
-    assert.equal(calls.length, 0);
+    assert.equal(log.length, 0);
     assert.equal(mayReviewAssistants(), null);
 
     probeReviewPermission({connection: {isAuthenticated: true}} as never);
     await tick();
-    assert.equal(calls.length, 1);
+    assert.equal(log.length, 1);
     assert.equal(mayReviewAssistants(), true);
 
     // Idempotent per session: a second probe does not refetch.
     probeReviewPermission({connection: {isAuthenticated: true}} as never);
     await tick();
-    assert.equal(calls.length, 1);
+    assert.equal(log.length, 1);
 });

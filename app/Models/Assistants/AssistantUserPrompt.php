@@ -11,10 +11,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * @property Assistant $assistant
- * @property int       $assistant_id
- * @property int       $id
- * @property string    $text
+ * @property AssistantVersion $assistantVersion
+ * @property int              $assistant_version_id
+ * @property int              $id
+ * @property string           $text
  */
 #[Table('assistant_user_prompts')]
 #[UsePolicy(AssistantUserPromptPolicy::class)]
@@ -25,10 +25,10 @@ class AssistantUserPrompt extends Model
     ];
 
     /**
-     * @return BelongsTo<Assistant, $this>
+     * @return BelongsTo<AssistantVersion, $this>
      */
-    public function assistant(): BelongsTo
+    public function assistantVersion(): BelongsTo
     {
-        return $this->belongsTo(Assistant::class);
+        return $this->belongsTo(AssistantVersion::class, 'assistant_version_id');
     }
 }

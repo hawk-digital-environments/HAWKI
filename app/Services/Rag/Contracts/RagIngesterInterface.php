@@ -6,6 +6,7 @@ namespace App\Services\Rag\Contracts;
 
 use App\Services\Rag\Values\FileIngestionPayload;
 use App\Services\Rag\Values\FileIngestionResult;
+use App\Services\Rag\Values\RagDatasetRemoval;
 use App\Services\Rag\Values\RagIngestionCheck;
 use App\Services\Rag\Values\TextIngestionPayload;
 use App\Services\Rag\Values\TextIngestionResult;
@@ -13,9 +14,11 @@ use App\Services\Rag\Values\TextIngestionResult;
 /**
  * Backend-agnostic ingestion contract for RAG systems.
  *
- * One dataset (= vector store) per assistant, named `{dataset_prefix}{assistant-id}`
- * (e.g. `assistant_42`). Documents are keyed by the attachment uuid as the
- * external document id, so a re-ingest replaces the previous version.
+ * A dataset (= vector store) is named by its owner; an assistant has one per
+ * content row, `{dataset_prefix}{assistant-id}-{version-row-id}` (e.g.
+ * `assistant_42-7`). A re-ingest replaces the previous version of a document,
+ * which is addressed by the backend-assigned handle the caller persists
+ * (`rag_document_id`); the attachment uuid remains the legacy fallback.
  *
  * Implementations encapsulate everything backend-specific — wire formats,
  * status vocabularies, and polling mechanics. `ingest()` returns an opaque
@@ -69,4 +72,12 @@ interface RagIngesterInterface
      * by the caller.
      */
     public function deleteDocument(string $datasetId, string $externalDocumentId): bool;
+
+    /**
+     * Removes a dataset with all of its documents from the RAG server.
+     * Best-effort like {@see deleteDocument()}: it never throws, and the
+     * result tells a dataset that is already gone apart from one the server
+     * refused to remove.
+     */
+    public function deleteDataset(string $datasetId): RagDatasetRemoval;
 }

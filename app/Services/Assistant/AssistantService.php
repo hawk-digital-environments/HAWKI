@@ -10,11 +10,22 @@ use App\Services\Assistant\Config\AssistantConfig;
 use App\Services\Assistant\Events\AssistantAttachmentStoredEvent;
 use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
+use App\Services\Assistant\Events\AssistantReviewSubmittedEvent;
+use App\Services\Assistant\Exceptions\AssistantDraftMissingException;
+use App\Services\Assistant\Exceptions\AssistantReleaseDemotionException;
+use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
+use App\Services\Assistant\Exceptions\AssistantReleaseReviewGatedException;
+use App\Services\Assistant\Exceptions\AssistantReleaseRowMissingException;
+use App\Services\Assistant\Exceptions\AssistantSubmissionBlockedException;
 use App\Services\Assistant\Exceptions\InvalidShareLinkException;
+use App\Services\Assistant\Exceptions\OrganizationNotFoundException;
 use App\Services\Assistant\Repositories\AssistantAttachmentRepository;
+use App\Services\Assistant\Repositories\AssistantDraftRepository;
 use App\Services\Assistant\Repositories\AssistantOrganizationRepository;
 use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
+use App\Services\Assistant\Repositories\AssistantSubmissionBlockRepository;
+use App\Services\Assistant\Values\AssistantReleaseResult;
 use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use App\Services\Assistant\Values\AssistantShare;
@@ -26,17 +37,21 @@ use App\Services\Storage\Values\StoredFileCategory;
 use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Container\Attributes\Singleton;
 use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
-use Illuminate\Database\DatabaseManager;
 
-#[Singleton()]
+/**
+ * @api
+ */
+#[Singleton]
 readonly class AssistantService
 {
     public function __construct(
         private AssistantRepository $repository,
+        private AssistantDraftService $draftService,
+        private AssistantDraftRepository $draftRepository,
         private AssistantOrganizationRepository $organizationRepository,
         private AssistantReviewRepository $reviewRepository,
-        private AssistantVersionService $versionService,
-        private DatabaseManager $db,
+        private AssistantReleasePipeline $pipeline,
+        private AssistantSubmissionBlockRepository $blockRepository,
         private EventDispatcher $events,
         private FileStorageService $fileStorage,
         private AssistantAttachmentRepository $assistantAttachmentRepository,
@@ -47,37 +62,37 @@ readonly class AssistantService
 
     public function remix(Assistant $source, User $creator, ?int $organizationId = null): Assistant
     {
-        return $this->db->transaction(function () use ($source, $creator, $organizationId): Assistant {
-            $source->load(['assistantUserPrompts', 'ai_tools', 'assistantTags', 'assistantVersions']);
-
+        return $this->draftRepository->transaction(function () use ($source, $creator, $organizationId): Assistant {
             $resolvedOrgId = null !== $organizationId
                 ? ($this->organizationRepository->getForUserById($creator, $organizationId)->id
-                    ?? throw \App\Services\Assistant\Exceptions\OrganizationNotFoundException::forUserAndId($creator, $organizationId))
+                    ?? throw OrganizationNotFoundException::forUserAndId($creator, $organizationId))
                 : $this->organizationRepository->getForUser($creator)?->id;
 
+            $sourceRelease = $this->repository->releaseRow($source->id);
             $clone = $this->repository->clone($source, $creator->id, $resolvedOrgId);
+            $cloneDraft = $this->repository->draftRow($clone->id);
 
-            $clone->assistantUserPrompts()->createMany($source->assistantUserPrompts->map(static fn ($prompt) => ['text' => $prompt->text])->toArray());
+            if (null !== $sourceRelease && null !== $cloneDraft) {
+                $this->draftRepository->cloneChildren($sourceRelease, $cloneDraft, includeAttachments: false, includeTools: false);
 
-            $clone->assistantTags()->attach($source->assistantTags->pluck('id')->toArray());
-
-            $sourceCreator = $source->creator;
-
-            if (null !== $sourceCreator && $this->organizationRepository->usersShareOrganization($creator, $sourceCreator)) {
-                $this->repository->syncTools($clone, $source->ai_tools->pluck('id')->toArray());
-                $this->repository->copyCapabilities($clone, $source);
+                // Tools and capabilities travel with the remix only when the
+                // remixing user shares an organization with the source creator.
+                $sourceCreator = $source->creator;
+                if (null !== $sourceCreator && $this->organizationRepository->usersShareOrganization($creator, $sourceCreator)) {
+                    $this->repository->syncTools($cloneDraft, $sourceRelease->ai_tools->pluck('id')->all());
+                    $this->repository->copyCapabilities($cloneDraft, $sourceRelease);
+                }
             }
 
-            // A remix starts a fresh version history — the created event seeds
-            // its own working draft (a remix is a new assistant, not a lineage).
+            $clone->load('draft');
 
-            // Knowledge files are NOT remixed.
-            // Each assistant owns its own files (and later its own RAG dataset), so the
-            // clone starts with an empty knowledge base.
-            // Otherwise a remix would need to trigger a rag workflow.
-            $this->events->dispatch(new AssistantCreatedEvent($clone));
+            // Knowledge files are NOT remixed: each assistant owns its own
+            // files (and its own RAG dataset), so the clone starts empty.
+            $this->draftRepository->afterCommit(function () use ($clone): void {
+                $this->events->dispatch(new AssistantCreatedEvent($clone));
+            });
 
-            return $this->repository->loadRelations($clone, ['assistantUserPrompts', 'ai_tools', 'assistantTags', 'assistantVersions']);
+            return $clone;
         });
     }
 
@@ -140,119 +155,136 @@ readonly class AssistantService
         $this->repository->invalidateShareLinks($assistant);
     }
 
-    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null): Assistant
+    public function release(Assistant $assistant, AssistantReleaseStage $target, ?string $note = null, ?User $actor = null): AssistantReleaseResult
     {
-        return $this->db->transaction(function () use ($assistant, $target, $note): Assistant {
-            // Re-load inside the transaction under a row lock so concurrent
-            // release()/approve()/deny() calls serialise on the same assistant.
-            $locked = Assistant::whereKey($assistant->id)->lockForUpdate()->first();
+        return $this->draftRepository->transaction(function () use ($assistant, $target, $note, $actor): AssistantReleaseResult {
+            $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
 
-            if (null === $locked) {
-                return $assistant;
+            $subjectUser = $actor ?? $locked->creator;
+            if (null !== $subjectUser) {
+                $block = $this->blockRepository->findActiveForUser($subjectUser);
+                if (null !== $block) {
+                    throw AssistantSubmissionBlockedException::forReason($block->reason);
+                }
             }
 
-            // Refresh the in-memory state from the locked row, then run the
-            // transition logic against the freshest stage/review values.
-            $assistant->setRawAttributes($locked->getAttributes());
-            $assistant->load('assistantReview');
+            $this->draftService->assertDraftUnlocked($locked->id);
 
-            $oldStage = $assistant->release_stage;
-            $review = $assistant->assistantReview;
-
-            // A denied review makes the release below a no-op — and skips the
-            // freeze so a blocked release cannot overwrite the frozen draft.
-            $isDenied = null !== $review && AssistantReviewStatus::DENIED === $review->status;
-
-            // Every submit freezes the current state onto the working draft
-            // (overwrite semantics: the review judges exactly what was submitted).
-            if (!$isDenied) {
-                $this->versionService->freeze($assistant, $note);
+            $draft = $this->repository->draftRow($locked->id);
+            if (null === $draft) {
+                throw AssistantDraftMissingException::forAssistant($locked->id);
             }
 
-            // Draft / private are freely settable: publish immediately and drop
-            // any pending publication request.
-            if (!$target->isPublic()) {
-                return $this->applyStageChange($assistant, $target);
+            // Unpublish (org admin) is the only demotion: a private target never replaces a public release.
+            $live = $this->repository->releaseRow($locked->id);
+            if (AssistantReleaseStage::PRIVATE === $target && null !== $live && $live->release_stage->isPublic()) {
+                throw AssistantReleaseDemotionException::forAssistant($locked->id);
             }
 
-            // A denied review blocks publication entirely; the request validator
-            // is the primary gate. It's a noop here.
-            if ($isDenied) {
-                return $assistant;
+            $draft->release_note = $note;
+            $draft->save();
+
+            if ($target->isPublic()) {
+                $review = $this->reviewRepository->create([
+                    'assistant_id' => $locked->id,
+                    'assistant_version_id' => $draft->id,
+                    'status' => AssistantReviewStatus::OPEN,
+                    'requested_release_stage' => $target,
+                    'submitted_at' => $this->clock->now(),
+                ]);
+
+                $this->draftRepository->afterCommit(function () use ($locked, $review): void {
+                    $this->events->dispatch(new AssistantReviewSubmittedEvent($locked, $review));
+                });
+
+                return AssistantReleaseResult::underReview($locked, $review);
             }
 
-            // Downward or same-level public moves (e.g. federated -> organizational)
-            // reduce exposure and need no approval.
-            $isUpward = $target->order() > $oldStage->order();
+            // Private target skips review and enters the same async release pipeline.
+            $approved = $this->pipeline->start($locked, $draft, AssistantReleaseStage::PRIVATE);
 
-            if (!$isUpward) {
-                return $this->applyStageChange($assistant, $target);
-            }
-
-            // Upward move into a broader public stage: always a fresh review,
-            // regardless of any previous approval. An approved review only
-            // represents a current state while the assistant is public — once
-            // it has fallen back to private, the record is history and never
-            // takes effect by itself.
-            //
-            // Record the desired stage and (re)open the review as pending. The
-            // assistant stays at its current stage (a draft moves to private)
-            // until an admin approves it.
-            // Reopening starts a fresh round, so a previous denial reason is
-            // cleared — a resubmission after NEEDS_REVISION is judged on its
-            // own merits.
-            $this->reviewRepository->updateOrCreateForAssistant(
-                $assistant->id,
-                ['status' => AssistantReviewStatus::PENDING->value, 'reason' => null],
-            );
-            $this->repository->setRequestedReleaseStage($assistant, $target);
-
-            // A submitted draft waits for approval as private, so its creator can already use it.
-            if (AssistantReleaseStage::DRAFT === $oldStage) {
-                $this->repository->setReleaseStage($assistant, AssistantReleaseStage::PRIVATE);
-                $this->events->dispatch(new AssistantReleaseStageChangedEvent($assistant, $oldStage, AssistantReleaseStage::PRIVATE));
-            }
-
-            return $assistant;
+            return AssistantReleaseResult::preparing($locked, $approved);
         });
     }
 
     /**
-     * On review approval, promote the assistant to its previously requested
-     * public stage, if any. Clears the request and dispatches the release
-     * status event.
+     * Org-admin demotion: lowers the live release row's stage to private
+     * without touching content, draft, or review rows.
      */
-    public function promoteRequested(Assistant $assistant): Assistant
+    public function unpublish(Assistant $assistant, ?string $note = null): void
     {
-        $requested = $assistant->requested_release_stage;
+        $this->draftRepository->transaction(function () use ($assistant, $note): void {
+            $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
+            $release = $this->repository->releaseRow($locked->id);
+            if (null === $release) {
+                throw AssistantReleaseRowMissingException::forAssistant($locked->id);
+            }
 
-        if (!$requested instanceof AssistantReleaseStage || !\in_array($requested, AssistantReleaseStage::publiclyVisibleCases(), true)) {
-            return $assistant;
+            $oldStage = $release->release_stage;
+            if ($this->repository->setReleaseStage($release, AssistantReleaseStage::PRIVATE)) {
+                $this->draftRepository->afterCommit(function () use ($locked, $oldStage, $note): void {
+                    $this->events->dispatch(new AssistantReleaseStageChangedEvent($locked, $oldStage, AssistantReleaseStage::PRIVATE, $note));
+                });
+            }
+        });
+    }
+
+    /**
+     * Private-path abort: deletes the approved row and unlocks the draft.
+     * Deflects when an approved review gates the release (reviewer's abort
+     * transition owns the public path).
+     */
+    public function abortRelease(Assistant $assistant, ?User $actor = null): void
+    {
+        $this->draftRepository->transaction(function () use ($assistant, $actor): void {
+            $locked = $this->repository->lockForUpdate($assistant) ?? $assistant;
+            $approved = $this->repository->approvedRow($locked->id);
+            if (null === $approved) {
+                throw AssistantReleaseNotInPreparationException::forAssistant($locked->id);
+            }
+
+            if ($this->reviewRepository->hasApprovedReviewForVersion($locked->id, $approved->id)) {
+                throw AssistantReleaseReviewGatedException::forAssistant($locked->id);
+            }
+
+            $this->pipeline->abort($approved, $actor);
+        });
+    }
+
+    /**
+     * Deletes one knowledge file of the identity's draft row (the only
+     * editable surface) — guarded by the derived draft lock.
+     */
+    public function deleteAttachment(Assistant $assistant, string $uuid): void
+    {
+        $this->draftService->assertDraftUnlocked($assistant->id);
+
+        $draft = $this->repository->draftRow($assistant->id);
+        if (null === $draft) {
+            throw AssistantDraftMissingException::forAssistant($assistant->id);
         }
 
-        return $this->applyStageChange($assistant, $requested);
+        $this->assistantAttachmentRepository->findOnByUuid($draft, $uuid)->delete();
     }
 
     /**
-     * On review denial, push the assistant back to private and clear any
-     * pending publication request. Dispatches the release status event.
-     */
-    public function revokeRelease(Assistant $assistant): Assistant
-    {
-        return $this->applyStageChange($assistant, AssistantReleaseStage::PRIVATE);
-    }
-
-    /**
-     * Handle upload of an attachment for an assistant.
+     * Handle upload of an attachment for an assistant's draft row.
      */
     public function uploadAttachment(FileReference $file, Assistant $assistant, User $user): void
     {
+        $this->draftService->assertDraftUnlocked($assistant->id);
+
+        $draft = $this->repository->draftRow($assistant->id);
+        if (null === $draft) {
+            throw AssistantDraftMissingException::forAssistant($assistant->id);
+        }
+
         $storedFile = $this->fileStorage->store(
             file: $file,
             category: StoredFileCategory::ASSISTANT,
         );
-        $assistantAttachment = $this->assistantAttachmentRepository->assignToAssistant(
-            assistant: $assistant,
+        $assistantAttachment = $this->assistantAttachmentRepository->assignToDraft(
+            draft: $draft,
             file: $storedFile,
             user: $user,
         );
@@ -260,23 +292,5 @@ readonly class AssistantService
         if (null !== $assistantAttachment) {
             $this->events->dispatch(new AssistantAttachmentStoredEvent($assistant, $assistantAttachment, $user));
         }
-    }
-
-    /**
-     * Applies a release stage transition: sets the stage, clears any pending
-     * request, and dispatches the release status event when the stage actually
-     * changed.
-     */
-    private function applyStageChange(Assistant $assistant, AssistantReleaseStage $target): Assistant
-    {
-        $oldStage = $assistant->release_stage;
-        $changed = $this->repository->setReleaseStage($assistant, $target);
-        $this->repository->clearRequestedReleaseStage($assistant);
-
-        if ($changed) {
-            $this->events->dispatch(new AssistantReleaseStageChangedEvent($assistant, $oldStage, $target));
-        }
-
-        return $assistant;
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Assistant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Assistant\AbortReleaseAssistantRequest;
 use App\Http\Requests\Assistant\AddFavoriteAssistantRequest;
 use App\Http\Requests\Assistant\AssistantHandlesRequest;
 use App\Http\Requests\Assistant\CreateShareLinkAssistantRequest;
@@ -15,21 +16,23 @@ use App\Http\Requests\Assistant\RedeemShareLinkAssistantRequest;
 use App\Http\Requests\Assistant\RemixAssistantRequest;
 use App\Http\Requests\Assistant\RemoveFavoriteAssistantRequest;
 use App\Http\Requests\Assistant\SyncSharesAssistantRequest;
+use App\Http\Requests\Assistant\UnpublishAssistantRequest;
 use App\Http\Requests\Assistant\UploadAssistantAttachmentRequest;
 use App\JsonApi\V1\Assistants\AssistantQuery;
 use App\JsonApi\V1\Assistants\AssistantRequest;
 use App\JsonApi\V1\Assistants\ReleaseAssistantRequest;
-use App\JsonApi\V1\Assistants\RollbackAssistantRequest;
 use App\Models\Assistants\Assistant;
+use App\Policies\AssistantPolicy;
 use App\Policies\Traits\AuthorizesSensitiveIncludesTrait;
+use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\AssistantService;
-use App\Services\Assistant\AssistantVersionService;
+use App\Services\Assistant\Exceptions\AssistantHandleLockedException;
 use App\Services\Assistant\Events\AssistantCreatedEvent;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Assistant\Repositories\AssistantRepository;
-use App\Services\Assistant\Values\AssistantReleaseStage;
 use App\Services\Assistant\Values\AssistantShare;
 use App\Services\Storage\Values\FileReference;
+use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
 use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,73 +59,87 @@ class AssistantController extends Controller
 
     public function __construct(
         private readonly AssistantService $assistantService,
-        private readonly AssistantVersionService $versionService,
-        private readonly \Illuminate\Contracts\Events\Dispatcher $events,
+        private readonly AssistantDraftService $draftService,
+        private readonly AssistantRepository $assistantRepository,
+        private readonly EventDispatcher $events,
     ) {
     }
 
     /**
-     * Override json api life cycle hook to register create events.
-     * Details: https://laraveljsonapi.io/5.x/routing/controllers.html#store.
+     * A new identity is born with its empty draft row — the builder's
+     * editable surface — and announces itself.
      */
     public function created(Assistant $assistant, AssistantRequest $request, AssistantQuery $query): void
     {
+        $this->draftService->createEmpty($assistant);
+
+        // The framework loaded the include paths before this hook ran; the
+        // draft row did not exist yet.
+        $assistant->unsetRelation('draft')->load('draft');
+
         $this->events->dispatch(new AssistantCreatedEvent($assistant));
+    }
+
+    /**
+     * The handle is writable while the assistant drafts. From the moment a
+     * release is initiated it is frozen: the write is rejected with the cause
+     * (`review_pending`, `release_in_preparation`, `released`) before
+     * anything is validated or written.
+     */
+    public function updating(Assistant $assistant, AssistantRequest $request, $query): void
+    {
+        if (!\in_array('handle', $request->writtenAttributeKeys(), true)) {
+            return;
+        }
+
+        $reason = $this->assistantRepository->handleLockReason((int) $assistant->getKey());
+
+        if (null !== $reason) {
+            throw AssistantHandleLockedException::forReason($reason);
+        }
     }
 
     /**
      * Gate sensitive relationship include paths on the show endpoint. The
      * framework only authorises dedicated related/relationship URLs, not the
      * ?include query parameter, so a viewer who can `view` the assistant
-     * would otherwise receive privileged children inline. Delegated to
-     * {@see AuthorizesSensitiveIncludesTrait::authorizeSensitiveIncludes()}.
+     * would otherwise receive privileged children inline.
      *
      * `is_favorite` is hydrated centrally by the schema's `loaderFor` hook
      * and needs no controller-side work on this path.
      */
     public function read(Assistant $assistant, Request $request): void
     {
-        $roots = collect(explode(',', (string) $request->query('include', '')))
+        $paths = collect(explode(',', (string) $request->query('include', '')))
             ->filter()
-            ->map(static fn (string $path) => explode('.', $path)[0])
+            ->values()
             ->all();
 
-        $this->authorizeSensitiveIncludes($assistant, $roots);
+        foreach ($paths as $path) {
+            $this->authorizeIncludePath($assistant, explode('.', $path));
+        }
     }
 
     /**
-     * Override for json api life cycle hook to toggle update events.
-     * Details see: https://laraveljsonapi.io/5.x/routing/controllers.html#update.
+     * Every sensitive segment of one include path: the root against the
+     * identity, and the segment below a content row against that row.
+     *
+     * @param list<string> $segments
      */
-    public function updated(Assistant $assistant, AssistantRequest $request, AssistantQuery $query): void
+    private function authorizeIncludePath(Assistant $assistant, array $segments): void
     {
-        $changedKeys = array_values(array_filter(
-            array_keys($assistant->getChanges()),
-            static fn (string $key) => 'updated_at' !== $key,
-        ));
+        $this->authorizeSensitiveIncludes($assistant, [$segments[0]]);
 
-        $validated = $request->validated();
+        $rowRelation = AssistantPolicy::CONTENT_ROW_RELATIONS[$segments[0]] ?? null;
 
-        if (isset($validated['assistant_tags'])) {
-            $changedKeys[] = 'assistant_tags';
+        if (null === $rowRelation || \count($segments) < 2) {
+            return;
         }
 
-        if (isset($validated['ai_tools'])) {
-            $changedKeys[] = 'ai_tools';
-        }
+        $row = $assistant->{$rowRelation};
 
-        // Child resources (assistant_user_prompts, assistant_setting_values,
-        // assistant_attachments) own their change-events: each child endpoint
-        // dispatches AssistantUpdatedEvent with its own changed key. The main
-        // PATCH only carries scalar/vector fields of the Assistant itself.
-        // NOTE: avatar changes are intentionally ignored (no version bump) —
-        // see AssistantAvatarController.
-
-        if ([] !== $changedKeys) {
-            $this->events->dispatch(new AssistantUpdatedEvent(
-                $assistant,
-                $changedKeys,
-            ));
+        if (null !== $row) {
+            $this->authorizeSensitiveIncludes($row, [$segments[1]]);
         }
     }
 
@@ -144,8 +161,9 @@ class AssistantController extends Controller
     }
 
     /**
-     * Request a release stage for the assistant.
-     * For public assistants this triggers a review process.
+     * Request a release: a public target opens a review, a private target
+     * starts the release pipeline. The response refetches the identity and
+     * links the outcome in `meta`.
      *
      * @return DataResponse
      */
@@ -155,25 +173,40 @@ class AssistantController extends Controller
         StoreContract $store,
         Assistant $assistant,
     ): Responsable {
-        $assistant = $this->assistantService->release($assistant, $request->releaseStage(), $request->note());
+        $outcome = $this->assistantService->release($assistant, $request->releaseStage(), $request->note(), $request->user());
+
+        return $this->refetchedResponse($route, $store, $outcome->assistant)->withMeta($outcome->toArray());
+    }
+
+    /**
+     * Org-admin demotion: the release row's stage drops to private; content,
+     * draft, and review rows stay untouched.
+     *
+     * @return DataResponse
+     */
+    public function unpublish(
+        UnpublishAssistantRequest $request,
+        Route $route,
+        StoreContract $store,
+        Assistant $assistant,
+    ): Responsable {
+        $this->assistantService->unpublish($assistant, $request->note());
 
         return $this->refetchedResponse($route, $store, $assistant);
     }
 
     /**
-     * Restore an earlier published version of the assistant. Every version
-     * above the target is deleted, the target's frozen state is restored, and
-     * the working draft restarts from it.
+     * Author or org admin: stop a private release in preparation.
      *
      * @return DataResponse
      */
-    public function rollback(
-        RollbackAssistantRequest $request,
+    public function abortRelease(
+        AbortReleaseAssistantRequest $request,
         Route $route,
         StoreContract $store,
         Assistant $assistant,
     ): Responsable {
-        $assistant = $this->versionService->rollback($assistant, $request->version());
+        $this->assistantService->abortRelease($assistant, $request->user());
 
         return $this->refetchedResponse($route, $store, $assistant);
     }
@@ -309,11 +342,11 @@ class AssistantController extends Controller
     }
 
     /**
-     * Upload an attachment file for the assistant. The file content is extracted
-     * with the fileconverter and stored permanently.
-     * It is linked to the assistant via the dedicated assistant_attachments
-     * table; its extracted text content is later injected into the assistant's
-     * system prompt by AssistantPromptComposer.
+     * Upload a knowledge file for the assistant's draft row. The file content
+     * is extracted with the fileconverter and stored permanently; it is linked
+     * to the draft row via the assistant_attachments table, and its extracted
+     * text is injected into the composed system prompt by
+     * AssistantPromptComposer.
      */
     public function uploadAttachment(
         UploadAssistantAttachmentRequest $request,
@@ -327,15 +360,14 @@ class AssistantController extends Controller
             $request->user(),
         );
 
-        if ($this->shouldNotifyUpdate($assistant)) {
-            $this->events->dispatch(new AssistantUpdatedEvent($assistant, ['attachments']));
-        }
+        $this->recordAttachmentUpdate($assistant);
 
         return $this->refetchedResponse($route, $store, $assistant);
     }
 
     /**
-     * Delete an attachment (and its underlying stored file) from the assistant.
+     * Delete a knowledge file (and its underlying stored file) from the
+     * draft row.
      *
      * @return DataResponse
      */
@@ -345,13 +377,9 @@ class AssistantController extends Controller
         StoreContract $store,
         Assistant $assistant,
     ): Responsable|Response {
-        $attachment = $assistant->assistantAttachments()->where('uuid', $request->fileId())->firstOrFail();
+        $this->assistantService->deleteAttachment($assistant, $request->fileId());
 
-        $attachment->delete();
-
-        if ($this->shouldNotifyUpdate($assistant)) {
-            $this->events->dispatch(new AssistantUpdatedEvent($assistant, ['attachments']));
-        }
+        $this->recordAttachmentUpdate($assistant);
 
         return $this->refetchedResponse($route, $store, $assistant);
     }
@@ -374,14 +402,12 @@ class AssistantController extends Controller
         return DataResponse::make($assistant)->withQueryParameters($query);
     }
 
-    /**
-     * The rule that update events should be propagated to workflows for
-     * assistants that have been released to the community.
-     */
-    private function shouldNotifyUpdate(Assistant $assistant): bool
+    private function recordAttachmentUpdate(Assistant $assistant): void
     {
-        $skipStages = [AssistantReleaseStage::DRAFT, AssistantReleaseStage::PRIVATE];
+        $draft = $this->assistantRepository->draftRow($assistant->id);
 
-        return !\in_array($assistant->release_stage, $skipStages, true);
+        if (null !== $draft) {
+            $this->events->dispatch(new AssistantUpdatedEvent($draft, ['assistant_attachments']));
+        }
     }
 }

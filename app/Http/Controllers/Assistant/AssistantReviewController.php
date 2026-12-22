@@ -6,20 +6,24 @@ namespace App\Http\Controllers\Assistant;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Assistant\AssistantReviewPermissionsRequest;
+use App\Http\Requests\Assistant\ReviewTransitionAssistantRequest;
 use App\Models\Assistants\AssistantReview;
 use App\Services\Assistant\AssistantReviewService;
-use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\Assistant\Values\AssistantReviewTransition;
+use Illuminate\Contracts\Support\Responsable;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use LaravelJsonApi\Contracts\Routing\Route;
+use LaravelJsonApi\Contracts\Store\Store as StoreContract;
+use LaravelJsonApi\Core\Responses\DataResponse;
 use LaravelJsonApi\Laravel\Http\Controllers\Actions;
+use LaravelJsonApi\Laravel\Http\Requests\ResourceQuery;
 
 class AssistantReviewController extends Controller
 {
     use Actions\FetchMany;
+    use Actions\FetchOne;
     use Actions\Update;
-    private ?AssistantReviewStatus $preUpdateStatus = null;
-    private ?string $preUpdateReason = null;
 
     public function __construct(private readonly AssistantReviewService $reviewService)
     {
@@ -40,35 +44,34 @@ class AssistantReviewController extends Controller
     }
 
     /**
-     * Capture the pre-update status to detect transitions in updated().
+     * A data-less review transition. Evaluation order: policy (403) ran in
+     * the request; the service checks the record conditions (422) before the
+     * machine decides legality (422) — nothing is written before all pass.
      *
-     * @param mixed $request
-     * @param mixed $query
+     * @return DataResponse
      */
-    public function updating(AssistantReview $review, $request, $query): void
-    {
-        // The status attribute is cast to AssistantReviewStatus on the model;
-        // getOriginal returns the pre-fill value as the same enum (Laravel
-        // honours casts for originals).
-        $original = $review->getOriginal('status');
-        $this->preUpdateStatus = $original instanceof AssistantReviewStatus ? $original : null;
-        $this->preUpdateReason = $review->getOriginal('reason');
-    }
+    public function transition(
+        ReviewTransitionAssistantRequest $request,
+        Route $route,
+        StoreContract $store,
+        AssistantReview $assistant_review,
+    ): Responsable {
+        $actor = $request->user();
 
-    /**
-     * React to review status transitions by delegating to the review service,
-     * which promotes the assistant on approval and demotes it on denial. The
-     * acting reviewer (and optional denial reason) is forwarded so the audit
-     * trail records who made the decision. Transition detection lives in
-     * {@see AssistantReviewService::applyStatusTransition()}.
-     *
-     * @param mixed $request
-     * @param mixed $query
-     */
-    public function updated(AssistantReview $review, $request, $query): void
-    {
-        $reviewer = $request instanceof Request ? $request->user() : null;
+        $review = match ($request->transition()) {
+            AssistantReviewTransition::OPEN => $this->reviewService->open($assistant_review, $actor),
+            AssistantReviewTransition::APPROVE => $this->reviewService->approve($assistant_review, $actor),
+            AssistantReviewTransition::DENY => $this->reviewService->deny($assistant_review, $actor),
+            AssistantReviewTransition::CANCEL => $this->reviewService->cancel($assistant_review, $actor),
+            AssistantReviewTransition::ABORT => $this->reviewService->abort($assistant_review, $actor),
+        };
 
-        $this->reviewService->applyStatusTransition($review, $this->preUpdateStatus, $reviewer, $this->preUpdateReason);
+        $query = ResourceQuery::queryOne($route->resourceType());
+
+        $review = $store->queryOne($route->resourceType(), $review)
+            ->withQuery($query)
+            ->first();
+
+        return DataResponse::make($review)->withQueryParameters($query);
     }
 }

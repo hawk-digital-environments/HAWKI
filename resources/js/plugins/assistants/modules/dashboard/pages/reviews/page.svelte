@@ -7,6 +7,7 @@
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {createAssistantListContext} from "$plugins/assistants/modules/dashboard/contexts/AssistantListContext.svelte.js";
+    import {ASSISTANT_DRAFT_DISPLAY_INCLUDES} from "$plugins/assistants/api/resources/assistantsClient.js";
     import {assistantOptionsStore} from "$plugins/assistants/stores/AssistantOptionsStore.svelte"
     import Page from '$lib/components/ui/page/Page.svelte';
     import DashboardHeader from '$plugins/assistants/components/breadcrumb/DashboardHeader.svelte';
@@ -25,21 +26,18 @@
     assistantOptionsStore.load();
     // This page owns the list: it is created here, published to the subtree
     // (AssistantBrowser picks it up via useAssistantListContext), and released
-    // when the page unmounts. The `assistant_review` include is privileged
-    // (creator or org admin) and narrows the collection to the user's own
-    // submissions — which is exactly this page's scope.
-    const list = createAssistantListContext(useApp(), useToastContext(), ['assistant_review']);
+    // when the page unmounts. The `reviews` include is privileged (creator
+    // or org admin) and narrows the collection to the user's own
+    // submissions — which is exactly this page's scope. A card shows its
+    // newest submission's verdict, and the filter follows that same row.
+    // An unreleased assistant's content lives on its draft row: the cards read it from there.
+    const list = createAssistantListContext(useApp(), useToastContext(), ['reviews', ...ASSISTANT_DRAFT_DISPLAY_INCLUDES]);
 
     /** The "All" pseudo-state: every review status, mixed. */
     type ReviewFilter = ReviewStage | 'all';
 
     // The admin queue's tab order.
-    const STATUS_KEYS = [
-        ReviewStage.PENDING,
-        ReviewStage.NEEDS_REVISION,
-        ReviewStage.DENIED,
-        ReviewStage.APPROVED
-    ] as const;
+    const STATUS_KEYS = [ReviewStage.OPEN, ReviewStage.IN_PROGRESS, ReviewStage.APPROVED, ReviewStage.DENIED, ReviewStage.CANCELED] as const;
 
     // Search is event-driven (the search bar reports commits via callback);
     // the status tabs are this page's filter interface in place of the

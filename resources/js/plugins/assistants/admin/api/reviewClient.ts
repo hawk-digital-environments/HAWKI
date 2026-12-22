@@ -1,26 +1,38 @@
 import {useApp} from '$lib/app/hooks/useApp.svelte.js';
+import {logApiError} from '$plugins/assistants/api/errors.js';
 import {
-    AssistantReviewWireSchema,
+    postReviewTransition,
+    unpublishAssistant,
+    updateReviewMessage
+} from '$plugins/assistants/api/resources/assistantsClient.js';
+import {ReviewQueueWireSchema} from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema.js';
+import {ReviewStage, ReviewTransition} from '$plugins/assistants/types/assistant';
+import {
+    ReviewDetailWireSchema,
     ReviewPermissionsBodySchema,
-    ReviewTargetWireSchema,
-    type ReviewQueueRow,
-    type ReviewStatus,
-    toQueueRow
+    toQueueRow,
+    toReviewTarget,
+    type ReviewQueueRow
 } from './schemas.js';
 
 /**
- * Thin client over the review workflow's existing assistant API surface —
- * the "simple admin" deliberately adds no endpoints of its own:
+ * Thin client over the review workflow's JSON:API surface:
  *
- * - queue: `GET /assistant-reviews?filter[status]=…&include=assistant`
- * - target: `GET /assistants/{id}?include=assistant_review,assistant_versions,creator`
- * - decision: `PATCH /assistant-reviews/{id}` (approve / deny / needs_revision)
- * - rollback: `POST /assistants/{id}/actions/rollback`
+ * - queue: `GET /assistant-reviews?filter[status]=…&include=assistant,assistant_version`
+ * - target: `GET /assistant-reviews/{id}?include=assistant…,assistant_version…`
+ * - decisions: `POST /assistant-reviews/{id}/transitions/{open|approve|deny|cancel|abort}`
  * - permissions: `GET /assistant-reviews/actions/permissions` (visibility probe)
+ *
+ * The transitions themselves live with the other assistant clients
+ * (`api/resources/assistantsClient.ts`) — the creator's publish page withdraws
+ * a submission through the same call — and are re-exported here for the admin
+ * pages.
  */
 
-const ASSISTANTS = 'assistants';
 const REVIEWS = 'assistant-reviews';
+
+export type { ReviewQueueRow, ReviewStage };
+export { postReviewTransition, unpublishAssistant, updateReviewMessage, ReviewTransition };
 
 export interface ReviewQueuePage {
     rows: ReviewQueueRow[];
@@ -32,7 +44,7 @@ export interface ReviewQueuePage {
  * review, mixed ("All" tab).
  */
 export async function listReviewQueue(
-    status: ReviewStatus | null,
+    status: ReviewStage | null,
     page: {number: number; size: number},
     signal?: AbortSignal
 ): Promise<ReviewQueuePage> {
@@ -40,7 +52,7 @@ export async function listReviewQueue(
     const raw = await app.restApi.getResourceCollection(REVIEWS, {
         query: {
             ...(null !== status ? {filter: {status}} : {}),
-            include: ['assistant'],
+            include: ['assistant.creator', 'assistant.release', 'assistant.pending_release', 'assistant_version'],
             page,
             sort: ['-created_at']
         },
@@ -48,60 +60,73 @@ export async function listReviewQueue(
         validateSchema: false
     });
 
-    const reviews = AssistantReviewWireSchema.array().parse(raw);
+    const reviews = ReviewQueueWireSchema.array().parse(Array.from(raw));
     return {
         rows: reviews.map(toQueueRow),
-        total: raw?._pagination?.itemCount ?? reviews.length
+        total: raw._pagination?.itemCount ?? reviews.length
     };
 }
 
-export async function getReviewTarget(assistantId: string, signal?: AbortSignal) {
+/** The content of the submitted row, addressed below `assistant_version`. */
+const SUBMITTED_ROW_INCLUDES = [
+    'assistant_category',
+    'assistant_avatar',
+    'assistant_attachments',
+    'assistant_tags',
+    'assistant_user_prompts',
+    'assistant_setting_values.setting',
+    'ai_tools'
+];
+
+/**
+ * One submission with everything the review detail renders: the submitted
+ * content row, the identity (creator, live release, prepared release) and
+ * the sibling submissions for the history.
+ */
+export async function getReviewTarget(reviewId: string, signal?: AbortSignal) {
     const app = useApp();
-    const raw = await app.restApi.getResource(ASSISTANTS, assistantId, {
+    const raw = await app.restApi.getResource(REVIEWS, reviewId, {
         query: {
             include: [
-                'assistant_review',
-                'assistant_versions',
-                'creator',
-                'assistant_category',
-                'assistant_avatar',
-                'assistant_attachments',
-                'assistant_tags',
-                'assistant_user_prompts',
-                'assistant_setting_values.setting',
-                'ai_tools'
+                'assistant',
+                'assistant.creator',
+                'assistant.release',
+                'assistant.pending_release',
+                'assistant.reviews',
+                ...SUBMITTED_ROW_INCLUDES.map((path) => `assistant_version.${path}`)
             ]
         },
         signal,
         validateSchema: false
     });
 
-    return ReviewTargetWireSchema.parse(raw);
+    return toReviewTarget(ReviewDetailWireSchema.parse(raw));
 }
 
+/** A reviewer's decision: the transition, with the message a denial needs. */
 export type ReviewDecision = {
-    status: Extract<ReviewStatus, 'approved' | 'denied' | 'needs_revision'>;
-    /** Required for denials and revision requests; the API rejects without. */
-    reason?: string;
+    status: Extract<ReviewStage, 'approved' | 'denied'>;
+    /** Required for denials; an optional note on an approval. */
+    message?: string;
 };
 
+/**
+ * Decides a submission that is in review. A denial is always two requests —
+ * the message is written first, then the transition — so the justification
+ * is on the row before the creator is told; an approval sends its optional
+ * note the same way.
+ */
 export async function submitReviewDecision(reviewId: string, decision: ReviewDecision): Promise<void> {
-    const app = useApp();
-    await app.restApi.updateResource(REVIEWS, reviewId, {
-        status: decision.status,
-        ...(decision.reason ? {reason: decision.reason} : {})
-    });
+    const message = decision.message?.trim();
+    if (message) {
+        await updateReviewMessage(reviewId, message);
+    }
+    await postReviewTransition(reviewId, ReviewStage.APPROVED === decision.status ? ReviewTransition.APPROVE : ReviewTransition.DENY);
 }
 
-export async function rollbackAssistant(assistantId: string, version: number): Promise<void> {
-    const app = useApp();
-    await app.restApi.postToResourceAction(ASSISTANTS, `${assistantId}/actions/rollback`, {
-        data: {
-            type: ASSISTANTS,
-            id: assistantId,
-            attributes: {version}
-        }
-    });
+/** Takes an open submission into review (`open → in_progress`). */
+export async function startReview(reviewId: string): Promise<void> {
+    await postReviewTransition(reviewId, ReviewTransition.OPEN);
 }
 
 /**
@@ -111,11 +136,13 @@ export async function rollbackAssistant(assistantId: string, version: number): P
  */
 export async function mayDecideReviews(signal?: AbortSignal): Promise<boolean> {
     const app = useApp();
-    const body = await app.restApi.getFromResourceAction(REVIEWS, 'actions/permissions', {
-        signal,
-        schema: ReviewPermissionsBodySchema
-    });
-
-    return body.data.updateAny === 'ALLOWED';
+    try {
+        const body = await app.restApi.getFromResourceAction(REVIEWS, 'actions/permissions', {
+            signal,
+            schema: ReviewPermissionsBodySchema
+        });
+        return body.data.updateAny === 'ALLOWED';
+    } catch (err) {
+        throw logApiError('mayDecideReviews', err);
+    }
 }
-

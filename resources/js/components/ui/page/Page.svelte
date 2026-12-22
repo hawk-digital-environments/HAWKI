@@ -49,19 +49,23 @@
         body?: Snippet;
         /** Page content, rendered inside the scroll region. */
         children?: Snippet;
+        /** Pinned bar below the scroll region — a step footer, a save bar. It
+         *  keeps its own row, so content never scrolls under it. */
+        footer?: Snippet;
         /** Content-fade variant for bar-less pages: 'short' keeps a hero visible
          *  under a small band; the default is the tall text-led band. */
         fade?: 'short' | 'none';
     }
 
-    const {title, header, body, children, fade, class: className, ...rest}: Props = $props();
+    const {title, header, body, children, footer, fade, class: className, ...rest}: Props = $props();
 
     const hasBar = $derived(!!header || !!title);
+    const hasFooter = $derived(!!footer);
 </script>
 
 <section
     {...rest}
-    class={['page', hasBar && 'with-header', className]}
+    class={['page', hasBar && 'with-header', hasFooter && 'with-footer', className]}
     data-content-fade={hasBar ? 'none' : fade}
 >
     {#if hasBar}
@@ -82,6 +86,12 @@
             </div>
         {/if}
     </div>
+    {#if footer}
+        <!-- A plain container: the snippet brings its own element, a <footer> included. -->
+        <div class="page-footer">
+            {@render footer()}
+        </div>
+    {/if}
 </section>
 
 <style>
@@ -102,6 +112,18 @@
         grid-template-areas: 'header' 'body';
     }
 
+    /* A footer takes the last row: the scroll region gives it up instead of
+       letting content disappear under a floating bar. */
+    .page.with-footer {
+        grid-template-rows: minmax(0, 1fr) auto;
+        grid-template-areas: 'body' 'footer';
+    }
+
+    .page.with-header.with-footer {
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-areas: 'header' 'body' 'footer';
+    }
+
     .page-body {
         grid-area: body;
         min-height: 0;
@@ -109,6 +131,14 @@
 
     .page.with-header > .page-body {
         grid-row: 1 / -1;
+    }
+
+    .page.with-header.with-footer > .page-body {
+        grid-row: 1 / -2;
+    }
+
+    .page-footer {
+        grid-area: footer;
     }
 
     .page.with-header .page-scroll {

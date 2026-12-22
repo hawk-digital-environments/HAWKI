@@ -7,7 +7,7 @@ namespace Tests\Feature\Console\Commands;
 use App\Console\Commands\AnnouncementPublish;
 use App\Services\Announcements\Values\AnnouncementType;
 use App\Models\Announcements\Announcement;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 
@@ -22,7 +22,7 @@ use Tests\TestCase;
 #[CoversClass(AnnouncementPublish::class)]
 class AnnouncementPublishTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     public function testItCreatesAnAnnouncementFromFlags(): void
     {

@@ -31,7 +31,7 @@ class AssistantUserPromptSchema extends Schema
             DateTime::make('updated_at')->readOnly(),
             // Write-only relationship: settable on create but not exposed as a read
             // endpoint, so the self/related links are suppressed to avoid dead URLs.
-            BelongsTo::make('assistant')->type('assistants')
+            BelongsTo::make('assistant_version', 'assistantVersion')->type('assistant-versions')
                 ->serializeUsing(static function (Relation $relation): void {
                     $relation->withoutSelfLink()->withoutRelatedLink();
                 }),

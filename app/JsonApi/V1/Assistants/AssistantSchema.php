@@ -8,16 +8,12 @@ use App\Models\Assistants\Assistant;
 use App\Models\User;
 use App\Policies\AssistantPolicy;
 use App\Services\Assistant\Repositories\AssistantRepository;
-use App\Services\System\UserTypes\UserContext;
-use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use LaravelJsonApi\Contracts\Server\Server;
-use LaravelJsonApi\Eloquent\Fields\ArrayList;
 use LaravelJsonApi\Eloquent\Fields\Boolean;
 use LaravelJsonApi\Eloquent\Fields\DateTime;
 use LaravelJsonApi\Eloquent\Fields\ID;
-use LaravelJsonApi\Eloquent\Fields\Number;
 use LaravelJsonApi\Eloquent\Fields\Relations\BelongsTo;
 use LaravelJsonApi\Eloquent\Fields\Relations\BelongsToMany;
 use LaravelJsonApi\Eloquent\Fields\Relations\HasMany;
@@ -25,21 +21,24 @@ use LaravelJsonApi\Eloquent\Fields\Relations\HasOne;
 use LaravelJsonApi\Eloquent\Fields\Str;
 use LaravelJsonApi\Eloquent\Filters\Where;
 use LaravelJsonApi\Eloquent\Filters\WhereHas;
-use LaravelJsonApi\Eloquent\Filters\WhereIn;
 use LaravelJsonApi\Eloquent\Pagination\PagePagination;
 use LaravelJsonApi\Eloquent\QueryBuilder\ModelLoader;
 use LaravelJsonApi\Eloquent\Schema;
 
+/**
+ * The assistant identity: handle, ownership, and its content rows (`draft`,
+ * `release`, `pending_release`) as relationships. Content itself lives on
+ * the `assistant-versions` resource.
+ */
 class AssistantSchema extends Schema
 {
     public static string $model = Assistant::class;
-    protected int $maxDepth = 2;
+    /** Depth 3 reaches a content row's settings' own `setting` (`draft.assistant_setting_values.setting`). */
+    protected int $maxDepth = 3;
 
     public function __construct(
         Server $server,
         private AssistantRepository $repository,
-        private readonly UserContext $userContext,
-        private readonly GateContract $gate,
     ) {
         parent::__construct($server);
     }
@@ -48,51 +47,23 @@ class AssistantSchema extends Schema
     {
         return [
             ID::make(),
-            Str::make('name'),
             Str::make('handle'),
-            Str::make('system_prompt'),
-            Str::make('greeting'),
-            Str::make('description'),
-            Str::make('detail_description'),
-            Boolean::make('allow_remix'),
-            Boolean::make('allow_model_select'),
-            Str::make('release_stage')->readOnly(),
-            Str::make('requested_release_stage')->readOnly(),
-            Str::make('model'),
-            ArrayList::make('capabilities')
-                ->extractUsing(function (Assistant $assistant) {
-                    // Per-model visibility: `->hidden()` only receives the request, never the model.
-                    $user = $this->userContext->getUser();
-
-                    if (!$user instanceof User) {
-                        return null;
-                    }
-
-                    return $this->gate->allows('viewCapabilities', $assistant)
-                        ? $assistant->capabilities
-                        : null;
-                }),
-            Number::make('max_tokens'),
-            Number::make('temp'),
-            Number::make('top_p'),
-            DateTime::make('created_at')->sortable()->readOnly(),
-            DateTime::make('updated_at')->sortable()->readOnly(),
+            DateTime::make('created_at')->readOnly()->sortable(),
+            DateTime::make('updated_at')->readOnly()->sortable(),
+            Boolean::make('draft_locked')->readOnly(),
+            Str::make('lock_reason')->readOnly(),
             Boolean::make('is_favorite')->readOnly(),
-            BelongsTo::make('assistant_category', 'assistantCategory')->type('assistant-categories'),
-            HasOne::make('assistant_avatar', 'assistantAvatar')->type('assistant-avatars')->readOnly(),
-            HasMany::make('assistant_setting_values', 'settingValues')->type('assistant-setting-values')->readOnly(),
-            HasMany::make('assistant_user_prompts', 'assistantUserPrompts')->type('assistant-user-prompts')->readOnly(),
-            BelongsToMany::make('ai_tools', 'ai_tools'),
-            BelongsToMany::make('assistant_tags', 'assistantTags')->type('assistant-tags'),
+            HasOne::make('draft', 'draft')->type('assistant-versions')->readOnly(),
+            HasOne::make('release', 'release')->type('assistant-versions')->readOnly(),
+            HasOne::make('pending_release', 'pendingRelease')->type('assistant-versions')->readOnly(),
+            HasMany::make('reviews', 'reviews')->type('assistant-reviews')->readOnly(),
+            HasOne::make('assistant_category', 'assistantCategory')->type('assistant-categories')->readOnly(),
             BelongsTo::make('creator', 'creator')->type('users')->readOnly(),
             BelongsTo::make('remix_creator', 'remix_creator')->type('users')->readOnly(),
             BelongsTo::make('remixed_assistant', 'remixed_assistant')->type('assistants')->readOnly(),
-            HasMany::make('assistant_versions', 'assistantVersions')->type('assistant-versions')->readOnly(),
-            BelongsTo::make('organization')->type('organizations')->readOnly(),
-            HasOne::make('assistant_review', 'assistantReview')->type('assistant-reviews')->readOnly(),
-            HasMany::make('assistant_feedback', 'assistantFeedback')->type('assistant-feedback')->readOnly(),
+            BelongsTo::make('organization', 'organization')->type('organizations')->readOnly(),
             BelongsToMany::make('shared_users', 'sharedUsers')->type('users')->readOnly(),
-            HasMany::make('assistant_attachments', 'assistantAttachments')->type('assistant-attachments')->readOnly(),
+            HasMany::make('assistant_feedback', 'assistantFeedback')->type('assistant-feedback')->readOnly(),
         ];
     }
 
@@ -106,7 +77,8 @@ class AssistantSchema extends Schema
             AssistantCreatorFilter::make(),
             AssistantModelAvailableFilter::make(),
             AssistantReviewStatusFilter::make(),
-            WhereIn::make('release_stage')->delimiter(','),
+            AssistantReleaseStageFilter::make(),
+            AssistantDraftOnlyFilter::make(),
             Where::make('handle')->singular(),
         ];
     }
@@ -126,6 +98,12 @@ class AssistantSchema extends Schema
         return [...parent::with(), 'sharedUserPivots'];
     }
 
+    /**
+     * Every listed identity, narrowed to what the user may see, with the
+     * derived flags hydrated. A sensitive relationship requested through
+     * `include` narrows the collection further, to the assistants the user
+     * may read that relationship for — the public tier never receives it.
+     */
     public function indexQuery(?Request $request, Builder $query): Builder
     {
         $user = $request?->user();
@@ -136,17 +114,12 @@ class AssistantSchema extends Schema
 
         $query = $this->repository
             ->filterVisibleForUser($query, $user)
-            ->withCount(['favoritedByUsers as is_favorite' => static fn ($q) => $q->where('user_id', $user->id)]);
+            ->withCount(['favoritedByUsers as is_favorite' => static fn ($q) => $q->where('user_id', $user->id)])
+            ->withCount($this->repository->draftLockCountConstraints());
 
-        // When a client requests a sensitive relationship via include, narrow
-        // the collection to assistants the user is actually allowed to read
-        // that relationship for, so the data is not leaked for assistants the
-        // user can only view at the public tier.
-        $requested = collect(explode(',', (string) $request->query('include', '')))
-            ->filter()
-            ->map(static fn (string $path) => explode('.', $path)[0]);
+        $paths = collect(explode(',', (string) $request->query('include', '')))->filter();
 
-        if ($requested->intersect(AssistantPolicy::PRIVILEGED_RELATIONSHIPS)->isNotEmpty()) {
+        if ($paths->contains(static fn (string $path): bool => AssistantPolicy::includeNeedsPrivilegedTier($path))) {
             return $this->repository->filterPrivilegedForUser($query, $user);
         }
 
@@ -154,20 +127,17 @@ class AssistantSchema extends Schema
     }
 
     /**
-     * Hydrate the per-user `is_favorite` flag on every model the framework
-     * serialises through the single-resource / store / update / related paths.
+     * Hydrate the per-user `is_favorite` flag and the derived draft lock on
+     * every model the framework serialises through the single-resource /
+     * store / update / related paths.
      *
      * The framework's `QueryOne`, `ModelHydrator` and relation hydrators all
-     * route through here, so loading the count here covers show, store, update,
-     * and all custom controller actions that re-fetch via `queryOne`. The index
-     * path is unaffected: `QueryAll` never calls `loaderFor`, it uses
-     * {@see indexQuery()} which already loads the count in batch via withCount.
+     * route through here, so loading the counts here covers show, store,
+     * update, and all custom controller actions that re-fetch via `queryOne`.
+     * The index path is unaffected: `QueryAll` never calls loaderFor, it uses
+     * {@see indexQuery()} which already loads the counts in batch.
      *
-     * Note: per-model loadCount means an N+1 when Assistants are surfaced as
-     * a ToMany include from another schema (only `assistant-categories` does
-     * this today); accepted given the rarity of that path.
-     *
-     * @param mixed $modelOrModels
+     * @param Assistant|\Illuminate\Database\Eloquent\Collection<int, Assistant> $modelOrModels
      */
     public function loaderFor($modelOrModels): ModelLoader
     {
@@ -178,6 +148,7 @@ class AssistantSchema extends Schema
         if (null !== $user) {
             $modelOrModels->loadCount([
                 'favoritedByUsers as is_favorite' => static fn ($q) => $q->where('user_id', $user->id),
+                ...$this->repository->draftLockCountConstraints(),
             ]);
         }
 

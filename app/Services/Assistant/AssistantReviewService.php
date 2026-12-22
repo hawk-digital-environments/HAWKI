@@ -5,180 +5,163 @@ declare(strict_types=1);
 namespace App\Services\Assistant;
 
 use App\Models\Assistants\AssistantReview;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\User;
+use App\Services\Assistant\Events\AssistantReviewApprovedEvent;
+use App\Services\Assistant\Events\AssistantReviewCanceledEvent;
+use App\Services\Assistant\Events\AssistantReviewDeniedEvent;
+use App\Services\Assistant\Events\AssistantReviewOpenedEvent;
+use App\Services\Assistant\Exceptions\AssistantDraftMissingException;
+use App\Services\Assistant\Exceptions\AssistantReleaseNotInPreparationException;
+use App\Services\Assistant\Exceptions\AssistantReviewMessageMissingException;
 use App\Services\Assistant\Exceptions\AssistantReviewNotFoundException;
+use App\Services\Assistant\Repositories\AssistantRepository;
 use App\Services\Assistant\Repositories\AssistantReviewRepository;
-use App\Services\Assistant\Values\AssistantReviewDecisionEntry;
-use App\Services\Assistant\Values\AssistantReviewStatus;
+use App\Services\Assistant\StateMachines\AssistantReviewStateMachine;
+use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReviewTransition;
+use App\Services\System\Time\CarbonClockInterface;
 use Illuminate\Container\Attributes\Singleton;
-use Illuminate\Database\DatabaseManager;
-use Illuminate\Support\Carbon;
-use Psr\Clock\ClockInterface;
+use Illuminate\Contracts\Events\Dispatcher;
 
-#[Singleton()]
+/**
+ * @api
+ */
+#[Singleton]
 readonly class AssistantReviewService
 {
     public function __construct(
-        private AssistantService $assistantService,
-        private AssistantVersionService $versionService,
         private AssistantReviewRepository $reviewRepository,
-        private DatabaseManager $db,
-        private ClockInterface $clock,
+        private AssistantRepository $assistantRepository,
+        private AssistantReviewStateMachine $reviewMachine,
+        private AssistantReleasePipeline $pipeline,
+        private CarbonClockInterface $clock,
+        private Dispatcher $events,
     ) {
     }
 
-    /**
-     * React to a review status transition: promote on approval, demote on
-     * denial. Only genuine transitions trigger those side effects; the
-     * previous status and reason are supplied by the caller (captured
-     * reliably before the save). Every decision that changes either is
-     * recorded in the history — including switches between the denial
-     * variants and re-decisions with a new reason.
-     *
-     * @param null|AssistantReviewStatus $previous         the status before the update, or null if unknown
-     * @param null|string                $previousReason   the reason before the update
-     */
-    public function applyStatusTransition(
-        AssistantReview $review,
-        null|AssistantReviewStatus $previous,
-        null|User $reviewer,
-        null|string $previousReason = null,
-    ): void {
-        $newStatus = $review->status;
+    public function open(AssistantReview $review, User $reviewer): AssistantReview
+    {
+        return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
+            $locked = $this->lockOrFail($review);
 
-        if (AssistantReviewStatus::APPROVED === $newStatus && AssistantReviewStatus::APPROVED !== $previous) {
-            if (null !== $reviewer) {
-                $this->approve($review, $reviewer);
-            }
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::OPEN);
+            $locked->reviewer_id = $reviewer->id;
+            $locked->save();
 
-            return;
-        }
+            $this->reviewRepository->afterCommit(function () use ($locked, $reviewer): void {
+                $this->events->dispatch(new AssistantReviewOpenedEvent($locked, $reviewer));
+            });
 
-        // An org admin can reject an assistant in two ways:
-        // 1) DENIED permanently blocks resubmission,
-        // 2) NEEDS_REVISION lets the creator revise and submit again.
-        // Both statuses are treated the same here: demote the assistant back to private.
-        if (self::isDenial($newStatus) && !self::isDenial($previous)) {
-            if (null !== $reviewer) {
-                $this->deny($review, $reviewer, $review->reason, $newStatus);
-            }
-
-            return;
-        }
-
-        // No promote/demote fires between the denial variants or on a
-        // same-status re-decision — but the decision is still recorded.
-        if (null !== $reviewer && ($previous !== $newStatus || $previousReason !== $review->reason)) {
-            $this->recordDecision($review, $reviewer);
-        }
+            return $locked;
+        });
     }
 
-    /**
-     * Mark the review approved, record who approved it and when, then promote
-     * the assistant to its requested public stage.
-     *
-     * Concurrency: the review row is locked for the duration of the
-     * transaction so parallel approve()/deny() calls serialise. The caller is
-     * responsible for invoking this only on a real transition into APPROVED
-     * (applyStatusTransition() performs that gate).
-     */
-    public function approve(AssistantReview $review, User $reviewer): void
+    public function cancel(AssistantReview $review, User $author): AssistantReview
     {
-        $this->db->transaction(function () use ($review, $reviewer): void {
-            $locked = $this->reviewRepository->lockForUpdate($review);
+        return $this->reviewRepository->transaction(function () use ($review): AssistantReview {
+            $locked = $this->lockOrFail($review);
 
-            if (null === $locked) {
-                throw AssistantReviewNotFoundException::duringDecision();
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::CANCEL);
+            $locked->save();
+
+            $this->reviewRepository->afterCommit(function () use ($locked): void {
+                $this->events->dispatch(new AssistantReviewCanceledEvent($locked));
+            });
+
+            return $locked;
+        });
+    }
+
+    public function deny(AssistantReview $review, User $reviewer): AssistantReview
+    {
+        return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
+            $locked = $this->lockOrFail($review);
+
+            if (null === $locked->message) {
+                throw AssistantReviewMessageMissingException::forReview($locked->id);
             }
 
-            // The reason is cleared: it belonged to a previous denial that the
-            // approval supersedes (reopening clears it the same way).
-            $this->applyDecision($locked, $reviewer, AssistantReviewStatus::APPROVED, null);
-            $review->setRawAttributes($locked->getAttributes()); // TODO: use orm
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::DENY);
+            $locked->reviewer_id = $reviewer->id;
+            $locked->reviewed_at = $this->clock->now();
+            $locked->save();
 
-            // The approved state becomes the next published version; a fresh
-            // working draft is respawned from it.
-            $promoted = $this->versionService->promoteDraft($locked->assistant);
+            $this->reviewRepository->afterCommit(function () use ($locked): void {
+                $this->events->dispatch(new AssistantReviewDeniedEvent($locked));
+            });
 
-            // The reviewed snapshot goes live; drafts without a payload (legacy/fixture) keep the live state.
-            if (\is_array($promoted->payload)) {
-                $this->versionService->restore($locked->assistant, $promoted->payload);
+            return $locked;
+        });
+    }
+
+    public function approve(AssistantReview $review, User $reviewer): AssistantReview
+    {
+        return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
+            $locked = $this->lockOrFail($review);
+
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::APPROVE);
+
+            $identity = $locked->assistant;
+            $source = $locked->assistantVersion ?? $this->assistantRepository->draftRow($identity->id);
+            if (null === $source) {
+                throw AssistantDraftMissingException::forAssistant($identity->id);
             }
 
-            $this->assistantService->promoteRequested($locked->assistant);
+            $targetStage = $locked->requested_release_stage ?? AssistantReleaseStage::ORGANIZATIONAL;
+            $approvedRow = $this->pipeline->start($identity, $source, $targetStage);
+
+            $locked->assistant_version_id = $approvedRow->id;
+            $locked->reviewer_id = $reviewer->id;
+            $locked->reviewed_at = $this->clock->now();
+            $locked->save();
+
+            $this->reviewRepository->afterCommit(function () use ($identity, $locked, $approvedRow): void {
+                $this->events->dispatch(new AssistantReviewApprovedEvent($identity, $locked, $approvedRow));
+            });
+
+            return $locked;
         });
     }
 
     /**
-     * Mark the review denied with an optional reason, record who denied it and
-     * when, then demote the assistant back to private.
-     *
-     * The denial variant is chosen by $status: DENIED permanently blocks any
-     * resubmission, NEEDS_REVISION lets the creator revise and submit again.
-     *
-     * @see approve() for the transition-detection contract with applyStatusTransition().
+     * Reviewer's escape hatch: retracts an approval whose release has not gone
+     * live yet, deletes the approved row, and returns the review to in_progress
+     * (keeping reviewer_id; draft stays locked). An identity has one prepared
+     * row: once this review's release is live, that row belongs to a later
+     * submission and is not this review's to take back.
      */
-    public function deny(
-        AssistantReview $review,
-        User $reviewer,
-        ?string $reason = null,
-        AssistantReviewStatus $status = AssistantReviewStatus::DENIED,
-    ): void {
-        $this->db->transaction(function () use ($review, $reviewer, $reason, $status): void {
-            $locked = $this->reviewRepository->lockForUpdate($review);
+    public function abort(AssistantReview $review, User $reviewer): AssistantReview
+    {
+        return $this->reviewRepository->transaction(function () use ($review, $reviewer): AssistantReview {
+            $locked = $this->lockOrFail($review);
+            $identity = $locked->assistant;
 
-            if (null === $locked) {
-                throw AssistantReviewNotFoundException::duringDecision();
+            $approvedRow = $this->assistantRepository->approvedRow($identity->id);
+            if (null === $approvedRow) {
+                throw AssistantReleaseNotInPreparationException::forAssistant($identity->id);
+            }
+            if ((int) $approvedRow->id !== (int) $locked->assistant_version_id) {
+                throw AssistantReleaseNotInPreparationException::forReview((int) $locked->id);
             }
 
-            $this->applyDecision($locked, $reviewer, $status, $reason);
-            $review->setRawAttributes($locked->getAttributes());
+            $this->reviewMachine->definition()->apply($locked, AssistantReviewTransition::ABORT);
+            $locked->assistant_version_id = $this->assistantRepository->draftRow($identity->id)?->id;
+            $locked->save();
 
-            $this->assistantService->revokeRelease($locked->assistant);
+            $this->pipeline->abort($approvedRow, $reviewer);
+
+            return $locked;
         });
     }
 
-    /**
-     * Record a decision without promote/demote side effects: the switches
-     * between the denial variants and same-status re-decisions with a new
-     * reason still belong in the history, with a fresh reviewer stamp.
-     */
-    private function recordDecision(AssistantReview $review, User $reviewer): void
+    private function lockOrFail(AssistantReview $review): AssistantReview
     {
-        $this->db->transaction(function () use ($review, $reviewer): void {
-            $locked = $this->reviewRepository->lockForUpdate($review);
+        $locked = $this->reviewRepository->lockForUpdate($review);
+        if (null === $locked) {
+            throw AssistantReviewNotFoundException::duringDecision();
+        }
 
-            if (null === $locked) {
-                throw AssistantReviewNotFoundException::duringDecision();
-            }
-
-            $this->applyDecision($locked, $reviewer, $locked->status, $locked->reason);
-            $review->setRawAttributes($locked->getAttributes());
-        });
-    }
-
-    /**
-     * Persist a decision's audit fields and history entry onto the locked row.
-     */
-    private function applyDecision(AssistantReview $locked, User $reviewer, AssistantReviewStatus $status, null|string $reason): void
-    {
-        $reviewedAt = $this->clock->now();
-
-        $locked->status = $status;
-        $locked->reason = $reason;
-        $locked->reviewer_id = $reviewer->id;
-        $locked->reviewed_at = Carbon::instance($reviewedAt);
-        $locked->appendDecision(AssistantReviewDecisionEntry::from($status, $reason, $reviewedAt));
-        $locked->save();
-    }
-
-    /**
-     * Whether the status is one of the two denial variants.
-     */
-    private static function isDenial(?AssistantReviewStatus $status): bool
-    {
-        return AssistantReviewStatus::DENIED === $status
-            || AssistantReviewStatus::NEEDS_REVISION === $status;
+        return $locked;
     }
 }
-

@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
+ * @property AssistantVersion                $assistantVersion
+ * @property int                             $assistant_version_id
  * @property null|\Illuminate\Support\Carbon $created_at
  * @property int                            $id
  * @property string                         $mime
@@ -41,11 +43,11 @@ class AssistantAttachment extends Model
     ];
 
     /**
-     * @return BelongsTo<Assistant, $this>
+     * @return BelongsTo<AssistantVersion, $this>
      */
-    public function assistant(): BelongsTo
+    public function assistantVersion(): BelongsTo
     {
-        return $this->belongsTo(Assistant::class);
+        return $this->belongsTo(AssistantVersion::class, 'assistant_version_id');
     }
 
     /**

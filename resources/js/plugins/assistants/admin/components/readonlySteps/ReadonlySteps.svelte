@@ -3,8 +3,7 @@
   bar with prev/next buttons flanking the section's name and a position
   indicator (1/4), then — laid out like the builder's own section pages —
   a page header with the section's title/description and the fields on
-  paper tiles (grid-2 pairs where the builder pairs them). Fields the
-  submission changed carry an accent outline and elevation. Step swaps use
+  paper tiles (grid-2 pairs where the builder pairs them). Step swaps use
   the sidebar's drill transition, collapsing to an instant swap under
   reduced motion.
 -->
@@ -17,22 +16,20 @@
     import {drillTransition} from '$lib/utils/transitions/drillTransition';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
     import type {ReviewTargetWire} from '$plugins/assistants/admin/api/schemas.js';
+    import {BUILDER_STEPS, type BuilderStep} from '$plugins/assistants/modules/builder/contexts/builderValidationRules';
 
     const {__} = useTranslator();
 
-    /** The section names mirror the builder's sidebar. */
-    const STEPS = ['general', 'model', 'behaviour', 'knowledge'] as const;
+    /** The builder's steps in its order, without the publish step: a review walks the submitted content only. */
+    const STEPS: readonly BuilderStep[] = BUILDER_STEPS.filter((step) => step !== 'publish');
 
     interface Props {
         /** The review target whose submitted state is displayed. */
         target: ReviewTargetWire;
-        /** The active step index; bindable so chips can jump to a step. */
         step?: number;
-        /** The draft's changed keys — fields carrying any of them render as changed. */
-        changedKeys?: string[];
     }
 
-    let {target, step = $bindable(0), changedKeys = []}: Props = $props();
+    let {target, step = $bindable(0)}: Props = $props();
 
     /** The drill direction of the last navigation, for the in/out transitions. */
     let direction = $state<'deeper' | 'back'>('deeper');
@@ -45,21 +42,23 @@
 
     const sectionLabel = $derived(__(`assistants.builder.sidebar.${STEPS[step]}`));
 
-    /** Whether any of the field's payload keys is part of the submission's delta. */
-    function changed(...keys: string[]): boolean {
-        return keys.some(key => changedKeys.includes(key));
-    }
-
     function join(texts: Array<string | null | undefined> | undefined | null, separator = ', '): string | null {
         const joined = (texts ?? []).filter((text): text is string => typeof text === 'string' && text !== '').join(separator);
 
         return '' === joined ? null : joined;
     }
 
+    /** What the author's select showed for a stored setting value: the option's label, or the value itself. */
+    function settingValueLabel(value: NonNullable<ReviewTargetWire['assistant_setting_values']>[number]): string {
+        const option = value.setting?.ui_options?.find((candidate) => candidate.value === value.value);
+        if (option?.label) return __(option.label);
+        return value.value ? value.value : '—';
+    }
+
     /** The setting values as "label: value" lines, formality/language/answer style. */
     const settingLines = $derived(
         join(target.assistant_setting_values?.map(
-            value => `${__(`assistants.settings.${value.setting?.key ?? '?'}.label`)}: ${String(value.value ?? '—')}`
+            value => `${__(`assistants.settings.${value.setting?.key ?? '?'}.label`)}: ${settingValueLabel(value)}`
         ), '\n')
     );
 
@@ -110,9 +109,9 @@
     
                 {#if step === 0}
                     <div class="fields">
-                        <div class="identity" class:changed={changed('name', 'handle', 'avatar_id')}>
+                        <div class="identity">
                             {#if target.assistant_avatar?.icon_css}
-                                <div class="avatar-tile" class:changed={changed('avatar_id')}>
+                                <div class="avatar-tile">
                                     <AssistantAvatarIcon
                                         size="large"
                                         assistantAvatar={{
@@ -126,35 +125,29 @@
                                 <ReadonlyField
                                     label={__('assistants.builder.general.input_name')}
                                     value={target.name}
-                                    changed={changed('name')}
                                 />
                                 <ReadonlyField
                                     label={__('assistants.builder.general.input_handle')}
                                     value={target.handle}
-                                    changed={changed('handle')}
                                 />
                             </div>
                         </div>
                         <ReadonlyField
                             label={__('assistants.builder.general.input_description')}
                             value={target.description}
-                            changed={changed('description')}
                         />
                         <ReadonlyField
                             label={__('assistants.builder.general.input_short_description')}
                             value={target.detail_description}
-                            changed={changed('detail_description')}
                         />
                         <div class="grid-2">
                             <ReadonlyField
                                 label={__('assistants.builder.general.input_category')}
                                 value={target.assistant_category ? __(target.assistant_category.text) : null}
-                                changed={changed('category_id')}
                             />
                             <ReadonlyField
                                 label={__('assistants.builder.general.input_tags')}
                                 value={join(target.assistant_tags?.map(tag => tag.text))}
-                                changed={changed('tag_ids', 'assistant_tags')}
                             />
                         </div>
                     </div>
@@ -163,32 +156,27 @@
                         <ReadonlyField
                             label={__('assistants.admin.detail.fields.model')}
                             value={target.model}
-                            changed={changed('model')}
                         />
                         <div class="grid-2">
                             <ReadonlyField
                                 label={__('assistants.builder.model.input_max_tokens')}
                                 value={number(target.max_tokens)}
-                                changed={changed('max_tokens')}
                             />
                             <ReadonlyField
                                 label={__('assistants.builder.model.input_allow_model_select')}
                                 value={null !== target.allow_model_select && undefined !== target.allow_model_select
                                     ? __(target.allow_model_select ? 'assistants.admin.detail.value_yes' : 'assistants.admin.detail.value_no')
                                     : null}
-                                changed={changed('allow_model_select')}
                             />
                         </div>
                         <div class="grid-2">
                             <ReadonlyField
                                 label={__('assistants.builder.model.input_temperature')}
                                 value={number(target.temp)}
-                                changed={changed('temp')}
                             />
                             <ReadonlyField
                                 label={__('assistants.builder.model.input_top_p')}
                                 value={number(target.top_p)}
-                                changed={changed('top_p')}
                             />
                         </div>
                     </div>
@@ -198,25 +186,21 @@
                             label={__('assistants.builder.behaviour.input_system_prompt')}
                             value={target.system_prompt}
                             prose
-                            changed={changed('system_prompt')}
                         />
                         <ReadonlyField
                             label={__('assistants.builder.behaviour.input_greeting')}
                             value={target.greeting}
                             prose
-                            changed={changed('greeting')}
                         />
                         <ReadonlyField
                             label={__('assistants.builder.behaviour.input_starter_prompts')}
                             value={join(target.assistant_user_prompts?.map(prompt => prompt.text), '\n')}
                             prose
-                            changed={changed('user_prompts', 'assistant_user_prompts')}
                         />
                         <ReadonlyField
                             label={__('assistants.admin.detail.fields.settings')}
                             value={settingLines}
                             prose
-                            changed={changed('setting_values')}
                         />
                     </div>
                 {:else}
@@ -224,12 +208,10 @@
                         <ReadonlyField
                             label={__('assistants.admin.detail.fields.attachments')}
                             value={join(target.assistant_attachments?.map(attachment => attachment.name))}
-                            changed={changed('attachment_ids')}
                         />
                         <ReadonlyField
                             label={__('assistants.admin.detail.fields.tools')}
                             value={join(target.ai_tools?.map(tool => tool.name))}
-                            changed={changed('tool_ids', 'ai_tools')}
                         />
                     </div>
                 {/if}
@@ -326,8 +308,7 @@
         }
     }
 
-    /* Avatar beside the identity fields on the general step; outlines like
-       the paper tiles when its field changed. */
+    /* Avatar beside the identity fields on the general step, on a tile like the fields'. */
     .identity {
         display: flex;
         align-items: center;
@@ -341,20 +322,7 @@
         border-radius: var(--corner-md);
         border: var(--border);
         background-color: var(--color-surface-raised);
-        box-shadow: none;
         opacity: 0.72;
         padding: var(--space-2);
-        outline: 1px solid transparent;
-        outline-offset: -1px;
-        transition:
-            box-shadow var(--duration-fast) var(--easing-out),
-            opacity var(--duration-fast) var(--easing-out),
-            outline-color var(--duration-fast) var(--easing-out);
-    }
-
-    .avatar-tile.changed {
-        opacity: 1;
-        box-shadow: var(--elevation-1), var(--elevation-2);
-        outline-color: color-mix(in oklab, var(--color-accent-500) 45%, transparent);
     }
 </style>

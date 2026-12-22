@@ -27,6 +27,7 @@
  */
 
 export { AssistantSchema, type Assistant, type AssistantKey } from './Assistant';
+export { DraftLockReason, DraftLockReasonSchema } from './DraftLockReason';
 export { AssistantAvatarSchema, type AssistantAvatar } from './AssistantAvatar';
 export { AssistantFeedbackSchema, type AssistantFeedback } from './AssistantFeedback';
 export {
@@ -40,9 +41,11 @@ export {
 export { AssistantCategorySchema, type AssistantCategory } from './AssistantCategory';
 export { CreatorSchema, type Creator } from './Creator';
 export { ReleaseMode, ReleaseModeSchema } from './ReleaseMode';
+export { ReleaseState, ReleaseStateSchema } from './ReleaseState';
 export { ReviewSchema, type Review } from './Review';
 export { ReviewStage, ReviewStageSchema } from './ReviewStage';
+export { ReviewTransition } from './ReviewTransition';
 export { RiskLevel, RiskLevelSchema } from './RiskLevel';
 export { AssistantTagSchema, type AssistantTag } from './AssistantTag';
 export { UserPromptSchema, type UserPrompt } from './UserPrompt';
-export { VersionSchema, type Version } from './Version';
+export { AssistantVersionSchema, type AssistantVersion } from './Version';

@@ -7,6 +7,7 @@ namespace Tests\Feature\Services\AssistantKnowledge\Listeners;
 use App\Services\AssistantKnowledge\Jobs\IngestAttachmentToRag;
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\AssistantKnowledge\Listeners\CancelPendingRagIngestionOnAssistantAttachmentDeletion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -22,6 +23,8 @@ class CancelPendingRagIngestionOnAssistantAttachmentDeletionTest extends TestCas
 
     private Assistant $assistant;
 
+    private AssistantVersion $version;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -29,6 +32,7 @@ class CancelPendingRagIngestionOnAssistantAttachmentDeletionTest extends TestCas
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
         $this->assistant = Assistant::factory()->create();
+        $this->version = $this->assistant->release()->firstOrFail();
     }
 
     public function testItConstructs(): void
@@ -94,7 +98,7 @@ class CancelPendingRagIngestionOnAssistantAttachmentDeletionTest extends TestCas
 
     private function dispatchBatchFor(int $attachmentId): string
     {
-        $batch = Bus::batch([new IngestAttachmentToRag($this->assistant->id, $attachmentId)])
+        $batch = Bus::batch([new IngestAttachmentToRag($this->version->id, $attachmentId)])
             ->name('rag-ingestion-test')
             ->dispatch();
 
@@ -103,7 +107,7 @@ class CancelPendingRagIngestionOnAssistantAttachmentDeletionTest extends TestCas
 
     private function createAttachment(?string $ragStatus, ?string $ragBatchId = null): AssistantAttachment
     {
-        $attachment = $this->assistant->assistantAttachments()->create([
+        $attachment = $this->version->assistantAttachments()->create([
             'uuid' => 'rag-cancel-' . uniqid(),
             'name' => 'knowledge.pdf',
             'type' => 'document',

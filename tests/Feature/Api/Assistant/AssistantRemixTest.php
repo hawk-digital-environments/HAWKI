@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantReview;
+use App\Models\Assistants\AssistantSetting;
+use App\Models\Assistants\AssistantSettingValue;
 use App\Models\Assistants\AssistantTag;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
+use App\Services\Assistant\Values\AssistantReviewStatus;
+use Database\Factories\Assistants\AssistantFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
@@ -34,13 +40,16 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $assistant->assistantUserPrompts()->createMany([
+        // Children hang off the source's release row — the row a remix clones.
+        $release = $assistant->release()->first();
+        $release->assistantUserPrompts()->createMany([
             ['text' => 'Prompt one'],
             ['text' => 'Prompt two'],
         ]);
-        $assistant->ai_tools()->attach($tool->id);
-        $assistant->assistantTags()->attach(AssistantTag::create(['text' => 'remix-tag']));
-        $assistant->assistantAttachments()->create([
+        $release->ai_tools()->attach($tool->id);
+        $release->assistantTags()->attach(AssistantTag::create(['text' => 'remix-tag']));
+        $release->assistantAvatar()->create(['name' => '🤖', 'icon_css' => '']);
+        $release->assistantAttachments()->create([
             'uuid' => 'test-uuid',
             'name' => 'test.png',
             'type' => 'image',
@@ -53,47 +62,54 @@ class AssistantRemixTest extends TestCase
         $response = $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertNotNull($clone);
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        $draft = $clone->draft()->first();
+
         static::assertEquals($remixUser->id, $clone->creator_id);
         static::assertEquals($owner->id, $clone->remixed_creator_id);
         static::assertNotEquals($assistant->id, $clone->id);
         static::assertEquals($assistant->id, $clone->remixed_assistant_id);
-        static::assertSame(\App\Services\Assistant\Values\AssistantReleaseStage::PRIVATE, $clone->release_stage);
+        static::assertNull($clone->handle);
 
-        static::assertEquals($assistant->name, $clone->name);
-        static::assertEquals($assistant->system_prompt, $clone->system_prompt);
-        static::assertEquals($assistant->description, $clone->description);
-        static::assertEquals($assistant->greeting, $clone->greeting);
-        static::assertEquals($assistant->allow_remix, $clone->allow_remix);
-        static::assertEquals($assistant->allow_model_select, $clone->allow_model_select);
-        static::assertEquals($assistant->max_tokens, $clone->max_tokens);
-        static::assertEquals($assistant->temp, $clone->temp);
-        static::assertEquals($assistant->top_p, $clone->top_p);
-        static::assertEquals($assistant->model, $clone->model);
-        static::assertEquals($assistant->detail_description, $clone->detail_description);
-        static::assertEquals($assistant->category_id, $clone->category_id);
+        // The clone is a draft-only identity: the source's release row was
+        // cloned into its draft, nothing is released.
+        static::assertSame(1, $clone->assistantVersions()->count());
+        static::assertNotNull($draft);
+        static::assertSame(AssistantReleaseState::DRAFT, $draft->release_state);
+        static::assertNull($clone->release()->first());
+
+        static::assertEquals($release->name, $draft->name);
+        static::assertEquals($release->system_prompt, $draft->system_prompt);
+        static::assertEquals($release->description, $draft->description);
+        static::assertEquals($release->greeting, $draft->greeting);
+        static::assertEquals($release->allow_remix, $draft->allow_remix);
+        static::assertEquals($release->allow_model_select, $draft->allow_model_select);
+        static::assertEquals($release->max_tokens, $draft->max_tokens);
+        static::assertEquals($release->temp, $draft->temp);
+        static::assertEquals($release->top_p, $draft->top_p);
+        static::assertEquals($release->model, $draft->model);
+        static::assertEquals($release->detail_description, $draft->detail_description);
+        static::assertEquals($release->category_id, $draft->category_id);
 
         static::assertEquals(
-            $assistant->settingValues()->count(),
-            $clone->settingValues()->count(),
+            $release->settingValues()->count(),
+            $draft->settingValues()->count(),
         );
 
-        foreach ($assistant->settingValues as $value) {
+        foreach ($release->settingValues as $value) {
             static::assertTrue(
-                $clone->settingValues()
+                $draft->settingValues()
                     ->where('setting_id', $value->setting_id)
                     ->where('value', $value->value)
                     ->exists(),
             );
         }
 
-        static::assertNull($clone->handle);
-
-        static::assertEquals(2, $clone->assistantUserPrompts()->count());
-        static::assertTrue($clone->assistantTags()->where('text', 'remix-tag')->exists());
+        static::assertEquals(2, $draft->assistantUserPrompts()->count());
+        static::assertTrue($draft->assistantTags()->where('text', 'remix-tag')->exists());
+        static::assertSame('🤖', $draft->assistantAvatar?->name);
         // Knowledge files are intentionally not remixed.
-        static::assertEquals(0, $clone->assistantAttachments()->count());
+        static::assertEquals(0, $draft->assistantAttachments()->count());
 
         $response->assertJson([
             'data' => [
@@ -110,36 +126,65 @@ class AssistantRemixTest extends TestCase
         $owner = User::factory()->create();
         $remixUser = User::factory()->create();
 
-        $assistant = Assistant::factory()->create([
+        // The source carries its release row, a working draft and a row in
+        // the release pipeline, all at a version the clone must not inherit.
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+            'version' => 5,
         ]);
-        // version is intentionally not mass-assignable on AssistantVersion.
-        // The factory seeds the working draft; append published versions.
-        $assistant->assistantVersions()->saveMany([
-            (new \App\Models\Assistants\AssistantVersion())->forceFill(['text' => 'Version 1', 'version' => 1.0]),
-            (new \App\Models\Assistants\AssistantVersion())->forceFill(['text' => 'Version 2', 'version' => 2.0]),
-            (new \App\Models\Assistants\AssistantVersion())->forceFill(['text' => 'Version 3', 'version' => 3.0]),
+        AssistantFactory::createContentRow($assistant, AssistantReleaseState::APPROVED, AssistantReleaseStage::ORGANIZATIONAL, [
+            'version' => 6,
         ]);
+        $sourceRowCount = $assistant->fresh()->assistantVersions()->count();
+        static::assertSame(3, $sourceRowCount);
 
         $this->actingAsUser($remixUser);
 
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
 
-        // The clone's history starts from scratch: its own working draft at
-        // version 0.0, no published numbers carried over from the source — a
-        // remix is a new assistant, not a continuation of the lineage.
-        static::assertEquals(1, $clone->assistantVersions()->count());
-        $draftVersion = $clone->assistantVersions()->first();
-        static::assertEquals(0.0, (float) $draftVersion->version);
-        static::assertEquals('', $draftVersion->text);
+        // The clone's history starts from scratch: a single draft row at
+        // version 0, no rows carried over from the source — a remix is a new
+        // assistant, not a continuation of the lineage.
+        static::assertSame(1, $clone->assistantVersions()->count());
+        $draft = $clone->assistantVersions()->first();
+        static::assertSame(AssistantReleaseState::DRAFT, $draft->release_state);
+        static::assertSame(0, $draft->version);
 
         // The source's history is untouched.
-        static::assertSame(4, $assistant->fresh()->assistantVersions()->count());
+        static::assertSame($sourceRowCount, $assistant->fresh()->assistantVersions()->count());
+    }
+
+    public function testRemixCopiesTheSourceSettingValuesExactlyOnce(): void
+    {
+        $owner = User::factory()->create();
+        $remixUser = User::factory()->create();
+
+        $assistant = Assistant::factory()->create([
+            'creator_id' => $owner->id,
+            'allow_remix' => true,
+            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
+        ]);
+        $setting = AssistantSetting::factory()->create();
+        $assistant->release()->first()->settingValues()->create(['setting_id' => $setting->getKey(), 'value' => 'formal']);
+
+        $this->actingAsUser($remixUser);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")->assertCreated();
+
+        $draft = Assistant::where('creator_id', $remixUser->id)->firstOrFail()->draft()->first();
+
+        static::assertSame(
+            [['setting_id' => $setting->getKey(), 'value' => 'formal']],
+            $draft->settingValues()->get()->map(static fn (AssistantSettingValue $value): array => [
+                'setting_id' => $value->setting_id,
+                'value' => $value->value,
+            ])->all(),
+        );
     }
 
     public function testRemixCopiesAiToolsWhenUsersShareOrganization(): void
@@ -156,15 +201,15 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $assistant->ai_tools()->attach($tool->id);
+        $assistant->release()->first()->ai_tools()->attach($tool->id);
 
         $this->actingAsUser($remixUser);
 
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertTrue($clone->ai_tools()->where('ai_tool_id', $tool->id)->exists());
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertTrue($clone->draft()->first()->ai_tools()->where('ai_tool_id', $tool->id)->exists());
     }
 
     public function testRemixDoesNotCopyAiToolsWhenUsersDifferOrgs(): void
@@ -183,15 +228,18 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $assistant->ai_tools()->attach($tool->id);
+        $assistant->release()->first()->ai_tools()->attach($tool->id);
 
         $this->actingAsUser($remixUser);
 
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertFalse($clone->ai_tools()->exists());
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertFalse(
+            $clone->draft()->first()->ai_tools()->exists(),
+            'Tools must only travel with a remix when the remixer shares an organization with the source creator.',
+        );
     }
 
     public function testRemixCopiesCapabilitiesWhenUsersShareOrganization(): void
@@ -213,8 +261,8 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertSame(['capability:web_search:native'], $clone->capabilities);
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertSame(['capability:web_search:native'], $clone->draft()->first()->capabilities);
     }
 
     public function testRemixDoesNotCopyCapabilitiesWhenUsersDifferOrgs(): void
@@ -238,8 +286,8 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertNull($clone->capabilities);
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertNull($clone->draft()->first()->capabilities);
     }
 
     public function testRemixDoesNotCopyAttachments(): void
@@ -255,7 +303,8 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $assistant->assistantAttachments()->createMany([
+        $release = $assistant->release()->first();
+        $release->assistantAttachments()->createMany([
             [
                 'uuid' => 'file-1',
                 'name' => 'doc.pdf',
@@ -277,9 +326,9 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertEquals(0, $clone->assistantAttachments()->count());
-        static::assertEquals(2, $assistant->assistantAttachments()->count());
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertEquals(0, $clone->draft()->first()->assistantAttachments()->count());
+        static::assertEquals(2, $release->assistantAttachments()->count());
     }
 
     public function testRemixDoesNotCopyReviews(): void
@@ -292,9 +341,10 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $assistant->assistantReview()->create([
-            'status' => 'approved',
-            'reason' => 'Looks good',
+        AssistantReview::forceCreate([
+            'assistant_id' => $assistant->id,
+            'status' => AssistantReviewStatus::APPROVED->value,
+            'message' => 'Looks good',
         ]);
 
         $this->actingAsUser($remixUser);
@@ -302,11 +352,12 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertNull($clone->assistantReview);
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertEquals(0, $clone->reviews()->count());
+        static::assertEquals(1, $assistant->fresh()->reviews()->count());
     }
 
-    public function testRemixSetReleaseStageToPrivate(): void
+    public function testRemixStartsAsADraftOnlyAssistant(): void
     {
         $owner = User::factory()->create();
         $remixUser = User::factory()->create();
@@ -322,8 +373,9 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
-        static::assertSame(\App\Services\Assistant\Values\AssistantReleaseStage::PRIVATE, $clone->release_stage);
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
+        static::assertNull($clone->release()->first());
+        static::assertSame(AssistantReleaseStage::DRAFT, $clone->draft()->first()->release_stage);
     }
 
     public function testRemixedCreatorIdIsSourceCreatorId(): void
@@ -344,7 +396,7 @@ class AssistantRemixTest extends TestCase
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        $clone = Assistant::where('creator_id', $remixUser->id)->first();
+        $clone = Assistant::where('creator_id', $remixUser->id)->firstOrFail();
         static::assertEquals($owner->id, $clone->remixed_creator_id);
     }
 
@@ -391,6 +443,30 @@ class AssistantRemixTest extends TestCase
         static::assertEquals(1, Assistant::count());
     }
 
+    /**
+     * `allow_remix` is read from the source's release row: an identity that
+     * never released has none, so even its creator cannot remix it.
+     */
+    public function testCreatorCannotRemixADraftOnlyAssistant(): void
+    {
+        $owner = User::factory()->create();
+
+        $assistant = Assistant::factory()->create([
+            'creator_id' => $owner->id,
+            'allow_remix' => true,
+            'release_stage' => AssistantReleaseStage::DRAFT->value,
+        ]);
+        $initialRowCount = $assistant->assistantVersions()->count();
+
+        $this->actingAsUser($owner);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
+            ->assertForbidden();
+
+        static::assertEquals(1, Assistant::count());
+        static::assertSame($initialRowCount, $assistant->fresh()->assistantVersions()->count());
+    }
+
     public function testGuestCannotRemixAssistant(): void
     {
         $owner = User::factory()->create();
@@ -406,8 +482,7 @@ class AssistantRemixTest extends TestCase
     public function testRemixSkipsVersionOnSourceWhenPrivate(): void
     {
         // Self-remix: the creator can remix their own private assistant (view
-        // always passes for the creator), and the source's version history is
-        // untouched because private-stage updates don't bump versions.
+        // always passes for the creator), and the source's rows are untouched.
         $owner = User::factory()->create();
 
         $assistant = Assistant::factory()->create([
@@ -415,32 +490,13 @@ class AssistantRemixTest extends TestCase
             'allow_remix' => true,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
+        $initialRowCount = $assistant->assistantVersions()->count();
 
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
             ->assertCreated();
 
-        static::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
-    }
-
-    public function testRemixSkipsVersionOnSourceWhenDraft(): void
-    {
-        $owner = User::factory()->create();
-
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'allow_remix' => true,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/remix")
-            ->assertCreated();
-
-        static::assertSame($initialVersionCount, $assistant->fresh()->assistantVersions()->count());
+        static::assertSame($initialRowCount, $assistant->fresh()->assistantVersions()->count());
     }
 }

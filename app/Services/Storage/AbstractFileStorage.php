@@ -347,6 +347,57 @@ abstract class AbstractFileStorage implements StorageServiceInterface
     }
 
     /**
+     * Copies a stored file (blob, `.meta.json` sidecar, and `output/` extracts)
+     * into a new UUID folder under the same category.
+     *
+     * @api
+     */
+    public function copy(StoredFileIdentifier $source, ?string $targetUuid = null): StoredFileIdentifier
+    {
+        $uuid = $targetUuid ?? \Illuminate\Support\Str::uuid()->toString();
+        $target = $source->withUuid($uuid);
+
+        $sourceFolder = $this->buildFolder($source, false);
+        $targetFolder = $this->buildFolder($target, false);
+
+        $sourceFiles = $this->context->filesystem->allFiles($sourceFolder);
+        if ([] === $sourceFiles) {
+            throw new \RuntimeException("Cannot copy stored file '{$source}': source folder is empty or missing.");
+        }
+
+        foreach ($sourceFiles as $sourceFile) {
+            $relative = ltrim(substr($sourceFile, strlen($sourceFolder)), '/');
+
+            if (self::META_FILE_NAME === $relative) {
+                $rawMeta = $this->context->filesystem->get($sourceFile);
+                $decoded = json_decode((string) $rawMeta, true, 512, JSON_THROW_ON_ERROR);
+                if (\is_array($decoded)) {
+                    $decoded['identifier'] = (string) $target;
+                    if (isset($decoded['diskFilename']) && \is_string($decoded['diskFilename'])) {
+                        $decoded['diskFilename'] = str_replace($source->uuid, $target->uuid, $decoded['diskFilename']);
+                    }
+                    $this->context->filesystem->put(
+                        Path::join($targetFolder, self::META_FILE_NAME),
+                        json_encode($decoded, JSON_THROW_ON_ERROR),
+                    );
+                }
+                continue;
+            }
+
+            $targetRelative = str_starts_with($relative, $source->uuid . '.')
+                ? $target->uuid . substr($relative, strlen($source->uuid))
+                : $relative;
+
+            $targetFile = Path::join($targetFolder, $targetRelative);
+            if (!$this->context->filesystem->copy($sourceFile, $targetFile)) {
+                throw new \RuntimeException("Failed to copy stored file '{$sourceFile}' to '{$targetFile}'.");
+            }
+        }
+
+        return $target;
+    }
+
+    /**
      * @inheritDoc
      */
     public function delete(StoredFileIdentifier|null $identifier, bool $temp = false): bool

@@ -56,11 +56,12 @@ class OpenaiResponseRequest extends FormRequest
                     return;
                 }
 
-                $assistant = $this->assistant();
+                // Model policy is content: it lives on the assistant's release row.
+                $releaseRow = $this->assistant()?->release()->first();
 
-                if ($assistant !== null
-                    && !$assistant->allow_model_select
-                    && $modelId !== $assistant->model
+                if (null !== $releaseRow
+                    && !$releaseRow->allow_model_select
+                    && $modelId !== $releaseRow->model
                 ) {
                     $validator->errors()->add(
                         'model',

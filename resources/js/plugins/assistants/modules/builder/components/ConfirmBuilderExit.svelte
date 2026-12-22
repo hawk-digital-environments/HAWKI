@@ -4,18 +4,23 @@
   when the session has something undecided, the user is asked what should
   happen to their work before they go.
 
-  What "discard" means depends on where the session came from — see
-  `BuilderContext.ownsDraftRecord`:
+  What is being decided depends on what the session leaves behind — see
+  `BuilderContext.hasDecidableChanges`:
 
-  - **create / remix** mint a brand-new record. Leaving without a decision
-    would strand it in the user's drafts, so the exit is confirmed and
-    discarding *deletes* the record. A record the user never touched holds
-    nothing to decide about: it is deleted without asking.
-  - **edit** opened an assistant that already existed (possibly a published
-    one), so deleting it is never on the table. The exit is only confirmed
-    when this session actually changed something, and discarding *reverts*
-    those changes — the assistant goes back to how it was when the builder
-    opened it (`BuilderContext.revertToSessionOrigin`).
+  - A **draft next to a live release** is always a decision, never silent:
+    the user declines (the draft row is deleted; the released version stays
+    exactly as it is), requests a review (the shared publish dialog opens; the
+    exit completes once a stage was chosen) or keeps the draft as private (it
+    is released through the private pipeline — offered only where the live
+    release is not public, see `canTargetPrivate`). Not even an untouched session
+    leaves quietly here — the draft row itself is the thing to decide about.
+  - Any other assistant without a live version — a **create / remix** that
+    minted a record, or an unreleased draft opened for edit — is kept
+    (saved, under "Entwürfe") or discarded, and discarding *deletes* it. A
+    record the user never touched holds nothing to decide about: it is
+    deleted without asking.
+  - A locked draft (under review, release in preparation) offers no decision
+    at all: nothing of it can be changed, so the exit asks nothing.
 
   The guard never redirects: it only decides whether the navigation may
   proceed. Where "leaving the builder" goes is the sidebar's "Zurück" button to
@@ -43,6 +48,8 @@
     import {ReleaseMode} from '$plugins/assistants/types/assistant/ReleaseMode';
     import {ApiError} from '$plugins/assistants/api/errors';
     import ExitDraftDialog from '$plugins/assistants/modules/builder/components/ExitDraftDialog.svelte';
+    import PublishDialog from '$plugins/assistants/components/publishDialog/PublishDialog.svelte';
+    import {discardOnExit, exitCaseOf, exitDialogVariant, type ExitCase, type ExitDialogVariant} from '$plugins/assistants/modules/builder/contexts/builderExit.js';
 
     const builder = useBuilderContext();
     const router = useRouter();
@@ -56,27 +63,29 @@
         return path === builderBasePath || path.startsWith(builderBasePath + '/');
     }
 
-    /** Whether the builder session still holds an open draft — the state
-     *  half of the exit decision; the router guard adds the path-aware half. */
-    function hasOpenSession(): boolean {
-        // Nothing left to decide: the record is already gone, or the user
-        // committed this session's outcome from the Publish tab.
-        if (builder.isDiscarded || builder.isCommitted) {
-            return false;
-        }
-        // A published assistant — private or up, but nof draft —
-        // has nothing left to decide on exit
-        if (builder.sessionOrigin.releaseStage !== ReleaseMode.DRAFT) {
-            return false;
-        }
-        // Not a session still initializing.
-        return !(builder.loading || builder.mode === "init" || !builder.draft.id);
+    /**
+     * What leaving has to settle — the state half of the exit decision
+     * (`builderExit.ts`); the router guard adds the path-aware half. Read at
+     * guard time, never cached: the user may have answered a dialog since.
+     */
+    function exitCase(): ExitCase {
+        return exitCaseOf({
+            isDiscarded: builder.isDiscarded,
+            isCommitted: builder.isCommitted,
+            loading: builder.loading,
+            mode: builder.mode,
+            ownsDraftRecord: builder.ownsDraftRecord,
+            hasSessionChanges: builder.hasSessionChanges,
+            hasDecidableChanges: builder.hasDecidableChanges,
+            hasIdentity: !!builder.draft.id
+        });
     }
 
-    /** Which decision the user is being asked to make — see the component
-     *  comment: a new record can be thrown away, an existing one can only
-     *  have this session's changes rolled back. */
-    const dialogVariant = $derived(builder.ownsDraftRecord ? 'draft' : 'changes');
+    /** Which decision the user is being asked to make while the dialog is open. */
+    let dialogVariant = $state<ExitDialogVariant>('draft');
+
+    /** The shared publish dialog, stacked on the decision dialog by "Request review". */
+    let publishOpen = $state(false);
 
     /** The user's answer once the dialog (and any keep/discard work behind
      *  it) has settled: leave having kept the draft, leave having discarded
@@ -90,8 +99,9 @@
     let exitDecision: ((decision: ExitDecision) => void) | null = null;
     let pendingDecision: Promise<ExitDecision> | null = null;
 
-    function askUser(): Promise<ExitDecision> {
+    function askUser(variant: ExitDialogVariant): Promise<ExitDecision> {
         if (!pendingDecision) {
+            dialogVariant = variant;
             exitBusy = false;
             exitDialogOpen = true;
             pendingDecision = new Promise<ExitDecision>((resolve) => {
@@ -103,6 +113,7 @@
 
     function settleExit(decision: ExitDecision): void {
         exitDialogOpen = false;
+        publishOpen = false;
         exitBusy = false;
         pendingDecision = null;
         const decide = exitDecision;
@@ -129,38 +140,60 @@
     }
 
     /**
-     * Discard: for a record this session minted, delete it permanently; for
-     * an existing assistant, roll this session's changes back instead.
+     * Discard: decline the draft row of an assistant that has a live version
+     * (the released version stays as it is), or delete an assistant without
+     * one — the record this session minted, or the unreleased draft itself.
      *
-     * Either failure settles as "stay" — the record still exists (or still
-     * carries the unwanted changes), so the user must not be navigated away
-     * believing it was dealt with.
+     * Either failure settles as "stay" — the draft (or the record) still
+     * exists, so the user must not be navigated away believing it was dealt
+     * with.
      */
     async function discardSession(): Promise<ExitDecision> {
+        const decidable = builder.hasDecidableChanges;
         exitBusy = true;
         try {
-            if (builder.ownsDraftRecord) {
-                await builder.discardDraft();
-            } else {
-                await builder.revertToSessionOrigin();
-                if (builder.isDirty) {
-                    // The save pipeline already reported why it couldn't
-                    // write (toast / inline field error).
-                    toast.error(__('assistants.builder.exit_dialog.revert_failed'));
-                    return 'stay';
-                }
-            }
+            await discardOnExit(builder);
         } catch (err) {
             const apiErr = ApiError.from(err);
-            const message = builder.ownsDraftRecord
-                ? __('assistants.builder.exit_dialog.discard_failed')
-                : __('assistants.builder.exit_dialog.revert_failed');
+            const message = decidable
+                ? __('assistants.builder.exit_dialog.decline_failed')
+                : __('assistants.builder.exit_dialog.discard_failed');
             toast.error(`${message} ${apiErr.userMessage}`);
             return 'stay';
         } finally {
             exitBusy = false;
         }
         return 'discard';
+    }
+
+    /**
+     * "Request review": the exit completes once a stage was chosen — the
+     * dialog's confirm lands pending edits and submits the draft; the user
+     * stays if the dialog is dismissed, and also if the release itself
+     * failed (the builder already reported why).
+     */
+    async function requestReview(stage: ReleaseMode, note: string): Promise<void> {
+        exitBusy = true;
+        try {
+            if (await builder.requestRelease(stage, note)) {
+                publishOpen = false;
+                settleExit('keep');
+            }
+        } finally {
+            exitBusy = false;
+        }
+    }
+
+    /** "Keep as private": the draft goes through the private pipeline; the exit completes. */
+    async function keepPrivate(): Promise<void> {
+        exitBusy = true;
+        try {
+            if (await builder.requestRelease(ReleaseMode.PRIVATE)) {
+                settleExit('keep');
+            }
+        } finally {
+            exitBusy = false;
+        }
     }
 
     /** Dialog wiring: a button settles the shared decision with the outcome
@@ -182,18 +215,19 @@
             if (!isBuilderPath(from) || isBuilderPath(to)) {
                 return true;
             }
-            if (hasOpenSession()) {
-                if (builder.hasSessionChanges) {
-                    if (await askUser() === 'stay') {
-                        return false;
-                    }
-                } else if (builder.ownsDraftRecord) {
-                    // create / remix minted a record the user never touched:
-                    // nothing to ask about, but leaving it behind would
-                    // strand an empty entry in their drafts.
-                    if (await discardSession() === 'stay') {
-                        return false;
-                    }
+            const variant = exitDialogVariant(exitCase());
+            if (variant !== null) {
+                // A draft next to a live release is never left silently, not
+                // even untouched — see the component comment.
+                if (await askUser(variant) === 'stay') {
+                    return false;
+                }
+            } else if (exitCase() === 'delete-untouched') {
+                // create / remix minted a record the user never touched:
+                // nothing to ask about, but leaving it behind would strand an
+                // empty entry in their drafts.
+                if (await discardSession() === 'stay') {
+                    return false;
                 }
             }
             // The session is over. Just return to the page the builder was opened from.
@@ -207,7 +241,17 @@
     bind:open={exitDialogOpen}
     busy={exitBusy}
     variant={dialogVariant}
+    allowPrivate={builder.canTargetPrivate}
     onKeep={chooseKeep}
     onDiscard={chooseDiscard}
+    onRequestReview={() => (publishOpen = true)}
+    onKeepPrivate={keepPrivate}
     onDismiss={() => settleExit('stay')}
+/>
+
+<PublishDialog
+    bind:open={publishOpen}
+    busy={exitBusy}
+    allowPrivate={builder.canTargetPrivate}
+    onConfirm={requestReview}
 />

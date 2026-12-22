@@ -6,6 +6,7 @@ namespace Tests\Feature\Services\AssistantKnowledge\Listeners;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantVersion;
 use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\AssistantKnowledge\Listeners\DeleteRagDocumentOnAssistantAttachmentDeletion;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,6 +21,8 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
 
     private Assistant $assistant;
 
+    private AssistantVersion $version;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -27,6 +30,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
         config(['rag.enabled' => true, 'rag.dataset_prefix' => 'assistant_']);
 
         $this->assistant = Assistant::factory()->create();
+        $this->version = $this->assistant->release()->firstOrFail();
     }
 
     public function testItConstructs(): void
@@ -41,7 +45,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('deleteDocument')
             ->once()
-            ->with('assistant_' . $this->assistant->id, 'rag-delete-1')
+            ->with("assistant_{$this->assistant->id}-{$this->version->id}", 'rag-delete-1')
             ->andReturn(true);
 
         $attachment->delete();
@@ -56,7 +60,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('deleteDocument')
             ->once()
-            ->with('assistant_' . $this->assistant->id, 'adoc_123')
+            ->with("assistant_{$this->assistant->id}-{$this->version->id}", 'adoc_123')
             ->andReturn(true);
 
         $attachment->delete();
@@ -72,7 +76,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('deleteDocument')
             ->once()
-            ->with('assistant_' . $this->assistant->id, $sourceId)
+            ->with("assistant_{$this->assistant->id}-{$this->version->id}", $sourceId)
             ->andReturn(true);
 
         $attachment->delete();
@@ -135,7 +139,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
         $this->mock(RagIngesterInterface::class)
             ->shouldReceive('deleteDocument')
             ->once()
-            ->with('assistant_' . $this->assistant->id, $ingested->uuid)
+            ->with("assistant_{$this->assistant->id}-{$this->version->id}", $ingested->uuid)
             ->andReturn(true);
 
         $this->assistant->delete();
@@ -146,7 +150,7 @@ class DeleteRagDocumentOnAssistantAttachmentDeletionTest extends TestCase
 
     private function createAttachment(?string $ragStatus, ?string $uuid = null, ?string $ragDocumentId = null): AssistantAttachment
     {
-        $attachment = $this->assistant->assistantAttachments()->create([
+        $attachment = $this->version->assistantAttachments()->create([
             'uuid' => $uuid ?? 'rag-delete-' . uniqid(),
             'name' => 'knowledge.pdf',
             'type' => 'document',

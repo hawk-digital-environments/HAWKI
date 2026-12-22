@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\Assistant;
 
 use App\Models\Ai\AiTool;
-use App\Models\Assistants\Assistant;
+use App\Models\Assistants\AssistantVersion;
 use App\Models\Assistants\AssistantAttachment;
 use App\Models\User;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
 use App\Services\Assistant\AgentToolRegistry;
 use App\Services\Assistant\AssistantPromptComposer;
 use App\Services\Assistant\AssistantRunComposer;
+use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -39,7 +41,7 @@ class AssistantRunComposerTest extends TestCase
         $run = $this->composerWithKnowledgeAgentTool(
             available: true,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
-        )->compose($this->assistantWithTools([
+        )->compose($this->versionWithTools([
             $this->tool('hawki-rag-query-search', WellKnownCapabilities::KNOWLEDGE_BASE),
             $this->tool('web_search', WellKnownCapabilities::WEB_SEARCH),
             $this->tool('some-uncategorized-tool', null),
@@ -62,7 +64,7 @@ class AssistantRunComposerTest extends TestCase
         $run = $this->composerWithKnowledgeAgentTool(
             available: true,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
-        )->compose($this->assistantWithTools([
+        )->compose($this->versionWithTools([
             $this->tool('external-kb-search', WellKnownCapabilities::KNOWLEDGE_BASE),
         ]));
 
@@ -87,7 +89,7 @@ class AssistantRunComposerTest extends TestCase
             available: true,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
             logger: $logger,
-        )->compose($this->assistantWithTools([
+        )->compose($this->versionWithTools([
             $this->tool('hawki-rag-query-search', WellKnownCapabilities::KNOWLEDGE_BASE),
         ]));
 
@@ -99,8 +101,8 @@ class AssistantRunComposerTest extends TestCase
 
     public function testActiveAgentToolLeavesPersistedCapabilityStringsUntouched(): void
     {
-        $assistant = $this->assistantWithTools([]);
-        $assistant->capabilities = [
+        $version = $this->versionWithTools([]);
+        $version->capabilities = [
             'capability:knowledge_base:auto',
             'capability:web_search:native',
         ];
@@ -108,7 +110,7 @@ class AssistantRunComposerTest extends TestCase
         $run = $this->composerWithKnowledgeAgentTool(
             available: true,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
-        )->compose($assistant);
+        )->compose($version);
 
         static::assertSame(
             [
@@ -122,15 +124,15 @@ class AssistantRunComposerTest extends TestCase
 
     public function testUnavailableAgentToolLeavesExplicitSelectionsUntouched(): void
     {
-        $assistant = $this->assistantWithTools([
+        $version = $this->versionWithTools([
             $this->tool('hawki-rag-query-search', WellKnownCapabilities::KNOWLEDGE_BASE),
         ]);
-        $assistant->capabilities = ['capability:knowledge_base:auto'];
+        $version->capabilities = ['capability:knowledge_base:auto'];
 
         $run = $this->composerWithKnowledgeAgentTool(
             available: false,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
-        )->compose($assistant);
+        )->compose($version);
 
         static::assertSame(
             [
@@ -147,7 +149,7 @@ class AssistantRunComposerTest extends TestCase
 
         $promptComposer = $this->createMock(AssistantPromptComposer::class);
         $promptComposer->method('compose')->willReturnCallback(
-            static function (Assistant $assistant, ?User $actor = null, bool $knowledgeHandledByAgentTool = false) use (&$flags): string {
+            static function (AssistantVersion $version, ?User $actor = null, bool $knowledgeHandledByAgentTool = false) use (&$flags): string {
                 $flags[] = $knowledgeHandledByAgentTool;
 
                 return 'composed system prompt';
@@ -158,10 +160,10 @@ class AssistantRunComposerTest extends TestCase
         $composer = new AssistantRunComposer($promptComposer, $this->registry($stub), new NullLogger());
 
         $stub->available = true;
-        $composer->compose($this->assistantWithTools([]));
+        $composer->compose($this->versionWithTools([]));
 
         $stub->available = false;
-        $composer->compose($this->assistantWithTools([]));
+        $composer->compose($this->versionWithTools([]));
 
         static::assertSame([true, false], $flags);
     }
@@ -172,7 +174,7 @@ class AssistantRunComposerTest extends TestCase
 
         $promptComposer = $this->createMock(AssistantPromptComposer::class);
         $promptComposer->method('compose')->willReturnCallback(
-            static function (Assistant $assistant, ?User $actor = null, bool $knowledgeHandledByAgentTool = false, array $agentToolInstructions = []) use (&$instructionsSeen): string {
+            static function (AssistantVersion $version, ?User $actor = null, bool $knowledgeHandledByAgentTool = false, array $agentToolInstructions = []) use (&$instructionsSeen): string {
                 $instructionsSeen[] = $agentToolInstructions;
 
                 return 'composed system prompt';
@@ -184,10 +186,10 @@ class AssistantRunComposerTest extends TestCase
         $stub->usageInstructions = '[KNOWLEDGE TOOL MODULE]' . "\n\n" . 'Search the knowledge tool FIRST.';
         $composer = new AssistantRunComposer($promptComposer, $this->registry($stub), new NullLogger());
 
-        $composer->compose($this->assistantWithTools([]));
+        $composer->compose($this->versionWithTools([]));
 
         $stub->usageInstructions = null;
-        $composer->compose($this->assistantWithTools([]));
+        $composer->compose($this->versionWithTools([]));
 
         static::assertSame(
             [
@@ -200,13 +202,13 @@ class AssistantRunComposerTest extends TestCase
 
     public function testNonStringCapabilityEntriesPassThrough(): void
     {
-        $assistant = $this->assistantWithTools([]);
-        $assistant->capabilities = [42, 'capability:web_search:native'];
+        $version = $this->versionWithTools([]);
+        $version->capabilities = [42, 'capability:web_search:native'];
 
         $run = $this->composerWithKnowledgeAgentTool(
             available: true,
             transferStrings: ['hawki-rag-query-search:{"dataset_id":"assistant_12"}'],
-        )->compose($assistant);
+        )->compose($version);
 
         static::assertSame(
             [
@@ -247,17 +249,20 @@ class AssistantRunComposerTest extends TestCase
     /**
      * @param list<AiTool> $tools
      */
-    private function assistantWithTools(array $tools): Assistant
+    private function versionWithTools(array $tools): AssistantVersion
     {
-        $assistant = new Assistant;
-        $assistant->forceFill([
+        $version = new AssistantVersion;
+        $version->forceFill([
             'id' => 12,
+            'assistant_id' => 12,
             'model' => 'gpt-4.1',
             'allow_model_select' => false,
             'temp' => 0.7,
+            'release_state' => AssistantReleaseState::RELEASE,
+            'release_stage' => AssistantReleaseStage::PRIVATE,
         ]);
 
-        return $assistant
+        return $version
             ->setRelation('ai_tools', collect($tools))
             ->setRelation('assistantAttachments', collect([new AssistantAttachment]));
     }

@@ -18,10 +18,7 @@ enum AssistantReleaseStage: string
      */
     public static function publiclyVisibleValues(): array
     {
-        return [
-            self::ORGANIZATIONAL->value,
-            self::FEDERATED->value,
-        ];
+        return array_map(static fn (self $stage): string => $stage->value, self::publiclyVisibleCases());
     }
 
     /**
@@ -36,27 +33,11 @@ enum AssistantReleaseStage: string
     }
 
     /**
-     * Visibility ladder ordering: draft < private < organizational < federated.
-     *
-     * A higher value means broader visibility. Used to classify release
-     * transitions as upward (requires review approval) or downward (free).
-     */
-    public function order(): int
-    {
-        return match ($this) {
-            self::DRAFT => 0,
-            self::PRIVATE => 1,
-            self::ORGANIZATIONAL => 2,
-            self::FEDERATED => 3,
-        };
-    }
-
-    /**
      * Stages whose visibility is broad enough to require a review approval
      * before an assistant may actually enter them.
      */
     public function isPublic(): bool
     {
-        return self::ORGANIZATIONAL === $this || self::FEDERATED === $this;
+        return \in_array($this, self::publiclyVisibleCases(), true);
     }
 }

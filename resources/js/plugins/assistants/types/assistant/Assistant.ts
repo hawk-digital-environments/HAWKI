@@ -5,23 +5,29 @@ import { AssistantAvatarSchema } from './AssistantAvatar';
 import { AssistantFeedbackSchema } from './AssistantFeedback';
 import { AssistantCategorySchema } from './AssistantCategory';
 import { CreatorSchema } from './Creator';
+import { DraftLockReasonSchema } from './DraftLockReason';
 import { ReleaseMode } from './ReleaseMode';
 import { ReviewSchema } from './Review';
 import { RiskLevel } from './RiskLevel';
 import { AssistantTagSchema } from './AssistantTag';
-import { VersionSchema } from './Version';
+import { AssistantVersionSchema } from './Version';
 import {AiModelDescription} from '$plugins/core/schemas/resources/ai-model-descriptions.js';
 
 /**
  * The single working shape of an assistant across the whole app — list, card,
  * detail, and the builder all consume this exact object.
  *
- * It mirrors the JSON:API resource *after* the client has deserialized it
- * (`keyForAttribute: "camelCase"`): attributes are flat camelCase, and the
- * relationships the server inlines (`category`, `tags`, `creator`, `versions`)
- * arrive as nested value objects. Read paths (`getAssistant`, `listAssistants`)
- * hand these straight through; the builder builds/serializes them via
- * `assistantSerializer` (`assistantFromApi` / `assistantToApi`).
+ * An assistant is a stable **identity** (handle, owner) with **content rows**
+ * (`draft`, `release`, `pendingRelease`). The flat content fields below
+ * (`name`, `systemPrompt`, …) are those of one row: the draft when the
+ * request included it (the builder), otherwise the live release (store,
+ * card, detail). The rows themselves are described by the `draft` / `release`
+ * / `pendingRelease` fields.
+ *
+ * It mirrors the JSON:API resource *after* the client has deserialized it.
+ * Read paths (`getAssistant`, `listAssistants`) hand these straight through;
+ * the builder builds/serializes them via `assistantToApi`
+ * (`assistantFromApi` / `assistantToApi`).
  *
  * `id` is a string because JSON:API resource ids are strings on the wire.
  *
@@ -38,11 +44,46 @@ declare module '$lib/kernel/extendableTypes.js' {
 export const AssistantSchema = z.object({
     id: z.string().nullable(),
 
-    // ─── Attributes ──────────────────────────────────────────────────────────
+    // ─── Identity ───────────────────────────────────────────────────────────
+
+    /** URL-safe short name; `null` until picked. Writable while the assistant drafts, frozen once a release is pending or exists. */
+    handle: z.string().nullable(),
+
+    /**
+     * Visibility of the live release row — `draft` while nothing is released.
+     * Server-owned: it changes only through the release pipeline or an
+     * unpublish, never through an edit.
+     */
+    releaseStage: z.enum(ReleaseMode),
+
+    /** Whether the draft row is read-only right now; derived server-side. */
+    draftLocked: z.boolean(),
+    lockReason: DraftLockReasonSchema.nullable(),
+
+    /** The assistant's editable draft row; `null` until one exists. */
+    draft: AssistantVersionSchema.nullable(),
+    /** The live release row — what every chat resolves; `null` while unreleased. */
+    release: AssistantVersionSchema.nullable(),
+    /** The approved row a release is prepared on; only set while a release is in the pipeline. */
+    pendingRelease: AssistantVersionSchema.nullable(),
+
+    /** The review history, newest first. Only loaded for the creator / org admins. */
+    reviews: z.array(ReviewSchema),
+    /** The newest review row — `null` when the assistant was never submitted. */
+    review: ReviewSchema.nullable(),
+
+    /** The author's note on the live release, shown to users (the author's own alert). */
+    warning: z.string().nullable(),
+
+    createdAt: z.string(),
+    updatedAt: z.string(),
+
+    /** Whether the *current* user has favorited this assistant. */
+    isFavorite: z.boolean(),
+
+    // ─── Content (of the row this object was read from) ─────────────────────
 
     name: z.string(),
-    /** URL-safe short name, minted server-side; `null` until the assistant is released. */
-    handle: z.string().nullable(),
 
     systemPrompt: z.string(),
     greeting: z.string(),
@@ -54,16 +95,6 @@ export const AssistantSchema = z.object({
 
     allowRemix: z.boolean(),
     allowModelSelect: z.boolean(),
-
-    releaseStage: z.enum(ReleaseMode),
-    /**
-     * The stage the creator has asked for but that review has not granted yet;
-     * `null` when there is no pending request.
-     *
-     * Snake_case on purpose: this one attribute is not camelized by the
-     * deserializer, and the builder reads it under this exact key.
-     */
-    requested_release_stage: z.enum(ReleaseMode).nullable(),
 
     /** Trust & risk classification shown on the detail page. Optional: the
         backend does not yet serve this; it is currently populated from mocks. */
@@ -92,26 +123,12 @@ export const AssistantSchema = z.object({
 
     avatar: AssistantAvatarSchema,
 
-    createdAt: z.string(),
-    updatedAt: z.string(),
-
-    /** Whether the *current* user has favorited this assistant. */
-    isFavorite: z.boolean(),
-
     // ─── Relationships ───────────────────────────────────────────────────────
 
     category: AssistantCategorySchema.nullable(),
 
     tags: z.array(AssistantTagSchema),
     creator: CreatorSchema,
-    versions: z.array(VersionSchema),
-
-    /**
-     * Current review state of the release request. Only included on the
-     * owner-only edit fetch (`include=assistant_review`, creator/org-admin
-     * tier); `null` when there is no review or it was not requested.
-     */
-    review: ReviewSchema.nullable().optional(),
 
     /** Author of the assistant this one was remixed from; `null` for originals. */
     remixCreator: CreatorSchema.nullable(),
@@ -125,14 +142,8 @@ export const AssistantSchema = z.object({
         return AssistantSchema.nullable();
     },
 
-    /** Knowledge files attached to the assistant. Only included on the owner-only edit fetch (`include=assistant_attachments`). */
+    /** Knowledge files of the row this object was read from. Only included on the owner-only edit fetch. */
     files: z.array(UploadFileSchema).optional(),
-    /**
-     * Version note ("What has changed?") attached to a release. Client-only
-     * until `requestRelease` sends it with the release action; the backend
-     * then records it on the assistant's latest version row.
-     */
-    submissionNote: z.string().optional(),
 
     aiTools: z.array(AiToolsSchema).optional(),
 
@@ -152,6 +163,5 @@ export type Assistant = z.infer<typeof AssistantSchema>;
 
 /** Any field of an assistant — what the builder's diffing/`set()` APIs are keyed by. */
 export type AssistantKey = keyof Assistant;
-
 
 

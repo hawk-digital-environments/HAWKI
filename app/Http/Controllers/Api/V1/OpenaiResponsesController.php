@@ -48,7 +48,10 @@ class OpenaiResponsesController extends Controller
         if (null !== $assistant) {
             Gate::authorize('view', $assistant);
 
-            $run = $this->runComposer->compose($assistant, $request->user());
+            $releaseRow = $assistant->release()->first();
+            abort_if(null === $releaseRow, 422, 'The requested assistant has not been released yet.');
+
+            $run = $this->runComposer->compose($releaseRow, $request->user());
 
             $systemPrompt = $run->systemPrompt;
             $modelId = $request->input('model') ?? $run->modelId;

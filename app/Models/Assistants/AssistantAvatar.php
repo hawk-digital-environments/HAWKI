@@ -12,11 +12,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * @property null|Assistant $assistant
- * @property null|int       $assistant_id
- * @property string         $icon_css
- * @property int            $id
- * @property string         $name
+ * @property AssistantVersion $assistantVersion
+ * @property int              $assistant_version_id
+ * @property string           $icon_css
+ * @property int              $id
+ * @property string           $name
  */
 #[Table('assistant_avatars')]
 #[UsePolicy(AssistantAvatarPolicy::class)]
@@ -29,10 +29,10 @@ class AssistantAvatar extends Model
     ];
 
     /**
-     * @return BelongsTo<Assistant, $this>
+     * @return BelongsTo<AssistantVersion, $this>
      */
-    public function assistant(): BelongsTo
+    public function assistantVersion(): BelongsTo
     {
-        return $this->belongsTo(Assistant::class);
+        return $this->belongsTo(AssistantVersion::class, 'assistant_version_id');
     }
 }

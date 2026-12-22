@@ -49,25 +49,25 @@ class AssistantSettingValueRequest extends ResourceRequest
 
         return [
             'value' => $valueRules,
-            'assistant' => ['required', JsonApiRule::toOne()],
+            'assistant_version' => ['required', JsonApiRule::toOne()],
             'setting' => [
                 'required',
                 JsonApiRule::toOne(),
                 function (string $attribute, mixed $value, \Closure $fail): void {
-                    $assistantId = $this->input('data.relationships.assistant.data.id');
+                    $versionId = $this->input('data.relationships.assistant_version.data.id');
                     $settingId = $value['id'] ?? null;
 
-                    if (null === $assistantId || null === $settingId) {
+                    if (null === $versionId || null === $settingId) {
                         return;
                     }
 
                     $conflict = AssistantSettingValue::query()
-                        ->where('assistant_id', $assistantId)
+                        ->where('assistant_version_id', $versionId)
                         ->where('setting_id', $settingId)
                         ->exists();
 
                     if ($conflict) {
-                        $fail('A value for this setting already exists for the assistant.');
+                        $fail('A value for this setting already exists for this assistant version.');
                     }
                 },
             ],

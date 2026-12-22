@@ -23,17 +23,17 @@ class AssistantAvatarRequest extends ResourceRequest
         return [
             'name' => ['present', ...AssistantFieldRules::avatarEmoji()],
             'icon_css' => ['present', ...AssistantFieldRules::iconCss()],
-            'assistant' => [
+            'assistant_version' => [
                 'required',
                 JsonApiRule::toOne(),
-                // An assistant may have at most one avatar (enforced by a DB
-                // unique index on assistant_id). Surface the conflict as 422
-                // here rather than letting the INSERT fail with a 500.
+                // A content row may have at most one avatar (enforced by a DB
+                // unique index on assistant_version_id). Surface the conflict as
+                // 422 here rather than letting the INSERT fail with a 500.
                 static function (string $attribute, mixed $value, \Closure $fail): void {
-                    $assistantId = $value['id'] ?? null;
+                    $versionId = $value['id'] ?? null;
 
-                    if (null !== $assistantId && AssistantAvatar::query()->where('assistant_id', $assistantId)->exists()) {
-                        $fail('An avatar already exists for this assistant.');
+                    if (null !== $versionId && AssistantAvatar::query()->where('assistant_version_id', $versionId)->exists()) {
+                        $fail('An avatar already exists for this assistant version.');
                     }
                 },
             ],

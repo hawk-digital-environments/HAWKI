@@ -26,13 +26,18 @@ class SpaAuthFlowTest extends TestCase
         foreach ([\App\JsonApi\V1\Auths\AuthSchema::class, \App\JsonApi\V1\Connections\ConnectionSchema::class] as $schema) {
             $this->app->afterResolving($schema, static fn($instance) => $instance->useServiceContainerFallback(true));
         }
-        config()->set('database.default', 'sqlite');
-        config()->set('database.connections.sqlite.database', ':memory:');
+        // A dedicated in-memory connection: purging the shared `sqlite`
+        // connection would discard the database every later test relies on.
+        config()->set('database.connections.sqlite_spa_auth_flow', [
+            ...config('database.connections.sqlite'),
+            'database' => ':memory:',
+        ]);
+        config()->set('database.default', 'sqlite_spa_auth_flow');
         config()->set('session.driver', 'array');
         config()->set('sanctum.middleware.validate_csrf_token', EnforceSpaCsrf::class);
         config()->set('cache.default', 'array');
         config()->set('app.maintenance.driver', 'file');
-        DB::purge('sqlite');
+        DB::purge('sqlite_spa_auth_flow');
         foreach ([
             '0001_01_01_000000_create_users_table',
             '2026_08_19_130000_add_locale_to_users_table',

@@ -25,6 +25,8 @@
     <groups>
         <exclude>
             <group>searxng-loadtest</group>
+            <!-- Needs a MySQL server with database-creation rights; see AssistantVersioningMysqlRehearsalTest. -->
+            <group>mysql-rehearsal</group>
         </exclude>
     </groups>
     <source ignoreIndirectDeprecations="true" restrictNotices="true" restrictWarnings="true">

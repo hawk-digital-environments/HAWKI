@@ -7,12 +7,20 @@ use Illuminate\Support\Facades\DB;
 
 trait RegistrationSchema
 {
+    /**
+     * Builds the registration-era schema on a dedicated in-memory
+     * connection: purging the shared `sqlite` connection would discard the
+     * database every later test relies on.
+     */
     private function createRegistrationSchema(): void
     {
-        config()->set('database.default', 'sqlite');
-        config()->set('database.connections.sqlite.database', ':memory:');
+        config()->set('database.connections.sqlite_registration', [
+            ...config('database.connections.sqlite'),
+            'database' => ':memory:',
+        ]);
+        config()->set('database.default', 'sqlite_registration');
         config()->set('session.driver', 'array');
-        DB::purge('sqlite');
+        DB::purge('sqlite_registration');
         require_once database_path('migrations/2025_03_17_124719_add_is_removed_to_users_table.php');
         foreach ([
             '0001_01_01_000000_create_users_table.php',

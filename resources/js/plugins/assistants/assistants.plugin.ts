@@ -31,11 +31,12 @@ import AssistantFeedbackSchema from '$plugins/assistants/api/schemas/resources/a
 import AssistantCategoriesSchema from '$plugins/assistants/api/schemas/resources/assistant-categories.schema';
 import AssistantTagsSchema from '$plugins/assistants/api/schemas/resources/assistant-tags.schema';
 import AssistantSettingsSchema from '$plugins/assistants/api/schemas/resources/assistant-settings.schema';
+import AssistantVersionsSchema from '$plugins/assistants/api/schemas/resources/assistant-versions.schema';
 import { isBuilderStepLocked, isPublishStepUnavailable } from '$plugins/assistants/modules/builder/contexts/builderProgress.svelte.js';
 import { BuilderModule } from '$plugins/assistants/modules/builder/BuilderModule';
 import { AssistantAdminModule } from '$plugins/assistants/admin/AssistantAdminModule';
 import { probeReviewPermission } from '$plugins/assistants/admin/reviewPermission.svelte.js';
-import { AssistantReviewWireSchema } from '$plugins/assistants/admin/api/schemas.js';
+import AssistantReviewsSchema from '$plugins/assistants/api/schemas/resources/assistant-reviews.schema';
 
 declare module '$lib/kernel/extendableTypes.js' {
     interface HawkiPlugins {
@@ -218,7 +219,8 @@ export default class AssistantsPlugin implements HawkiPlugin {
         registrar.add('assistant-categories', AssistantCategoriesSchema);
         registrar.add('assistant-tags', AssistantTagsSchema);
         registrar.add('assistant-settings', AssistantSettingsSchema);
-        registrar.add('assistant-reviews', AssistantReviewWireSchema);
+        registrar.add('assistant-versions', AssistantVersionsSchema);
+        registrar.add('assistant-reviews', AssistantReviewsSchema);
     }
     public modules({ add }: ModuleRegistrar): void | Promise<void> {
         add(new DashboardModule());

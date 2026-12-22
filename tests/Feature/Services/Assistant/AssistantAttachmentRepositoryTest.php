@@ -20,23 +20,29 @@ class AssistantAttachmentRepositoryTest extends TestCase
     public function testFindsTheNewestAttachmentForARagDocumentId(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::create(['name' => 'Test Assistant', 'handle' => 'test-assistant', 'model' => 'gpt-4.1', 'user_id' => $user->id]);
+        $assistant = Assistant::factory()->create([
+            'name' => 'Test Assistant',
+            'handle' => 'test-assistant',
+            'model' => 'gpt-4.1',
+            'creator_id' => $user->id,
+        ]);
+        $version = $assistant->release()->firstOrFail();
 
-        $older = $assistant->assistantAttachments()->create([
+        $older = $version->assistantAttachments()->create([
             'uuid' => 'uuid-older',
             'name' => 'old.pdf',
             'type' => 'document',
             'mime' => 'application/pdf',
             'user_id' => $user->id,
         ]);
-        $newer = $assistant->assistantAttachments()->create([
+        $newer = $version->assistantAttachments()->create([
             'uuid' => 'uuid-newer',
             'name' => 'new.pdf',
             'type' => 'document',
             'mime' => 'application/pdf',
             'user_id' => $user->id,
         ]);
-        $other = $assistant->assistantAttachments()->create([
+        $other = $version->assistantAttachments()->create([
             'uuid' => 'uuid-other',
             'name' => 'other.pdf',
             'type' => 'document',

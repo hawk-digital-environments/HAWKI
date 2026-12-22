@@ -6,518 +6,306 @@ namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantReview;
+use App\Models\Assistants\AssistantVersion;
+use App\Models\Organization;
 use App\Models\User;
-use App\Services\Assistant\Events\AssistantReleaseStageChangedEvent;
+use App\Services\Assistant\Events\AssistantReviewSubmittedEvent;
 use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Values\AssistantReleaseState;
 use App\Services\Assistant\Values\AssistantReviewStatus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Api\Assistant\Fixtures\Assistant as AssistantFixture;
 use Tests\TestCase;
 
+/**
+ * `POST /assistants/{id}/actions/release`: a public target opens a review,
+ * a private target starts the release pipeline. The live release row is
+ * never touched by a submission, and a private target never replaces a
+ * public one — unpublish is the only demotion.
+ */
 #[CoversNothing()]
 class AssistantReleaseTest extends TestCase
 {
+    use AssistantFixture;
     use RefreshDatabase;
 
-    public function testReleaseRequestRecordsDesiredStageWhenNotApproved(): void
+    public function testPublicTargetCreatesAnOpenReviewAndLeavesTheReleaseUntouched(): void
     {
+        Event::fake([AssistantReviewSubmittedEvent::class]);
+
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testReleaseRecordsVersionNoteOnLatestVersion(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                    'note' => '  Reworked the system prompt  ',
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        static::assertSame('Reworked the system prompt', $version->text);
-    }
-
-    public function testReleaseRejectsTooLongNote(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                    'note' => str_repeat('a', 2001),
-                ],
-            ],
-        ])
-            ->assertStatus(422)
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/note');
-    }
-
-    public function testItAlwaysOpensAFreshReviewForAnUpwardReleaseEvenWhenApproved(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        // An approved review only counts as current while the assistant is
-        // public. Once it has fallen back to private, the record never takes
-        // effect by itself: the upward release opens a fresh review and the
-        // assistant stays private until an admin approves it.
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-        static::assertSame(AssistantReviewStatus::PENDING, AssistantReview::where('assistant_id', $assistant->id)->sole()->status);
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testReleaseResponseReflectsFavoritedState(): void
-    {
-        // The release action response must carry the per-user is_favorite
-        // flag. The schema's loaderFor hook is what populates it on this
-        // path; this test pins that the controller routes the response
-        // through the store's queryOne rather than DataResponse::make on a
-        // bare model.
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::FEDERATED->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-        ]);
-        $user->favoriteAssistants()->attach($assistant->id);
+        $assistant = Assistant::factory()
+            ->released(AssistantReleaseStage::PRIVATE, ['name' => 'Live'])
+            ->withDraft(['name' => 'Edited'])
+            ->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'organizational'))
             ->assertOk()
-            ->assertJsonPath('data.attributes.is_favorite', true);
+            ->assertJsonPath('meta.review.type', 'assistant-reviews');
+
+        $review = AssistantReview::query()->where('assistant_id', $assistant->id)->firstOrFail();
+        self::assertSame(AssistantReviewStatus::OPEN, $review->status);
+        self::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $review->requested_release_stage);
+        self::assertSame($draft->id, $review->assistant_version_id);
+        self::assertNotNull($review->submitted_at);
+
+        $this->assertDatabaseHas('assistant_versions', ['id' => $assistant->release()->first()->id, 'name' => 'Live', 'release_state' => 'release']);
+
+        Event::assertDispatched(AssistantReviewSubmittedEvent::class);
     }
 
-    public function testItAppliesDownwardPublicMovesFreely(): void
+    public function testTheReleaseNoteIsStoredOnTheDraft(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::FEDERATED->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
 
         $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'organizational', 'Second submission, greeting fixed.'))
             ->assertOk();
 
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->release_stage);
-
-        Event::assertDispatched(AssistantReleaseStageChangedEvent::class, static function (AssistantReleaseStageChangedEvent $event): bool {
-            return AssistantReleaseStage::FEDERATED === $event->oldStage
-                && AssistantReleaseStage::ORGANIZATIONAL === $event->newStage;
-        });
+        $this->assertDatabaseHas('assistant_versions', ['id' => $draft->id, 'release_note' => 'Second submission, greeting fixed.']);
     }
 
-    public function testItRequiresFreshApprovalForEscalationBetweenPublicStages(): void
+    public function testASubmissionLocksTheDraft(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::APPROVED->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
+        $draft = $assistant->draft()->firstOrFail();
 
         $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::FEDERATED->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}")
+            ->assertOk()
+            ->assertJsonPath('data.attributes.draft_locked', false)
+            ->assertJsonPath('data.attributes.lock_reason', null);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'federated'))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.draft_locked', true)
+            ->assertJsonPath('data.attributes.lock_reason', 'review_pending');
+
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$draft->id}", $this->versionPayload($draft->id, ['name' => 'Too late']))
+            ->assertUnprocessable();
+
+        $this->jsonApiRaw('post', '/api/hawki/v1/assistant-versions', $this->versionPayload(null, [], ['assistant' => $this->toOne('assistants', $assistant->id)]))
+            ->assertUnprocessable();
+    }
+
+    public function testPrivateTargetStartsThePipelineWithoutAReview(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly(['name' => 'To be private'])->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($user);
+
+        $response = $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
+            ->assertOk()
+            ->assertJsonPath('data.attributes.lock_reason', 'release_in_preparation');
+
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+
+        $approved = AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->firstOrFail();
+        self::assertSame(AssistantReleaseStage::PRIVATE, $approved->release_stage);
+        self::assertSame('To be private', $approved->name);
+        self::assertSame((string) $approved->id, $response->json('meta.pending_release.id'));
+
+        // The pipeline is pending: no release row exists yet, the identity is not chattable.
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistants/{$assistant->id}?include=pending_release")
+            ->assertOk()
+            ->assertJsonPath('data.relationships.release.data', null)
+            ->assertJsonPath('data.relationships.pending_release.data.id', (string) $approved->id);
+    }
+
+    /** @return iterable<string, array{AssistantReleaseStage}> */
+    public static function providePublicStages(): iterable
+    {
+        yield 'organizational' => [AssistantReleaseStage::ORGANIZATIONAL];
+
+        yield 'federated' => [AssistantReleaseStage::FEDERATED];
+    }
+
+    #[DataProvider('providePublicStages')]
+    public function testAPrivateTargetIsRefusedWhileAPublicReleaseIsLive(AssistantReleaseStage $stage): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $assistant = Assistant::factory()
+            ->released($stage, ['name' => 'Live'])
+            ->withDraft(['name' => 'Edited'])
+            ->create(['creator_id' => $user->id]);
+        $live = $assistant->release()->firstOrFail();
+        $draft = $assistant->draft()->firstOrFail();
+
+        $this->actingAsUser($user);
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private', 'Must not be stored.'))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.0.detail', "Assistant {$assistant->id} has a public release; a private target would demote it. Unpublish (organization admin) is the only demotion.");
+
+        // Nothing moved: no prepared row, no review, no note, and the public release still serves.
+        self::assertSame(0, AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->count());
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+        $this->assertDatabaseHas('assistant_versions', ['id' => $draft->id, 'release_note' => null]);
+        $this->assertDatabaseHas('assistant_versions', ['id' => $live->id, 'release_state' => 'release', 'release_stage' => $stage->value]);
+    }
+
+    public function testAPrivateTargetIsOfferedAgainOnceTheReleaseIsUnpublished(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        [$admin] = $this->orgUsers($user);
+        $assistant = Assistant::factory()
+            ->released(AssistantReleaseStage::ORGANIZATIONAL, ['name' => 'Live'])
+            ->withDraft(['name' => 'Edited'])
+            ->create(['creator_id' => $user->id]);
+
+        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/unpublish")->assertOk();
+
+        $this->actingAsUser($user);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
+            ->assertOk()
+            ->assertJsonPath('meta.pending_release.type', 'assistant-versions');
+
+        $approved = AssistantVersion::query()->where('assistant_id', $assistant->id)->where('release_state', 'approved')->firstOrFail();
+        self::assertSame(AssistantReleaseStage::PRIVATE, $approved->release_stage);
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+    }
+
+    public function testEverySubmissionIsAFreshReviewRow(): void
+    {
+        $author = User::factory()->create();
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $author->id]);
+        [$admin, $member] = $this->orgUsers($author);
+
+        // First submission, denied.
+        $this->actingAsUser($author);
+        $firstId = (int) $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'organizational'))->assertOk()->json('meta.review.id');
+
+        $this->actingAsUser($admin);
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$firstId}/transitions/open", [])->assertOk();
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-reviews/{$firstId}", ['data' => ['type' => 'assistant-reviews', 'id' => (string) $firstId, 'attributes' => ['message' => 'Greeting discloses data.']]])->assertOk();
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistant-reviews/{$firstId}/transitions/deny", [])->assertOk();
+
+        // A denial is appealable: the resubmission is a new row, the denied one is history.
+        $this->actingAsUser($author);
+        $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-versions/{$assistant->draft()->value('id')}", $this->versionPayload((int) $assistant->draft()->value('id'), ['greeting' => 'Fixed greeting.']))->assertOk();
+
+        $response = $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'federated'))
             ->assertOk();
 
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::FEDERATED, $assistant->requested_release_stage);
+        self::assertNotSame($firstId, (int) $response->json('meta.review.id'));
+        self::assertSame(2, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $firstId, 'status' => AssistantReviewStatus::DENIED->value, 'message' => 'Greeting discloses data.']);
+        $this->assertDatabaseHas('assistant_reviews', ['id' => $response->json('meta.review.id'), 'status' => AssistantReviewStatus::OPEN->value, 'requested_release_stage' => 'federated']);
 
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
+        self::assertSame(0, $member->organizations()->where('role', 'admin')->count());
     }
 
     public function testCannotReleaseOthersAssistant(): void
     {
         $owner = User::factory()->create();
         $other = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
 
         $this->actingAsUser($other);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
             ->assertForbidden();
+
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
+        self::assertSame(1, AssistantVersion::query()->where('assistant_id', $assistant->id)->count());
     }
 
     public function testGuestCannotReleaseAssistant(): void
     {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create();
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
             ->assertForbidden();
     }
 
-    public function testItDoesNotDispatchTheEventForASameStageRelease(): void
+    public function testReleaseWithAnInvalidStageReturnsValidationError(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::PRIVATE->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        Event::assertNotDispatched(AssistantReleaseStageChangedEvent::class);
-    }
-
-    public function testReleaseWithInvalidStageReturnsValidationError(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => 'invalid',
-                ],
-            ],
-        ])
+        // `draft` is not a release target any more.
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'draft'))
             ->assertUnprocessable()
             ->assertJsonPath('errors.0.source.pointer', '/data/attributes/release_stage');
+
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'everywhere'))
+            ->assertUnprocessable();
     }
 
-    public function testItCannotSubmitForPublicationWithADeniedReview(): void
+    public function testReleaseRejectsTooLongNote(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-            'reason' => 'Not ready for release',
-        ]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $user->id]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'organizational', str_repeat('a', 2001)))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/release_stage');
+            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/note');
+
+        self::assertSame(0, AssistantReview::query()->where('assistant_id', $assistant->id)->count());
     }
 
-    public function testItCannotFederateAnAssistantWithADeniedReview(): void
+    public function testReleaseRequiresADraft(): void
     {
         $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-            'reason' => 'Not ready for release',
-        ]);
+        $assistant = Assistant::factory()->bare()->create(['creator_id' => $user->id]);
 
         $this->actingAsUser($user);
 
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::FEDERATED->value,
-                ],
-            ],
-        ])
+        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", $this->releaseDocument($assistant, 'private'))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.0.source.pointer', '/data/attributes/release_stage');
-    }
-
-    public function testItCanSubmitForPublicationAfterAdminClearsTheDeniedReview(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::PRIVATE->value,
-        ]);
-        $review = AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::DENIED->value,
-            'reason' => 'Not ready for release',
-        ]);
-
-        $this->actingAsUser($user);
-
-        // Admin manually clears the denial back to pending.
-        $review->status = AssistantReviewStatus::PENDING->value;
-        $review->reason = null;
-        $review->save();
-
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => [
-                    'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-                ],
-            ],
-        ])
-            ->assertOk();
-
-        // Still pending approval, so the assistant stays private but records
-        // the desired stage and keeps the review open.
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-
-        $this->assertDatabaseHas('assistant_reviews', [
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-        ]);
-    }
-
-    public function testSubmittingADraftForPublicationMakesItPrivateWhilePending(): void
-    {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-
-        $this->actingAsUser($user);
-        Event::fake(AssistantReleaseStageChangedEvent::class);
-
-        $this->releaseTo($assistant, AssistantReleaseStage::FEDERATED);
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::FEDERATED, $assistant->requested_release_stage);
-        static::assertSame(AssistantReviewStatus::PENDING, AssistantReview::where('assistant_id', $assistant->id)->sole()->status);
-
-        Event::assertDispatched(
-            AssistantReleaseStageChangedEvent::class,
-            static fn (AssistantReleaseStageChangedEvent $event): bool => AssistantReleaseStage::DRAFT === $event->oldStage
-                && AssistantReleaseStage::PRIVATE === $event->newStage,
-        );
+            ->assertJsonPath('errors.0.detail', "Assistant {$assistant->id} has no draft content row.");
     }
 
     /**
-     * The draft -> private move runs the real listener, which tears reviews
-     * down on non-public stages; the reopened pending review must survive it.
+     * An org admin and a plain member of the author's organization.
+     *
+     * @return array{0: User, 1: User}
      */
-    public function testSubmittedDraftKeepsItsReopenedReviewAndHistory(): void
+    private function orgUsers(User $author): array
     {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        AssistantReview::forceCreate([
-            'assistant_id' => $assistant->id,
-            'status' => AssistantReviewStatus::PENDING->value,
-            'history' => [['status' => 'needs_revision', 'reason' => 'earlier round']],
-        ]);
+        $organization = Organization::first() ?? Organization::create(['name' => 'Release Test Org']);
+        $organization->users()->attach($author);
 
-        $this->actingAsUser($user);
+        $admin = User::factory()->create();
+        $organization->users()->attach($admin, ['role' => 'admin']);
 
-        $this->releaseTo($assistant, AssistantReleaseStage::ORGANIZATIONAL);
+        $member = User::factory()->create();
+        $organization->users()->attach($member, ['role' => 'member']);
 
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::PRIVATE, $assistant->release_stage);
-        static::assertSame(AssistantReleaseStage::ORGANIZATIONAL, $assistant->requested_release_stage);
-
-        $review = AssistantReview::where('assistant_id', $assistant->id)->sole();
-        static::assertSame(AssistantReviewStatus::PENDING, $review->status);
-        static::assertSame([['status' => 'needs_revision', 'reason' => 'earlier round']], $review->history);
+        return [$admin, $member];
     }
 
-    public function testMovingASubmittedAssistantBackToDraftStillDropsItsReview(): void
+    private function releaseDocument(Assistant $assistant, string $stage, ?string $note = null): array
     {
-        $user = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $user->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
+        $attributes = ['release_stage' => $stage];
+        if (null !== $note) {
+            $attributes['note'] = $note;
+        }
 
-        $this->actingAsUser($user);
-
-        $this->releaseTo($assistant, AssistantReleaseStage::ORGANIZATIONAL);
-        $this->releaseTo($assistant, AssistantReleaseStage::DRAFT);
-
-        $assistant->refresh();
-        static::assertSame(AssistantReleaseStage::DRAFT, $assistant->release_stage);
-        static::assertNull($assistant->requested_release_stage);
-        $this->assertDatabaseMissing('assistant_reviews', ['assistant_id' => $assistant->id]);
-    }
-
-    private function releaseTo(Assistant $assistant, AssistantReleaseStage $stage): void
-    {
-        $this->jsonApiRaw('post', "/api/hawki/v1/assistants/{$assistant->id}/actions/release", [
-            'data' => [
-                'type' => 'assistants',
-                'id' => (string) $assistant->id,
-                'attributes' => ['release_stage' => $stage->value],
-            ],
-        ])->assertOk();
+        return ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id, 'attributes' => $attributes]];
     }
 }

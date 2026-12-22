@@ -8,6 +8,7 @@ use App\Models\Assistants\AssistantAttachment;
 use App\Services\Ai\Agents\Utils\ExtractTextCollector;
 use App\Services\Assistant\Repositories\AssistantAttachmentRepository;
 use App\Services\AssistantKnowledge\Repositories\RagIngestionStateRepository;
+use App\Services\AssistantKnowledge\Values\RagDatasetId;
 use App\Services\Rag\Contracts\RagIngesterInterface;
 use App\Services\Rag\Config\RagConfig;
 use App\Services\Rag\Exceptions\RagIngestionRequestException;
@@ -88,7 +89,7 @@ class IngestAttachmentToRag implements ShouldQueue
     public array $backoff = [30, 60, 120, 300];
 
     public function __construct(
-        public readonly int $assistantId,
+        public readonly int $assistantVersionId,
         public readonly int $assistantAttachmentId,
     ) {
     }
@@ -142,7 +143,12 @@ class IngestAttachmentToRag implements ShouldQueue
             }
         }
 
-        $datasetId = $config->datasetPrefix . $this->assistantId;
+        // The dataset follows the content row that owns the attachment.
+        $datasetId = RagDatasetId::forVersionRow(
+            $config,
+            (int) $attachment->assistantVersion->assistant_id,
+            $this->assistantVersionId,
+        );
 
         if (!$this->provisionDataset($ragState, $ingester, $logger, $datasetId, $context)) {
             return;
@@ -488,7 +494,7 @@ class IngestAttachmentToRag implements ShouldQueue
     private function logContext(AssistantAttachment $attachment): array
     {
         return [
-            'assistant_id' => $this->assistantId,
+            'assistant_version_id' => $this->assistantVersionId,
             'attachment_id' => $this->assistantAttachmentId,
             'attachment_uuid' => $attachment->uuid,
         ];
@@ -548,7 +554,8 @@ class IngestAttachmentToRag implements ShouldQueue
             // carry chunk suffixes), so retrieval hits and the tool result's
             // documents list name the document like the attachment does.
             'title' => \mb_substr($attachment->name, 0, 255),
-            'assistant_id' => $this->assistantId,
+            'assistant_version_id' => $this->assistantVersionId,
+            'assistant_id' => $attachment->assistantVersion->assistant_id,
             'attachment_uuid' => $attachment->uuid,
             'mime' => $attachment->mime,
             'uploaded_by' => $attachment->user_id,

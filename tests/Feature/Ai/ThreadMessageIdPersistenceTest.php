@@ -7,7 +7,7 @@ namespace Tests\Feature\Ai;
 use App\Models\AiConv;
 use App\Models\AiConvMsg;
 use App\Models\User;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
@@ -23,7 +23,7 @@ use Tests\TestCase;
 #[CoversNothing()]
 class ThreadMessageIdPersistenceTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     public function testThreadAiRepliesGetThreadMessageIds(): void
     {

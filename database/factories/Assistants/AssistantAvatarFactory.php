@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Factories\Assistants;
 
-use App\Models\Assistants\Assistant;
 use App\Models\Assistants\AssistantAvatar;
+use App\Models\Assistants\AssistantVersion;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 class AssistantAvatarFactory extends Factory
@@ -26,12 +26,12 @@ class AssistantAvatarFactory extends Factory
         return [
             'name' => fake()->randomElement(self::EMOJIS),
             'icon_css' => fake()->randomElement(self::GRADIENTS),
-            'assistant_id' => Assistant::factory(),
+            'assistant_version_id' => AssistantVersion::factory(),
         ];
     }
 
     /**
-     * assistant_id is intentionally not mass-assignable on the model.
+     * assistant_version_id is intentionally not mass-assignable on the model.
      */
     public function newModel(array $attributes = []): AssistantAvatar
     {

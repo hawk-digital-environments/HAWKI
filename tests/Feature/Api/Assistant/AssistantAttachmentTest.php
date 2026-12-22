@@ -5,26 +5,22 @@ declare(strict_types=1);
 namespace Tests\Feature\Api\Assistant;
 
 use App\Models\Assistants\Assistant;
-use App\Models\Assistants\AssistantAttachment;
+use App\Models\Assistants\AssistantReview;
 use App\Models\User;
-use App\Services\Assistant\Values\AssistantReleaseStage;
+use App\Services\Assistant\Events\AssistantUpdatedEvent;
 use App\Services\Storage\FileStorageService;
 use App\Services\Storage\Values\FileType;
 use App\Services\Storage\Values\StoredFile;
 use App\Services\Storage\Values\StoredFileCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use Tests\TestCase;
 
 /**
- * Covers the assistant knowledge-file attachment endpoints (upload + delete).
- *
- * Authorization and the `required` rule are asserted deterministically. The
- * happy-path upload is exercised by stubbing {@see FileStorageService} so its
- * advertised MIME-types list becomes `['application/pdf']`. The production rule
- * uses Laravel's `mimetypes:` validator (which checks the file's detected
- * content type), so `mimetypes:application/pdf` matches `doc.pdf`.
+ * The knowledge-file endpoints on the identity (`actions/attachment`): both
+ * target the identity's DRAFT row — the only editable surface.
  */
 #[CoversNothing()]
 class AssistantAttachmentTest extends TestCase
@@ -34,44 +30,26 @@ class AssistantAttachmentTest extends TestCase
     public function testNonCreatorIsForbiddenFromUploadingAttachment(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
 
-        $other = User::factory()->create();
-        $this->actingAsUser($other);
+        $this->actingAsUser(User::factory()->create());
 
-        $this->post(
-            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
-            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
-            ['Accept' => 'application/vnd.api+json'],
-        )->assertForbidden();
+        $this->upload($assistant)->assertForbidden();
     }
 
     public function testGuestCannotUploadAttachment(): void
     {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft(User::factory()->create());
 
-        $this->post(
-            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
-            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
-            ['Accept' => 'application/vnd.api+json'],
-        )->assertForbidden();
+        $this->upload($assistant)->assertForbidden();
     }
 
     public function testUploadAttachmentRequiresFile(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
 
+        $this->stubFileStorageForUpload();
         $this->actingAsUser($owner);
 
         $this->post(
@@ -81,20 +59,62 @@ class AssistantAttachmentTest extends TestCase
         )->assertStatus(422);
     }
 
+    public function testUploadLandsOnTheDraftRowAndNeverOnTheRelease(): void
+    {
+        Event::fake([AssistantUpdatedEvent::class]);
+
+        $owner = User::factory()->create();
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        $draft = $assistant->draft()->firstOrFail();
+
+        $this->stubFileStorageForUpload();
+        $this->actingAsUser($owner);
+
+        $this->upload($assistant)->assertSuccessful();
+
+        $this->assertDatabaseHas('assistant_attachments', ['assistant_version_id' => $draft->id, 'name' => 'doc.pdf']);
+        self::assertSame(0, $assistant->release()->first()->assistantAttachments()->count());
+
+        Event::assertDispatched(AssistantUpdatedEvent::class, static fn (AssistantUpdatedEvent $event): bool => $event->version->id === $draft->id
+            && ['assistant_attachments'] === $event->changedKeys);
+    }
+
+    public function testUploadIsRejectedWhileTheDraftIsLocked(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        AssistantReview::unguarded(static fn () => AssistantReview::query()->create([
+            'assistant_id' => $assistant->id,
+            'status' => 'in_progress',
+        ]));
+
+        $this->stubFileStorageForUpload();
+        $this->actingAsUser($owner);
+
+        $this->upload($assistant)
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.detail', 'Assistant draft is locked (review_pending) and cannot be modified.');
+    }
+
+    public function testUploadRequiresADraft(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+
+        $this->stubFileStorageForUpload();
+        $this->actingAsUser($owner);
+
+        $this->upload($assistant)
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.detail', "Assistant {$assistant->id} has no draft content row.");
+    }
+
     public function testCreatorCanDeleteOwnAttachment(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
-        $attachment = $assistant->assistantAttachments()->create([
-            'uuid' => 'test-delete-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        $draft = $assistant->draft()->firstOrFail();
+        $attachment = $draft->assistantAttachments()->create($this->attachmentRow($owner, 'test-delete-'));
 
         $this->actingAsUser($owner);
 
@@ -105,23 +125,30 @@ class AssistantAttachmentTest extends TestCase
         $this->assertDatabaseMissing('assistant_attachments', ['id' => $attachment->id]);
     }
 
+    public function testFilesOfTheReleaseRowAreNotAddressable(): void
+    {
+        $owner = User::factory()->create();
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        $release = $assistant->release()->firstOrFail();
+        $attachment = $release->assistantAttachments()->create($this->attachmentRow($owner, 'test-live-'));
+
+        $this->actingAsUser($owner);
+
+        // The live release is never edited through the draft's file action.
+        $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
+            'fileId' => $attachment->uuid,
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('assistant_attachments', ['id' => $attachment->id]);
+    }
+
     public function testNonCreatorIsForbiddenFromDeletingAttachment(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
-        $attachment = $assistant->assistantAttachments()->create([
-            'uuid' => 'test-forbidden-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        $attachment = $assistant->draft()->first()->assistantAttachments()->create($this->attachmentRow($owner, 'test-forbidden-'));
 
-        $other = User::factory()->create();
-        $this->actingAsUser($other);
+        $this->actingAsUser(User::factory()->create());
 
         $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
             'fileId' => $attachment->uuid,
@@ -131,23 +158,18 @@ class AssistantAttachmentTest extends TestCase
     public function testGuestCannotDeleteAttachment(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
+        $attachment = $assistant->draft()->first()->assistantAttachments()->create($this->attachmentRow($owner, 'test-guest-'));
 
         $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
-            'fileId' => 'does-not-exist',
+            'fileId' => $attachment->uuid,
         ])->assertForbidden();
     }
 
     public function testDeleteAttachmentRequiresFileId(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
 
         $this->actingAsUser($owner);
 
@@ -158,10 +180,7 @@ class AssistantAttachmentTest extends TestCase
     public function testDeleteAttachmentWithUnknownFileIdReturns404(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => 'organizational',
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
 
         $this->actingAsUser($owner);
 
@@ -170,172 +189,21 @@ class AssistantAttachmentTest extends TestCase
         ])->assertNotFound();
     }
 
-    public function testUploadAttachmentRecordsVersionWhenOrganizational(): void
+    public function testUploadAndDeleteResponsesReflectFavoritedState(): void
     {
+        // Both actions answer with the refetched identity, so the schema's
+        // loaderFor hook hydrates the per-user `is_favorite` flag.
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->stubFileStorageForUpload();
-        $this->actingAsUser($owner);
-
-        $this->post(
-            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
-            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
-            ['Accept' => 'application/vnd.api+json'],
-        )->assertSuccessful();
-
-        // The version listener merges into the factory-seeded initial version
-        // (debounce window), so the row count stays put but the latest row's
-        // changed_keys / text reflect this change.
-        $assistant->refresh();
-        self::assertSame($initialVersionCount, $assistant->assistantVersions()->count());
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        self::assertSame('', $version->text);
-        self::assertEquals(['attachments'], $version->changed_keys);
-    }
-
-    public function testUploadAttachmentSkipsVersionWhenDraft(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->stubFileStorageForUpload();
-        $this->actingAsUser($owner);
-
-        $this->post(
-            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
-            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
-            ['Accept' => 'application/vnd.api+json'],
-        )->assertSuccessful();
-
-        // No event is dispatched for draft assistants, so the factory-seeded
-        // version row is untouched.
-        self::assertSame($initialVersionCount, $assistant->refresh()->assistantVersions()->count());
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        self::assertSame('', $version->text);
-    }
-
-    public function testDeleteAttachmentRecordsVersionWhenOrganizational(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $attachment = $assistant->assistantAttachments()->create([
-            'uuid' => 'test-delete-version-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
-            'fileId' => $attachment->uuid,
-        ])->assertSuccessful();
-
-        // The version listener merges into the factory-seeded initial version
-        // (debounce window), so the row count stays put but the latest row's
-        // changed_keys / text reflect this change.
-        $assistant->refresh();
-        self::assertSame($initialVersionCount, $assistant->assistantVersions()->count());
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        self::assertSame('', $version->text);
-        self::assertEquals(['attachments'], $version->changed_keys);
-    }
-
-    public function testDeleteAttachmentSkipsVersionWhenDraft(): void
-    {
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::DRAFT->value,
-        ]);
-        $attachment = $assistant->assistantAttachments()->create([
-            'uuid' => 'test-delete-skip-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
-        $initialVersionCount = $assistant->assistantVersions()->count();
-
-        $this->actingAsUser($owner);
-
-        $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
-            'fileId' => $attachment->uuid,
-        ])->assertSuccessful();
-
-        // No event is dispatched for draft assistants, so the factory-seeded
-        // version row is untouched.
-        self::assertSame($initialVersionCount, $assistant->refresh()->assistantVersions()->count());
-
-        $version = $assistant->assistantVersions()->latest('version')->first();
-        self::assertSame('', $version->text);
-    }
-
-    public function testUploadAttachmentResponseReflectsFavoritedState(): void
-    {
-        // The upload attachment action response must carry the per-user
-        // is_favorite flag. The schema's loaderFor hook is what populates it
-        // on this path; this test pins that the controller routes the
-        // response through the store's queryOne rather than DataResponse::make
-        // on a bare model.
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
+        $assistant = $this->releasedAssistantWithDraft($owner);
         $owner->favoriteAssistants()->attach($assistant->id);
+        $attachment = $assistant->draft()->first()->assistantAttachments()->create($this->attachmentRow($owner, 'test-fav-state-'));
 
         $this->stubFileStorageForUpload();
         $this->actingAsUser($owner);
 
-        $this->post(
-            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
-            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
-            ['Accept' => 'application/vnd.api+json'],
-        )
+        $this->upload($assistant)
             ->assertSuccessful()
             ->assertJsonPath('data.attributes.is_favorite', true);
-    }
-
-    public function testDeleteAttachmentResponseReflectsFavoritedState(): void
-    {
-        // The delete attachment action response must carry the per-user
-        // is_favorite flag. The schema's loaderFor hook is what populates it
-        // on this path; this test pins that the controller routes the
-        // response through the store's queryOne rather than DataResponse::make
-        // on a bare model.
-        $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
-            'creator_id' => $owner->id,
-            'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
-        ]);
-        $owner->favoriteAssistants()->attach($assistant->id);
-        $attachment = $assistant->assistantAttachments()->create([
-            'uuid' => 'test-fav-state-' . uniqid(),
-            'name' => 'knowledge.pdf',
-            'type' => 'document',
-            'mime' => 'application/pdf',
-            'user_id' => $owner->id,
-        ]);
-
-        $this->actingAsUser($owner);
 
         $this->jsonApiRaw('delete', "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment", [
             'fileId' => $attachment->uuid,
@@ -345,11 +213,38 @@ class AssistantAttachmentTest extends TestCase
     }
 
     /**
+     * @return array<string, string|int>
+     */
+    private function attachmentRow(User $owner, string $uuidPrefix): array
+    {
+        return [
+            'uuid' => $uuidPrefix . uniqid(),
+            'name' => 'knowledge.pdf',
+            'type' => 'document',
+            'mime' => 'application/pdf',
+            'user_id' => $owner->id,
+        ];
+    }
+
+    private function releasedAssistantWithDraft(User $owner): Assistant
+    {
+        return Assistant::factory()->withDraft()->create(['creator_id' => $owner->id]);
+    }
+
+    private function upload(Assistant $assistant): \Illuminate\Testing\TestResponse
+    {
+        return $this->post(
+            "/api/hawki/v1/assistants/{$assistant->id}/actions/attachment",
+            ['file' => UploadedFile::fake()->create('doc.pdf', 10)],
+            ['Accept' => 'application/vnd.api+json'],
+        );
+    }
+
+    /**
      * Short-circuit the on-disk storage pipeline by returning a stubbed
      * {@see StoredFile}, and advertise a real MIME type so the production
-     * `mimetypes:` rule matches the fake upload. `AttachmentRepository` is
-     * left un-mocked so a real Attachment row is persisted — the full
-     * upload→attach→dispatch path is exercised.
+     * `mimetypes:` rule matches the fake upload. The attachment repository is
+     * left un-mocked so a real row is persisted.
      */
     private function stubFileStorageForUpload(): void
     {

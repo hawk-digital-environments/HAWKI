@@ -6,8 +6,9 @@ namespace App\Services\Assistant\Values;
 
 enum AssistantReviewStatus: string
 {
-    case PENDING = 'pending';
+    case OPEN = 'open';
+    case IN_PROGRESS = 'in_progress';
     case APPROVED = 'approved';
     case DENIED = 'denied';
-    case NEEDS_REVISION = 'needs_revision';
+    case CANCELED = 'canceled';
 }

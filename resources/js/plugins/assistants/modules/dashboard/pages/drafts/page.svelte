@@ -1,11 +1,11 @@
 <script lang="ts">
     import AssistantBrowser from '$plugins/assistants/modules/dashboard/components/assistantBrowser/AssistantBrowser.svelte';
     import { readBrowserUrlState } from '$plugins/assistants/modules/dashboard/components/assistantBrowser/browserUrlState.js';
-    import { ReleaseMode } from '$plugins/assistants/types/assistant';
     import { useApp } from '$lib/app/hooks/useApp.svelte.js';
     import { useTranslator } from '$lib/app/hooks/useTranslator.svelte.js';
     import { useToastContext } from '$lib/components/ui/toast/ToastContext.svelte.js';
     import { createAssistantListContext } from '$plugins/assistants/modules/dashboard/contexts/AssistantListContext.svelte.js';
+    import { ASSISTANT_DRAFT_DISPLAY_INCLUDES } from '$plugins/assistants/api/resources/assistantsClient.js';
     import { assistantOptionsStore } from '$plugins/assistants/stores/AssistantOptionsStore.svelte';
     import Page from '$lib/components/ui/page/Page.svelte';
     import DashboardHeader from '$plugins/assistants/components/breadcrumb/DashboardHeader.svelte';
@@ -24,7 +24,10 @@
     // This page owns the list: it is created here, published to the subtree
     // (AssistantBrowser picks it up via useAssistantListContext), and released
     // when the page unmounts.
-    const list = createAssistantListContext(useApp(), useToastContext());
+    // Own, never-released assistants. Their review history rides along: a
+    // submission that was denied shows its verdict on the card.
+    // An unreleased assistant's content lives on its draft row: the cards read it from there.
+    const list = createAssistantListContext(useApp(), useToastContext(), ['reviews', ...ASSISTANT_DRAFT_DISPLAY_INCLUDES]);
 
     // Search text and category filters are event-driven: the search bar and
     // category bar report commits via callbacks, and each handler applies the
@@ -38,7 +41,7 @@
         list.setFilter({
             name: searchQuery,
             assistant_category: [...activeFilters],
-            release_stage: [ReleaseMode.DRAFT],
+            is_draft_only: true,
             // Drafts others shared with me live on the "shared" page instead.
             is_creator: true
         });

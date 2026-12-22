@@ -93,6 +93,11 @@
     );
     let booleanValue = $derived(Boolean(currentValue));
 
+    // A released assistant's handle is frozen: the field is read-only, and its hint says so instead of promising a choice.
+    const isHandle = $derived(assistantValueKey === 'handle');
+    const handleFrozen = $derived(isHandle && builder.handleFrozen);
+    const fieldHint = $derived(handleFrozen ? __('assistants.builder.general.input_handle_frozen_hint') : hint);
+
     // The handle field shows a spinner while the server checks a changed
     // handle, and confirms one it accepted as free.
     let handlePending = $derived(assistantValueKey === 'handle' && builder.handlePending);
@@ -250,8 +255,8 @@
             {#if label}
                 <label for={name}>{label}<RequiredMark field={assistantValueKey}/></label>
             {/if}
-            {#if hint}
-                <InfoPopover {label} info={hint}/>
+            {#if fieldHint}
+                <InfoPopover {label} info={fieldHint}/>
             {/if}
             {#if type === 'slider'}
                 <span class="slider-value">{displaySliderValue(sliderEcho ?? numberValue)}</span>
@@ -303,6 +308,7 @@
                             id={name}
                             {placeholder}
                             {disabled}
+                            readonly={handleFrozen || undefined}
                             value={currentValue ?? ''}
                             oninput={(e) => update(e.currentTarget.value)}
                         />

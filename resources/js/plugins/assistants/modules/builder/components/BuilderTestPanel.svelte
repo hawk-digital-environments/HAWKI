@@ -36,7 +36,11 @@
     // step+scroll behaviour the guide's applied-field chips use.
     const openField = createOpenField(builder, router);
 
-    const testChat = createChatStore(createChatConfig(() => builder.draft));
+    // Pending edits land before a turn streams: the backend composes the run
+    // from the saved draft row.
+    const testChat = createChatStore(createChatConfig(() => builder.draft, 'test', {
+        beforeSend: () => builder.flushSave(),
+    }));
     const guideChat = createBuilderGuideChat(builder, new KnowledgeUploader(uid), __, router);
 
     let mode = $state<ChatVariant>('guide');

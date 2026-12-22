@@ -21,7 +21,8 @@ class AssistantAvatarCrudTest extends TestCase
     public function testOwnerCanCreateAvatarForTheirAssistant(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $version = $assistant->draft()->first();
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -29,14 +30,14 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => self::DOTS_PATTERN],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])
             ->assertCreated();
 
         $this->assertDatabaseHas('assistant_avatars', [
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $version->id,
             'name' => '🧠',
         ]);
     }
@@ -44,7 +45,8 @@ class AssistantAvatarCrudTest extends TestCase
     public function testOwnerCanCreateAvatarWithEmptyStrings(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $version = $assistant->draft()->first();
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -52,14 +54,14 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '', 'icon_css' => ''],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])
             ->assertCreated();
 
         $this->assertDatabaseHas('assistant_avatars', [
-            'assistant_id' => $assistant->id,
+            'assistant_version_id' => $version->id,
             'name' => '',
             'icon_css' => '',
         ]);
@@ -68,7 +70,8 @@ class AssistantAvatarCrudTest extends TestCase
     public function testOwnerCannotCreateAvatarWithDisallowedIconCss(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $version = $assistant->draft()->first();
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -76,7 +79,7 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => 'position: fixed;'],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])
@@ -88,10 +91,11 @@ class AssistantAvatarCrudTest extends TestCase
     public function testNonOwnerCannotCreateAvatar(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
+        $version = $assistant->draft()->first();
         $this->actingAsUser(User::factory()->create());
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -99,7 +103,7 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => self::DOTS_PATTERN],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])->assertForbidden();
@@ -108,10 +112,11 @@ class AssistantAvatarCrudTest extends TestCase
     public function testNonOwnerCannotCreateAvatarForOrganizationalAssistant(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
+        $version = $assistant->draft()->first();
         $this->actingAsUser(User::factory()->create());
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -119,7 +124,7 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => self::DOTS_PATTERN],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])->assertForbidden();
@@ -128,10 +133,11 @@ class AssistantAvatarCrudTest extends TestCase
     public function testSharedUserCannotCreateAvatar(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
+        $version = $assistant->draft()->first();
         $shared = User::factory()->create();
         $assistant->sharedUsers()->sync([$shared->id]);
         $this->actingAsUser($shared);
@@ -141,7 +147,7 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => self::DOTS_PATTERN],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])->assertForbidden();
@@ -163,8 +169,9 @@ class AssistantAvatarCrudTest extends TestCase
     public function testAssistantCanHaveOnlyOneAvatar(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $version = $assistant->draft()->first();
+        $version->assistantAvatar()->create(['name' => '🧪', 'icon_css' => self::DOTS_PATTERN]);
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('post', '/api/hawki/v1/assistant-avatars', [
@@ -172,7 +179,7 @@ class AssistantAvatarCrudTest extends TestCase
                 'type' => 'assistant-avatars',
                 'attributes' => ['name' => '🧠', 'icon_css' => self::DOTS_PATTERN],
                 'relationships' => [
-                    'assistant' => ['data' => ['type' => 'assistants', 'id' => (string) $assistant->id]],
+                    'assistant_version' => ['data' => ['type' => 'assistant-versions', 'id' => (string) $version->id]],
                 ],
             ],
         ])->assertStatus(422);
@@ -185,14 +192,20 @@ class AssistantAvatarCrudTest extends TestCase
             'creator_id' => $ownerA->id,
             'release_stage' => AssistantReleaseStage::ORGANIZATIONAL->value,
         ]);
-        $publicAvatar = AssistantAvatar::factory()->create(['assistant_id' => $publicAssistant->id]);
+        $publicAvatar = $publicAssistant->release()->first()->assistantAvatar()->create([
+            'name' => '🌐',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
 
         $ownerB = User::factory()->create();
         $privateAssistant = Assistant::factory()->create([
             'creator_id' => $ownerB->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $privateAvatar = AssistantAvatar::factory()->create(['assistant_id' => $privateAssistant->id]);
+        $privateAvatar = $privateAssistant->release()->first()->assistantAvatar()->create([
+            'name' => '🔒',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
 
         $this->actingAsUser(User::factory()->create());
 
@@ -210,7 +223,10 @@ class AssistantAvatarCrudTest extends TestCase
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $avatar = AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        $avatar = $assistant->release()->first()->assistantAvatar()->create([
+            'name' => '📚',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
 
         $this->actingAsUser($owner);
         $this->jsonApiRaw('get', "/api/hawki/v1/assistant-avatars/{$avatar->id}")->assertOk();
@@ -222,11 +238,14 @@ class AssistantAvatarCrudTest extends TestCase
     public function testUpdateAndDeleteAreOwnerOnly(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create([
+        $assistant = Assistant::factory()->withDraft()->create([
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $avatar = AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        $avatar = $assistant->draft()->first()->assistantAvatar()->create([
+            'name' => '🏫',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
 
         $this->actingAsUser(User::factory()->create());
         $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-avatars/{$avatar->id}", [
@@ -254,8 +273,11 @@ class AssistantAvatarCrudTest extends TestCase
     public function testOwnerCanUpdateAvatarWithEmptyStrings(): void
     {
         $owner = User::factory()->create();
-        $assistant = Assistant::factory()->create(['creator_id' => $owner->id]);
-        $avatar = AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        $assistant = Assistant::factory()->draftOnly()->create(['creator_id' => $owner->id]);
+        $avatar = $assistant->draft()->first()->assistantAvatar()->create([
+            'name' => '🌐',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
         $this->actingAsUser($owner);
 
         $this->jsonApiRaw('patch', "/api/hawki/v1/assistant-avatars/{$avatar->id}", [
@@ -280,15 +302,19 @@ class AssistantAvatarCrudTest extends TestCase
             'creator_id' => $owner->id,
             'release_stage' => AssistantReleaseStage::PRIVATE->value,
         ]);
-        $avatar = AssistantAvatar::factory()->create(['assistant_id' => $assistant->id]);
+        $version = $assistant->release()->first();
+        $avatar = $version->assistantAvatar()->create([
+            'name' => '🎓',
+            'icon_css' => self::DOTS_PATTERN,
+        ]);
 
         $this->actingAsUser($owner);
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-avatars/{$avatar->id}/assistant")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-avatars/{$avatar->id}/assistant-version")
             ->assertOk()
-            ->assertJsonPath('data.id', (string) $assistant->id);
+            ->assertJsonPath('data.id', (string) $version->id);
 
         $this->actingAsUser(User::factory()->create());
-        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-avatars/{$avatar->id}/assistant")
+        $this->jsonApiRaw('get', "/api/hawki/v1/assistant-avatars/{$avatar->id}/assistant-version")
             ->assertForbidden();
     }
 }

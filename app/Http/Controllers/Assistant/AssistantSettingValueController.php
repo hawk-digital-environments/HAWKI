@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Assistant;
 
 use App\Http\Controllers\Controller;
-use App\Models\Assistants\Assistant;
+use App\JsonApi\V1\AssistantSettingValues\AssistantSettingValueRequest;
 use App\Models\Assistants\AssistantSettingValue;
+use App\Models\Assistants\AssistantVersion;
+use App\Services\Assistant\AssistantDraftService;
 use App\Services\Assistant\Events\AssistantUpdatedEvent;
-use App\Services\Assistant\Values\AssistantReleaseStage;
 use Illuminate\Contracts\Events\Dispatcher as EventDispatcher;
 use LaravelJsonApi\Laravel\Http\Controllers\Actions;
 
@@ -22,43 +23,60 @@ class AssistantSettingValueController extends Controller
     use Actions\Store;
     use Actions\Update;
 
-    public function __construct(private readonly EventDispatcher $events)
+    public function __construct(
+        private readonly AssistantDraftService $draftService,
+        private readonly EventDispatcher $events,
+    ) {
+    }
+
+    public function creating(AssistantSettingValueRequest $request): void
     {
+        $this->draftService->assertChildrenWritableOn((int) ((array) $request->validated('assistant_version'))['id']);
     }
 
     /**
-     * After create/update, record a version bump for non-draft/private assistants.
+     * @param mixed $request
+     * @param mixed $query
+     */
+    public function updating(AssistantSettingValue $value, $request, $query): void
+    {
+        $this->draftService->assertChildrenWritable($value->assistantVersion);
+    }
+
+    /**
+     * @param mixed $request
+     */
+    public function deleting(AssistantSettingValue $value, $request): void
+    {
+        $this->draftService->assertChildrenWritable($value->assistantVersion);
+    }
+
+    /**
+     * After create/update, announce the content change.
      *
      * @param mixed $request
      * @param mixed $query
      */
     public function saved(AssistantSettingValue $model, $request, $query): void
     {
-        $this->recordUpdate($model->assistant);
+        $this->recordUpdate($model->assistantVersion);
     }
 
     /**
-     * After delete, record a version bump for non-draft/private assistants.
+     * After delete, announce the content change.
      *
      * @param mixed $request
      */
     public function deleted(AssistantSettingValue $model, $request): void
     {
-        $this->recordUpdate($model->assistant);
+        $this->recordUpdate($model->assistantVersion);
     }
 
     /**
-     * Dispatch an AssistantUpdated event for organizational/federated assistants
-     * so setting changes are reflected in the version history.
+     * Content changes are announced for the row they landed on.
      */
-    private function recordUpdate(Assistant $assistant): void
+    private function recordUpdate(AssistantVersion $version): void
     {
-        $guardedStages = [AssistantReleaseStage::DRAFT, AssistantReleaseStage::PRIVATE];
-
-        if (\in_array($assistant->release_stage, $guardedStages, true)) {
-            return;
-        }
-
-        $this->events->dispatch(new AssistantUpdatedEvent($assistant, ['assistant_setting_values']));
+        $this->events->dispatch(new AssistantUpdatedEvent($version, ['assistant_setting_values']));
     }
 }

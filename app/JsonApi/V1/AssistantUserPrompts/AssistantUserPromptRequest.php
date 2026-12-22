@@ -13,7 +13,7 @@ class AssistantUserPromptRequest extends ResourceRequest
     {
         return [
             'text' => ['required', 'string'],
-            'assistant' => ['required', JsonApiRule::toOne()],
+            'assistant_version' => ['required', JsonApiRule::toOne()],
         ];
     }
 }

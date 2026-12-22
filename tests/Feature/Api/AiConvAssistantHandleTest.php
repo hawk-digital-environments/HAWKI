@@ -67,6 +67,32 @@ class AiConvAssistantHandleTest extends TestCase
         )->assertStatus(422);
     }
 
+    public function testConversationCreationRejectsAnUnreleasedAssistant(): void
+    {
+        $user = User::factory()->create();
+        Assistant::factory()->draftOnly()->create([
+            'creator_id' => $user->id,
+            'handle' => 'work-in-progress',
+        ]);
+
+        $this->actingAs($user)->postJson(
+            '/api/hawki/v1/ai-convs',
+            [
+                'data' => [
+                    'type' => 'ai-convs',
+                    'attributes' => [
+                        'name' => 'Too early',
+                        'system_prompt' => null,
+                        'hawkiExtensions' => ['assistant_handle' => 'work-in-progress'],
+                    ],
+                ],
+            ],
+            $this->jsonApiHeaders(),
+        )
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.detail', 'The requested assistant has not been released yet.');
+    }
+
     public function testConversationCreationRejectsAnInvisibleAssistant(): void
     {
         $owner = User::factory()->create();

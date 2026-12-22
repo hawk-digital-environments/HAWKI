@@ -188,4 +188,13 @@ class UserRepository extends AbstractRepositoryWithContextualScopes
             ->pluck('id')
             ->all();
     }
+
+    /**
+     * A user by id, whatever the global scopes would hide — the target of an
+     * admin's action is addressed by id, not by what the admin may see.
+     */
+    public function findOneWithoutAnyScopes(int $id): User|null
+    {
+        return $this->getQueryWithoutAnyScopes()->find($id);
+    }
 }

@@ -98,20 +98,32 @@ function toApiMessages(assistant: Assistant, history: ChatMessage[]): ApiMessage
 }
 
 /**
- * The `/req/streamAI` request body for one test-chat turn. Saved assistants
- * (a non-null handle) stream through the assistant route: the payload
- * carries `hawkiExtensions.assistant_handle`, and the backend composes the
- * run from the assistant row (prompt module stack, ambient knowledge tool,
- * capabilities, attached tools), so tools come from composition, never the
- * payload. Never-saved drafts keep the legacy raw-fields payload with the
- * draft's attached tool names and capability transfer strings.
+ * The `/req/streamAI` request body for one test-chat turn.
+ *
+ * The test variant streams through the assistant route: the payload addresses
+ * the content row the backend composes the run from (prompt module stack,
+ * ambient knowledge tool, capabilities, attached tools), so tools come from
+ * composition, never the payload. The builder always addresses its **draft
+ * row** (`assistant_version`) — what the creator is editing, before and
+ * during review alike; only without one (the detail page, which shows the
+ * released assistant) does it address the **live release** by handle.
+ *
+ * The guide variant talks to the guide model about the assistant and keeps
+ * the plain payload with the draft's tool names and capability strings.
  */
 export function buildStreamRequestBody(
     assistant: Assistant,
     apiMessages: ApiMessage[],
     variant: ChatVariant,
 ): Record<string, unknown> {
-    const viaAssistantRoute = variant === "test" && !!assistant.handle;
+    const test = variant === "test";
+    const draftRowId = test ? assistant.draft?.id : undefined;
+    const handle = test ? assistant.handle : undefined;
+    const extension = draftRowId
+        ? {assistant_version: draftRowId}
+        : handle
+            ? {assistant_handle: handle}
+            : undefined;
 
     return {
         broadcast: false,
@@ -121,8 +133,8 @@ export function buildStreamRequestBody(
             model: assistant.model,
             stream: true,
             messages: apiMessages,
-            ...(viaAssistantRoute
-                ? {hawkiExtensions: {assistant_handle: assistant.handle}}
+            ...(extension
+                ? {hawkiExtensions: extension}
                 : {tools: [
                     ...(assistant.aiTools?.map((t) => t.name) ?? []),
                     ...(assistant.capabilities ?? []),
@@ -150,10 +162,19 @@ export const createChatStore = (config: ChatConfigApi): ChatStoreApi => {
         status = "idle";
     };
 
+    const isStreaming = (): boolean => status === "streaming";
+
     const send = async (text: string): Promise<void> => {
         const content = text.trim();
         if (!content || status === "streaming") return;
         if (!config.hasModel) return;
+
+        // Land edits still pending in the builder's autosave first: the
+        // backend composes the run from the saved row, not from this payload.
+        await config.beforeSend?.();
+        // Read through a getter: another turn may have started while the
+        // flush was awaited, and TS keeps the earlier narrowing across awaits.
+        if (isStreaming()) return;
 
         const assistant = config.assistant;
 
