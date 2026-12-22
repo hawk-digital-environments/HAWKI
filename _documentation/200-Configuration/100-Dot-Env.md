@@ -192,12 +192,10 @@ The `parallel` provider calls Parallel's Search API on its **EU endpoint** (`htt
 - Keep `PARALLEL_SEARCH_API_URL` on `eu.parallel.ai`. Pointing it at `https://api.parallel.ai/v1/search` sends the queries to the USA.
 - `PARALLEL_SEARCH_MODE` must be `fast`, `basic` or `turbo`. Parallel's default mode `advanced` is not available on the EU endpoint (HTTP 422), so HAWKI rejects it with a configuration error instead of sending the request.
 - Freshly created API keys are activated for the EU endpoint after about one hour; run a search before relying on the provider.
-- An EU pair is Staan as default provider with Parallel as fallback. Approve both providers for the same kind of queries before enabling the fallback.
 
+Example configuration:
 ```dotenv
-WEB_SEARCH_PROVIDER=staan
-WEB_SEARCH_FALLBACK_PROVIDER=parallel
-STAAN_SEARCH_API_KEY=your-staan-key
+WEB_SEARCH_PROVIDER=parallel
 PARALLEL_SEARCH_API_KEY=your-parallel-key
 ```
 

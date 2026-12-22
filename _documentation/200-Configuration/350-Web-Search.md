@@ -216,7 +216,7 @@ PARALLEL_SEARCH_MODE=fast                 # fast (default) | basic | turbo
 
 | Variable                          | Effect                                                                                                                                                                                                                          |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `PARALLEL_SEARCH_MODE`            | `fast` (default) suits German queries and usually answers in well under a second; `basic` returns longer excerpts at a higher price; `turbo` is the fastest and cheapest mode but made for English and Japanese queries. Parallel's own default `advanced` is not available on the EU endpoint, so HAWKI refuses it with a configuration error instead of sending a request that would fail. |
+| `PARALLEL_SEARCH_MODE`            | `fast` (default) suits German queries and usually answers in well under a second; `basic` is billed as returning longer excerpts, but in a 12-query sample on the EU endpoint (December 2026) it returned the same single excerpt per result as `fast`, at five times the price and about 30 % longer latency; `turbo` is the fastest and cheapest mode but made for English and Japanese queries. Parallel's own default `advanced` is not available on the EU endpoint, so HAWKI refuses it with a configuration error instead of sending a request that would fail. |
 | `PARALLEL_SEARCH_LOCATION`        | Optional ISO 3166-1 country code that geo-targets the results, e.g. `de`. Empty = the parameter is not sent.                                                                                                                      |
 | `PARALLEL_SEARCH_MAX_CHARS_TOTAL` | Upper bound for the excerpt text of one search across all results, 8000 by default (about 2,000 tokens). Without it, five results can be 15,000 characters and more. Do not set it below about 1,500, or the last results come back almost empty. |
 
@@ -227,6 +227,18 @@ Behavior worth knowing:
 - The API key is sent as `x-api-key`. The request timeout is 10 s; a timeout counts as a failure and triggers the fallback provider.
 - The EU endpoint answers from Parallel's index without fetching pages live, so excerpts can be older than the page.
 - Parallel is a US company (Parallel Web Systems, Inc.). Billing, usage metrics and edge logs without search content are processed in the USA, and the Customer Terms require a signed data processing agreement when personal data is processed.
+
+**Independent benchmarks** (measured December 2026; numbers change, check the sources):
+
+| Benchmark                                                                         | `fast`           | `basic`          |
+|-----------------------------------------------------------------------------------|------------------|------------------|
+| [Openbenchmarks](https://openbenchmarks.com/web-search) — hard retrieval, pass rate | 86.4 %           | not in the top tier |
+| [Openbenchmarks](https://openbenchmarks.com/web-search) — multi-hop, F1           | 38.0 ± 2.0       | 46.5 ± 1.9       |
+| [AIMULTIPLE](https://research.aimultiple.com/agentic-search) — answer accuracy    | 79.7 %           | 79.4 %           |
+| [AIMULTIPLE](https://research.aimultiple.com/agentic-search) — retrieval quality (nDCG@10) | 0.638            | 0.663            |
+| [NEEDLE](https://keenableai.github.io/needle/results) — overall                   | 70 %             | not listed       |
+
+On single-query lookups both modes are close; `basic` pulls ahead only on multi-hop research tasks, where an agent plans several searches. The gap to `advanced` (NEEDLE 72 %, AIMULTIPLE 87.0 % answer accuracy) does not matter here, since the EU endpoint does not serve that mode. Parallel's own numbers are in [How we evaluate web search APIs](https://parallel.ai/articles/how-we-evaluate-web-search-apis).
 
 ### SearXNG (self-hosted)
 
