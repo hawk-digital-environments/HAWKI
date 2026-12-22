@@ -5,6 +5,8 @@ namespace Tests\Unit\Services\WebSearch;
 
 use App\Services\WebSearch\Exceptions\WebSearchFailedException;
 use App\Services\WebSearch\Providers\BraveSearch;
+use App\Services\WebSearch\Providers\ParallelSearch;
+use App\Services\WebSearch\Providers\StaanSearch;
 use App\Services\WebSearch\Providers\TavilySearch;
 use App\Services\WebSearch\Values\WebSearchResponse;
 use App\Services\WebSearch\Values\WebSearchResult;
@@ -156,6 +158,19 @@ class WebSearchServiceTest extends TestCase
         $this->expectExceptionObject($failure);
 
         $this->makeSut('tavily', 'tavily')->search('hawki');
+    }
+
+    public function testItUsesParallelOnceWhenStaanFails(): void
+    {
+        $response = $this->response();
+        $staan = $this->createMock(StaanSearch::class);
+        $staan->expects($this->once())->method('search')->willThrowException(WebSearchFailedException::missingConfiguration('Staan'));
+        $parallel = $this->createMock(ParallelSearch::class);
+        $parallel->expects($this->once())->method('search')->with('hawki', 3)->willReturn($response);
+        $this->app->instance(StaanSearch::class, $staan);
+        $this->app->instance(ParallelSearch::class, $parallel);
+
+        static::assertSame($response, $this->makeSut('staan', 'parallel')->search('hawki', 3));
     }
 
     private function response(): WebSearchResponse

@@ -90,6 +90,28 @@ return [
 
         /*
         |--------------------------------------------------------------------------
+        | Parallel (EU endpoint)
+        |--------------------------------------------------------------------------
+        |
+        | Configuration for Parallel's Search API on its EU endpoint, where the
+        | search is processed in the EU and its content is not retained. `mode`
+        | must be one of turbo, fast, basic: `fast` also suits German queries,
+        | `turbo` only English and Japanese ones. `location` is an optional ISO
+        | 3166-1 country code; `max_chars_total` caps the excerpt text per search.
+        |
+        */
+
+        'parallel' => [
+            'class' => \App\Services\WebSearch\Providers\ParallelSearch::class,
+            'api_key' => env('PARALLEL_SEARCH_API_KEY', ''),
+            'api_url' => env('PARALLEL_SEARCH_API_URL', 'https://eu.parallel.ai/v1/search'),
+            'mode' => env('PARALLEL_SEARCH_MODE', 'fast'),
+            'location' => env('PARALLEL_SEARCH_LOCATION', ''),
+            'max_chars_total' => (int)env('PARALLEL_SEARCH_MAX_CHARS_TOTAL', 8000),
+        ],
+
+        /*
+        |--------------------------------------------------------------------------
         | SearXNG
         |--------------------------------------------------------------------------
         |

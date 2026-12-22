@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Services\WebSearch;
 
 use App\Services\WebSearch\Providers\BraveSearch;
+use App\Services\WebSearch\Providers\ParallelSearch;
 use App\Services\WebSearch\Providers\SearxngSearch;
 use App\Services\WebSearch\Providers\TavilySearch;
 use App\Services\WebSearch\WebSearchFactory;
@@ -34,6 +35,7 @@ class WebSearchFactoryTest extends TestCase
         yield 'brave' => ['brave', BraveSearch::class];
         yield 'tavily' => ['tavily', TavilySearch::class];
         yield 'searxng' => ['searxng', SearxngSearch::class];
+        yield 'parallel' => ['parallel', ParallelSearch::class];
     }
 
     public function testItReturnsNullForAnUnknownProvider(): void
