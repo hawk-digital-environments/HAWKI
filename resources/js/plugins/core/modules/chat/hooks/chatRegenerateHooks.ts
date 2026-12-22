@@ -17,8 +17,10 @@ export interface ChatRegeneratePick {
 export interface ChatRegenerateEntry extends ChatRegeneratePick {
     /** Stable row id, unique within its group. */
     id: string;
-    /** True when the row cannot run right now (e.g. its model is offline, or the
-     *  model cannot reproduce the original run's tool selection). */
+    /** True when the row cannot be picked right now (core sets it for an offline
+     *  model). Tool compatibility is not reflected here: picking a model that cannot
+     *  run the active tools leaves the send button disabled and the conflict picker
+     *  explaining why (`ModelUsageSlice`). */
     disabled?: boolean;
 }
 

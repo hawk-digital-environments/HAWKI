@@ -4,7 +4,7 @@ import {
     createToolOrCapabilityWithStateFromTransferString as resolve,
     validatedToolSnapshot
 } from '../../../resources/js/plugins/core/modules/chat/components/composer/contexts/slices/toolSliceData.js';
-import { capability, catalog, foreignToolModel, model, noToolCallingModel, tool } from './fixtures.js';
+import { capability, catalog, foreignToolModel, model, noToolCallingModel, standalone, tool } from './fixtures.js';
 
 test('a capability transfer string round-trips with its settings', () => {
     const value = 'capability:web_search:search:{"query":"https://example.test","limit":3}';
@@ -54,6 +54,15 @@ test('an offline assigned tool cannot re-run the snapshot', () => {
     const store = catalog([{ ...tool, status: 'offline' }]);
     assert.throws(() => validatedToolSnapshot(['capability:web_search:auto'], store, model), /TOOL_UNAVAILABLE/);
     assert.throws(() => validatedToolSnapshot(['capability:web_search:search'], store, model), /TOOL_UNAVAILABLE/);
+});
+
+test('an unknown-status assigned tool can re-run the snapshot', () => {
+    // Only `offline` is known to be down. A server that was not checked yet (`unknown`) is
+    // attempted — the same rule the backend applies when it resolves the tool.
+    const store = catalog([{ ...tool, status: 'unknown' }, { ...standalone, status: 'unknown' }]);
+    assert.deepEqual(validatedToolSnapshot(['capability:web_search:auto'], store, model), ['capability:web_search:auto']);
+    assert.deepEqual(validatedToolSnapshot(['capability:web_search:search'], store, model), ['capability:web_search:search']);
+    assert.deepEqual(validatedToolSnapshot(['documents'], store, model), ['documents']);
 });
 
 test('auto availability reports offline for this model even if another model has an online variant', async () => {

@@ -26,6 +26,8 @@ function fixture(requested = ['capability:web_search:search:{"limit":3}']) {
     const streams: any[] = [];
     const writes: any[] = [];
     const messages: any[] = [];
+    const removed: Array<[string, string]> = [];
+    const replaced: Array<[string, string, any]> = [];
     let generations = 0;
     let response: Promise<void> | undefined;
     let packet: any = { type: 'message', content: 'Answer' };
@@ -72,8 +74,12 @@ function fixture(requested = ['capability:web_search:search:{"limit":3}']) {
         },
         appendMessage: (_slug: string, value: any) => messages.push(value),
         patchMessage: () => {},
-        removeCachedMessage: () => {},
-        replaceMessage: () => {},
+        removeCachedMessage: (slug: string, messageId: string) => {
+            removed.push([slug, messageId]);
+        },
+        replaceMessage: (slug: string, messageId: string, message: any) => {
+            replaced.push([slug, messageId, message]);
+        },
         messagesFor: () => messages,
         findMessage: () => null,
         conversationName: () => 'Title',
@@ -118,6 +124,8 @@ function fixture(requested = ['capability:web_search:search:{"limit":3}']) {
         errors,
         streams,
         writes,
+        removed,
+        replaced,
         context,
         options,
         store,
@@ -193,6 +201,23 @@ test('a send whose model is no longer known fails with the translated model mess
     assert.deepEqual(f.streams, []);
     assert.deepEqual(f.writes, []);
     assert.equal(f.generations(), 0);
+});
+
+test('a run rejected before its first token takes the placeholder back and keeps the user message', async () => {
+    const f = fixture();
+    f.setPacket({ type: 'error', isDone: true, code: 'TOOL_UNAVAILABLE', content: 'The selected tool is currently unavailable.' });
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+
+    assert.deepEqual(f.errors, ['chat.tools.unavailable']);
+    // The user message was persisted before the run started, and stays.
+    assert.deepEqual(f.writes.map((write: any) => write.isAi), [false]);
+    // The blank placeholder was shown for the run, then taken back unsaved — nothing
+    // remains to regenerate from once the conversation is reloaded.
+    const placeholder = f.store.messagesFor('chat-1').at(-1);
+    assert.equal(placeholder.message_role, 'assistant');
+    assert.equal(placeholder.content.text, '');
+    assert.deepEqual(f.removed, [['chat-1', placeholder.message_id]]);
 });
 
 /** Puts the fixture's composer into regen mode for `messageId`, as `ChatRegenMode.enter` leaves it. */
@@ -414,6 +439,30 @@ test('a regen-mode send whose composer tools the model cannot run aborts before 
 
     assert.deepEqual(f.errors, ['chat.tools.unavailable']);
     assert.deepEqual(f.streams, []);
+    assert.deepEqual(f.writes, []);
+});
+
+test('a regenerate rejected before its first token puts the original answer back', async () => {
+    const f = fixture();
+    const regenMessage = {
+        message_id: '2',
+        message_role: 'assistant',
+        model: model.model_id,
+        content: { text: 'Original answer', attachments: [] },
+        metadata: { tools: ['capability:web_search:search'], params: null }
+    };
+    f.store.findMessage = (_slug: string, messageId: string) => (messageId === '2' ? regenMessage : null);
+    enterRegen(f, '2');
+    f.setPacket({ type: 'error', isDone: true, code: 'TOOL_UNAVAILABLE', content: 'The selected tool is currently unavailable.' });
+    await f.transport.sendMessage(f.options);
+    await f.finish();
+
+    assert.deepEqual(f.errors, ['chat.tools.unavailable']);
+    // The run first blanked the answer in place, then the failure restored it untouched.
+    assert.equal(f.replaced.length, 2);
+    assert.equal(f.replaced[0][2].content.text, '');
+    assert.equal(f.replaced[1][2], regenMessage);
+    assert.deepEqual(f.removed, []);
     assert.deepEqual(f.writes, []);
 });
 

@@ -91,8 +91,8 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
     {
         $user = User::factory()->create();
         $this->actingAs($user);
-        // The picked model has no tools assigned at all — the frontend menu
-        // filters this pick, and the backend rejects it.
+        // The picked model has no tools assigned at all — the frontend's send button
+        // is disabled for this pick (`ModelUsageSlice`), and the backend rejects it.
         $this->mockProviderInfrastructure(attachedTools: []);
 
         try {
@@ -231,10 +231,10 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user);
         // The only test_tool sits on an offline MCP server.
-        $offlineTool = $this->makeTool(online: false, type: ToolType::MCP);
+        $offlineTool = $this->makeTool(status: OnlineStatus::OFFLINE, type: ToolType::MCP);
         $this->mockProviderInfrastructure();
 
-        // `capability:...:auto` filters for online servers …
+        // `capability:...:auto` skips tools on an offline server …
         try {
             $this->app->get(AiService::class)->getAgent($this->regenPayload(
                 modelId: self::MODEL_ID,
@@ -243,7 +243,7 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
             ))->send();
             static::fail('Expected ToolNotFoundException');
         } catch (ToolNotFoundException) {
-            // pinned: the capability path enforces online status
+            // pinned: the capability path rejects offline servers
         }
 
         // … and so does the by-name snapshot of the same tool.
@@ -258,6 +258,43 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
             static::assertStringContainsString('MCP server', $exception->getMessage());
             static::assertSame('TOOL_UNAVAILABLE', $exception->render()->getData(true)['code']);
         }
+    }
+
+    public function testAServerThatWasNotCheckedYetDoesNotRejectToolsByName(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        // The server was never pinged (`unknown`): only `offline` blocks the run. The tool is
+        // resolved and, should the server not answer, fails at call time instead.
+        $unknownTool = $this->makeTool(status: OnlineStatus::UNKNOWN);
+        $this->mockProviderInfrastructure();
+
+        $agent = $this->app->get(AiService::class)->getAgent($this->regenPayload(
+            modelId: self::MODEL_ID,
+            tools: ['test_tool'],
+            attachedTools: [$unknownTool],
+        ));
+        $agent->send();
+
+        static::assertCount(1, $this->gateway->capturedSteps[0]['tools']);
+    }
+
+    public function testAServerThatWasNotCheckedYetDoesNotRejectToolsForACapability(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        $unknownTool = $this->makeTool(status: OnlineStatus::UNKNOWN);
+        $this->mockProviderInfrastructure();
+
+        // The model has no native web search, so `auto` falls back to the HAWKI tool.
+        $agent = $this->app->get(AiService::class)->getAgent($this->regenPayload(
+            modelId: self::MODEL_ID,
+            tools: ['capability:web_search:auto'],
+            attachedTools: [$unknownTool],
+        ));
+        $agent->send();
+
+        static::assertCount(1, $this->gateway->capturedSteps[0]['tools']);
     }
 
     public function testThreadHistoryAttachmentsAreSkippedForAModelThatCannotHandleFiles(): void
@@ -489,16 +526,16 @@ class ChatAgentToolAndFilePayloadTest extends TestCase
     }
 
     /**
-     * A function-type AiTool bound to the TestTool implementation, optionally
-     * on an offline MCP server (capability resolution rejects those).
+     * A function-type AiTool bound to the TestTool implementation, on an MCP server with the
+     * given status (capability and by-name resolution reject tools on an `offline` server).
      */
     /** @param ToolType $type an MCP tool is the only kind an offline server can take down */
-    private function makeTool(bool $online = true, ToolType $type = ToolType::FUNCTION): AiTool&MockObject
+    private function makeTool(OnlineStatus $status = OnlineStatus::ONLINE, ToolType $type = ToolType::FUNCTION): AiTool&MockObject
     {
         $server = $this->createMock(McpServer::class);
         $server->method('__get')->willReturnCallback(
             static fn (string $key): mixed => match ($key) {
-                'status' => $online ? OnlineStatus::ONLINE : OnlineStatus::OFFLINE,
+                'status' => $status,
                 default => null,
             }
         );

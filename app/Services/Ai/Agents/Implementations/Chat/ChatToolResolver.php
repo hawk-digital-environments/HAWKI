@@ -46,8 +46,8 @@ readonly class ChatToolResolver
      *
      * Run-time model guard first: a model with tool calling switched off
      * (`settings.tool_calling: false`) rejects any requested tool — the
-     * frontend's model-usage check and the regenerate menu filter the same
-     * combination client-side, this is the server-side enforcement of it.
+     * frontend's model-usage check (send button + conflict picker) blocks the
+     * same combination client-side; this is the server-side enforcement of it.
      *
      * Yields results lazily so the caller (typically an agent constructor) can consume them
      * without materialising the full list upfront.

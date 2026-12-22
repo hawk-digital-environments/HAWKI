@@ -25,9 +25,10 @@ use Laravel\Ai\Providers\Tools\ProviderTool;
  *    for a built-in implementation of the capability (e.g. a provider-side web-search tool).
  *    Throws {@see ToolNotFoundException} when the active provider does not support the capability.
  *
- * 2. **HAWKI tool by capability** (`resolveToolForCapability`) — finds the first active,
- *    online {@see AiTool} on the current model whose effective capability matches the key,
- *    then converts it via {@see LaravelToolConverter}. Throws when no matching tool is found.
+ * 2. **HAWKI tool by capability** (`resolveToolForCapability`) — finds the first active
+ *    {@see AiTool} on the current model whose effective capability matches the key and whose
+ *    MCP server is not offline, then converts it via {@see LaravelToolConverter}. Throws when
+ *    no matching tool is found.
  *
  * 3. **HAWKI tool by name** (`resolveToolByName`) — finds a tool by its exact `name` field
  *    on the current model and converts it. Throws when the name is not present.
@@ -70,10 +71,11 @@ class LaravelToolResolver
     }
 
     /**
-     * Resolves the first active, online HAWKI tool on the current model that matches the capability key.
+     * Resolves the first active HAWKI tool on the current model that matches the capability key.
      *
-     * Only tools whose `server.status` is {@see OnlineStatus::ONLINE} and whose `active` flag is set
-     * are considered, preventing the agent from calling a tool whose MCP server is down.
+     * Only tools whose `active` flag is set and whose MCP server is not offline
+     * ({@see hasOfflineServer()}) are considered, preventing the agent from calling a tool
+     * whose server is known to be down.
      *
      * @throws ToolNotFoundException when no eligible tool is found for the capability.
      */
@@ -85,7 +87,7 @@ class LaravelToolResolver
     {
         $hawkiTool = $context->model->tools->firstWhere(function (AiTool $tool) use ($capabilityKey) {
             return $tool->getEffectiveCapability() === $capabilityKey
-                && $tool->server->status === OnlineStatus::ONLINE
+                && !$this->hasOfflineServer($tool)
                 && $tool->active;
         });
 
@@ -106,9 +108,9 @@ class LaravelToolResolver
      * Resolves a HAWKI tool by its exact `name` field on the current model.
      *
      * The tool must be attached to the current model, and — when it lives on
-     * an MCP server — that server must be online, mirroring the guard of
-     * {@see resolveToolForCapability()}. No `active` check is applied: the
-     * by-name form is an explicit pick, not a discovery.
+     * an MCP server — that server must not be offline ({@see hasOfflineServer()}),
+     * mirroring the guard of {@see resolveToolForCapability()}. No `active` check
+     * is applied: the by-name form is an explicit pick, not a discovery.
      *
      * @throws ToolNotFoundException when no tool with the given name exists on the model,
      *         or its MCP server is offline.
@@ -127,7 +129,7 @@ class LaravelToolResolver
             throw ToolNotFoundException::forName($toolName);
         }
 
-        if ($hawkiTool->server !== null && $hawkiTool->server->status !== OnlineStatus::ONLINE) {
+        if ($this->hasOfflineServer($hawkiTool)) {
             throw ToolNotFoundException::forOfflineServer($toolName);
         }
 
@@ -148,5 +150,20 @@ class LaravelToolResolver
     private function modelRunCeiling(AgentRequestContext $context): int
     {
         return $context->model->settings->getMaxToolCallingRounds();
+    }
+
+    /**
+     * Whether the tool sits on an MCP server that is known to be down.
+     *
+     * {@see OnlineStatus::OFFLINE} is the only server status that blocks resolution, for
+     * capability and by-name resolution alike: a server that was not checked yet
+     * ({@see OnlineStatus::UNKNOWN}) and a tool without a server (function tools) are
+     * resolved. A server that does not answer then fails at call time
+     * (`LaravelMcpTool::__invoke`), degrading the run instead of aborting it. This mirrors
+     * the frontend, which treats only `offline` as unavailable.
+     */
+    private function hasOfflineServer(AiTool $tool): bool
+    {
+        return $tool->server?->status === OnlineStatus::OFFLINE;
     }
 }
