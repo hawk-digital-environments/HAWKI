@@ -18,6 +18,11 @@ class WebSearchFailedException extends \RuntimeException implements WebSearchExc
         return new self("{$provider} web search configuration is missing.");
     }
 
+    public static function invalidConfiguration(string $provider, string $detail): self
+    {
+        return new self("{$provider} web search configuration is invalid: {$detail}");
+    }
+
     public static function connectionFailed(string $provider, \Throwable $previous): self
     {
         return new self("{$provider} connection error: " . $previous->getMessage(), $previous);

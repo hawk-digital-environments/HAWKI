@@ -12,7 +12,7 @@
 ### Quality of Life
 
 - API responses now carry richer error information (status code, server-provided error title/details) so failures surface more useful feedback instead of a generic error.
-- Added a built-in web search service so models without native web search can still search the web. Supports Brave Search, Tavily, Staan (including its "Web Search for AI" passages), and self-hosted SearXNG instances.
+- Added a built-in web search service so models without native web search can still search the web. Supports Brave Search, Tavily, Staan (including its "Web Search for AI" passages), Parallel on its EU endpoint, and self-hosted SearXNG instances.
 
 ### Bugfix
 
