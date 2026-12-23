@@ -20,16 +20,31 @@ namespace App\Services\Rag\Citations;
  * tool-call listener counts the knowledge tool's search calls and flags the
  * final permitted one — everything resets together on {@see drain()}.
  *
+ * Cite ids are `<run tag>D<n>`. The tag is drawn at random once per run, so
+ * this run's ids never collide with those of earlier runs, which the
+ * conversation history still carries as `[[…]]` markers; within the run a
+ * document keeps its id across all searches.
+ *
  * Registered as a scoped container binding: one instance per request shared
  * between writer and reader.
  */
 class RagCitationCollector
 {
+    /**
+     * Without I, L, O and U, so a tag stays unambiguous when read back.
+     */
+    private const CITE_ID_TAG_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+    private const CITE_ID_TAG_LENGTH = 4;
+
     /** @var array<string, RagDocumentCitation> */
     private array $citationsByReference = [];
 
     /** @var array<string, string> */
     private array $citeIdsByReference = [];
+
+    /** Null until the run's first cite id is assigned; an explicit tag ({@see useCiteIdTag()}) is kept as given. */
+    private ?string $citeIdTag = null;
 
     private int $nextCiteId = 1;
 
@@ -51,9 +66,20 @@ class RagCitationCollector
     }
 
     /**
-     * The stable cite id (`D1`, `D2`, …) for a source reference, assigned
-     * in first-seen order across all tool calls of the run: a document
-     * keeps its cite id across searches, so the model can echo it
+     * Fixes the run tag instead of drawing a random one: `AB12D1` for the tag
+     * `AB12`, the bare `D1` for an empty one. Lets tests assert exact ids.
+     */
+    public function useCiteIdTag(string $tag): self
+    {
+        $this->citeIdTag = strtoupper(trim($tag));
+
+        return $this;
+    }
+
+    /**
+     * The stable cite id (`<tag>D1`, `<tag>D2`, …) for a source reference,
+     * assigned in first-seen order across all tool calls of the run: a
+     * document keeps its cite id across searches, so the model can echo it
      * character-for-character instead of copying a long document name.
      */
     public function citeIdFor(string $reference): string
@@ -62,7 +88,22 @@ class RagCitationCollector
             return $this->citeIdsByReference[$reference];
         }
 
-        return $this->citeIdsByReference[$reference] = 'D' . $this->nextCiteId++;
+        return $this->citeIdsByReference[$reference] = $this->citeIdTag() . 'D' . $this->nextCiteId++;
+    }
+
+    private function citeIdTag(): string
+    {
+        if ($this->citeIdTag !== null) {
+            return $this->citeIdTag;
+        }
+
+        $tag = '';
+
+        for ($i = 0; $i < self::CITE_ID_TAG_LENGTH; $i++) {
+            $tag .= self::CITE_ID_TAG_ALPHABET[random_int(0, strlen(self::CITE_ID_TAG_ALPHABET) - 1)];
+        }
+
+        return $this->citeIdTag = $tag;
     }
 
     /**
@@ -93,8 +134,8 @@ class RagCitationCollector
     /**
      * Returns all collected citations and resets the collector — draining
      * is one-shot, so retries and repeated reads start clean (cite id
-     * assignment, the search-call count and the tool-round limit reset
-     * with them).
+     * assignment, the run tag, the search-call count and the tool-round
+     * limit reset with them).
      *
      * @return list<RagDocumentCitation>
      */
@@ -104,6 +145,7 @@ class RagCitationCollector
 
         $this->citationsByReference = [];
         $this->citeIdsByReference = [];
+        $this->citeIdTag = null;
         $this->nextCiteId = 1;
         $this->searchToolCalls = 0;
         $this->toolRoundLimit = 0;

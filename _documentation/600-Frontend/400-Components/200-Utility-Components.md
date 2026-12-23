@@ -100,7 +100,7 @@ Use CSS media queries (via the `--bp-*` custom media tokens) for purely visual a
 
 - **KaTeX** and **Mermaid** are rendered in web workers to avoid blocking the main thread.
 - **`ExtendedLinkNode`** replaces the built-in link renderer. It routes each link to the right primitive based on its target:
-  - `#citation-…` anchors → `CitationReference` chip (scrolls to the matching citation tile)
+  - `#citation-…` anchors → `CitationReference` badge (opens the source list and scrolls to the matching source chip)
   - Other `#…` hashes → smooth-scroll to the target element
   - External `http(s)` links → `TextLink` with favicon + `UrlPreviewTooltip` on hover
   - Same-origin and `mailto:` links → plain `TextLink`

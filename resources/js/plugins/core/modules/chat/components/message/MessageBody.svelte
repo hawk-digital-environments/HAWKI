@@ -4,11 +4,17 @@
   Wraps the message markdown in a `CitationRoot` and, when `citations` are
   provided (and the message is not actively streaming), injects inline
   `[N](#citation-<id>)` markers into the markdown via
-  `injectCitationsIntoMarkdown` and renders a `CitationList` of source tiles
+  `injectCitationsIntoMarkdown` and renders a `CitationList` of source chips
   below the body. Each citation URL is mapped to a stable per-component
-  identifier so the inline marker and its tile stay in sync across re-renders.
-  Citations pointing at the same URL are deduplicated into one tile, with
-  their ranges merged so every cited segment keeps its inline marker.
+  identifier so the inline marker and its chip stay in sync across re-renders.
+  Citations pointing at the same URL are deduplicated into one chip, with
+  their ranges merged so every cited segment keeps its inline marker. The
+  source list starts collapsed; clicking its trigger or an inline chip opens it.
+
+  A document citation the message itself no longer carries is restored from
+  `earlierDocumentCitations` when one of its markers appears in the text (see
+  `carryOverDocumentCitations`), so the marker still becomes a chip with a
+  chip instead of degrading.
 
   Use this for assistant messages that may carry URL citations; pass the raw
   markdown plus the server-provided citation list and let it handle the wiring.
@@ -27,7 +33,7 @@
     import CitationList from '$lib/components/ui/citations/CitationList.svelte';
     import Citation from '$lib/components/ui/citations/Citation.svelte';
     import {injectCitationsIntoMarkdown} from '$plugins/core/modules/chat/components/message/injectCitationsIntoMarkdown.js';
-    import {rewriteDocumentCitationMarkers} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+    import {rewriteDocumentCitationMarkers, carryOverDocumentCitations} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
     import {dedupeCitations} from '$plugins/core/modules/chat/components/message/dedupeCitations.js';
 
     interface Props {
@@ -35,6 +41,13 @@
         message: string;
         /** Server-provided URL citations for this message. Ignored while `isStreaming` is true. */
         citations?: Array<MessageCitationType>;
+        /**
+         * Document citations of the assistant messages before this one in the
+         * conversation log. A citeId marker this message's own citations
+         * cannot explain resolves against them, which adds the document as a
+         * source of this message too.
+         */
+        earlierDocumentCitations?: ReadonlyArray<MessageCitationType>;
         /** When true the body is treated as a live stream: no citation injection, no citation list. */
         isStreaming?: boolean;
         /**
@@ -48,6 +61,7 @@
     const {
         message: givenMessage,
         citations: givenCitations = [],
+        earlierDocumentCitations = [],
         isStreaming = false,
         headingLevel = 4
     }: Props = $props();
@@ -59,10 +73,13 @@
             return [];
         }
 
+        const makeIdentifier = () => componentId + '-' + crypto.randomUUID();
         // One entry per distinct source, keyed so document citations (which
-        // may share an empty URL) stay separate tiles. See
+        // may share an empty URL) stay separate chips. See
         // `dedupeCitations` for the merge semantics.
-        return dedupeCitations(givenCitations, () => componentId + '-' + crypto.randomUUID());
+        const own = dedupeCitations(givenCitations, makeIdentifier);
+
+        return [...own, ...carryOverDocumentCitations(givenMessage, own, earlierDocumentCitations, makeIdentifier)];
     });
 
     const message = $derived.by(() => {
@@ -88,7 +105,7 @@
     />
 
     {#if citations.length > 0}
-        <CitationList {headingLevel}>
+        <CitationList count={citations.length} {headingLevel}>
             {#each citations as citation, index (citation.identifier)}
                 <Citation citation={citation} number={index + 1}/>
             {/each}

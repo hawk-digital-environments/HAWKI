@@ -39,6 +39,31 @@ class AssistantKnowledgePromptTemplateTest extends TestCase
         static::assertStringContainsString('Prefer no evidence over near-miss evidence.', $template);
     }
 
+    public function testCitationRuleScopesCiteIdsToTheAnswer(): void
+    {
+        $template = AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL;
+
+        static::assertStringContainsString('A document keeps the same citeId across all searches of this answer.', $template);
+        static::assertStringContainsString('never copy a `[[…]]` marker from an earlier answer', $template);
+        static::assertStringContainsString('write no markers at all when this answer made no tool call', $template);
+    }
+
+    public function testCitationRuleForbidsBareCiteIds(): void
+    {
+        $template = AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL;
+
+        static::assertStringContainsString('The marker is nothing but the citeId between double brackets: no backticks, no spaces, no other words inside.', $template);
+        static::assertStringContainsString('Never write a citeId on its own', $template);
+        static::assertStringContainsString('Wrong: `A1B2D1`, [A1B2D1], [[ A1B2D1 ]]. Right: [[A1B2D1]].', $template);
+    }
+
+    public function testSearchFirstRuleExemptsNoContinuations(): void
+    {
+        $template = AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL;
+
+        static::assertStringContainsString('("next step", "continue", "go on") are NOT exempt', $template);
+    }
+
     public function testPromptBudgetStaysInSyncWithTheDeclaredNonStreamingDefault(): void
     {
         $default = $this->app->make(AiModelSettingRegistry::class)

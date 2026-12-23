@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {normalizeDocumentName, rewriteDocumentCitationMarkers} from '../../../resources/js/plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+import {
+    carryOverDocumentCitations,
+    documentCitationsOf,
+    normalizeDocumentName,
+    rewriteDocumentCitationMarkers,
+    rewriteDocumentCitationMarkersForText
+} from '../../../resources/js/plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
 import {dedupeCitations} from '../../../resources/js/plugins/core/modules/chat/components/message/dedupeCitations.js';
 import {CITATION_ANCHOR_PREFIX} from '../../../resources/js/plugins/core/modules/chat/components/message/injectCitationsIntoMarkdown.js';
 
@@ -87,6 +93,13 @@ test('messages without document citations keep [[…]] verbatim — no rewrite a
         rewriteDocumentCitationMarkers('Lost [[report.pdf]] citations.', []),
         'Lost [[report.pdf]] citations.'
     );
+
+    // A citeId-shaped token is content here too, next to other `[[…]]` or alone.
+    assert.equal(
+        rewriteDocumentCitationMarkers('TOML opens a table with [[package]]; see [[D1]].', []),
+        'TOML opens a table with [[package]]; see [[D1]].'
+    );
+    assert.equal(rewriteDocumentCitationMarkers('Schedule [[Q7KMD1]]:', []), 'Schedule [[Q7KMD1]]:');
 });
 
 test('plain-chat code with [[…]] semantics is never touched: bash and TOML', () => {
@@ -161,6 +174,8 @@ test('while streaming (citations not yet arrived) raw markers show until complet
     const live = 'Live view [[Pisa-Studie_ Die Impfung gegen Dummheit _ DIE ZEIT.pdf]] shows raw markers.';
 
     assert.equal(rewriteDocumentCitationMarkers(live, []), live);
+    // A citeId marker streams through raw the same way; it is no chip before its citation exists.
+    assert.equal(rewriteDocumentCitationMarkers('Live view [[Q7KMD1]].', []), 'Live view [[Q7KMD1]].');
 });
 
 test('strings without markers pass through byte-identical (provider messages)', () => {
@@ -254,16 +269,31 @@ test('citeId markers resolve to numbered chips', () => {
     );
 });
 
-test('unknown citeIds degrade to plain bracketed tokens', () => {
-    const docs = [citation({document: true, title: 'a.pdf', citeId: 'D1', identifier: 'doc-1'})];
+test('tagged citeIds resolve to numbered chips', () => {
+    const docs = [citation({document: true, title: 'a.pdf', citeId: 'Q7KMD1', identifier: 'doc-1'})];
 
+    // `Q7KMD2` is nothing this answer cites: it stays as written.
     assert.equal(
-        rewriteDocumentCitationMarkers('Claim [[D9]] stays readable.', docs),
-        'Claim [D9] stays readable.'
+        rewriteDocumentCitationMarkers('Route [[Q7KMD1]] and [[Q7KMD1]][[Q7KMD2]].', docs),
+        'Route [1](#citation-doc-1) and [1](#citation-doc-1)[[Q7KMD2]].'
     );
 });
 
-test('duplicate citeIds are ambiguous and degrade', () => {
+test('unknown citeIds stay as written — an id the answer cannot explain is opaque', () => {
+    const docs = [citation({document: true, title: 'a.pdf', citeId: 'AB12D1', identifier: 'doc-1'})];
+
+    assert.equal(
+        rewriteDocumentCitationMarkers('Claim [[AB12D9]] stays readable.', docs),
+        'Claim [[AB12D9]] stays readable.'
+    );
+    // Name markers keep their readable degradation.
+    assert.equal(
+        rewriteDocumentCitationMarkers('Claim [[unknown.pdf]] stays readable.', docs),
+        'Claim [unknown.pdf] stays readable.'
+    );
+});
+
+test('duplicate citeIds are ambiguous and stay as written', () => {
     const docs = [
         citation({document: true, title: 'a.pdf', citeId: 'D1', identifier: 'doc-1'}),
         citation({document: true, title: 'b.pdf', citeId: 'D1', identifier: 'doc-2'})
@@ -271,8 +301,40 @@ test('duplicate citeIds are ambiguous and degrade', () => {
 
     assert.equal(
         rewriteDocumentCitationMarkers('Claim [[D1]] stays unlinked.', docs),
-        'Claim [D1] stays unlinked.'
+        'Claim [[D1]] stays unlinked.'
     );
+});
+
+test('a citeId the model put in backticks or wrote bare still becomes a chip', () => {
+    const docs = [citation({document: true, title: 'Antrag.pdf', citeId: '75RHD2', identifier: 'doc-1'})];
+    const chip = '[1](#citation-doc-1)';
+
+    // The failure seen live: the id in inline code, with a trailing space, no brackets.
+    assert.equal(
+        rewriteDocumentCitationMarkers('Auf den Vordrucken (wie dem Dokument `75RHD2 `) steht …', docs),
+        `Auf den Vordrucken (wie dem Dokument ${chip}) steht …`
+    );
+    assert.equal(rewriteDocumentCitationMarkers('wie dem Dokument 75RHD2)', docs), `wie dem Dokument ${chip})`);
+});
+
+test('bracket-less ids count only where they cannot be ordinary text', () => {
+    const docs = [citation({document: true, title: 'Antrag.pdf', citeId: '75RHD2', identifier: 'doc-1'})];
+
+    // Whole words only.
+    assert.equal(rewriteDocumentCitationMarkers('Die Form 75RHD2x und x75RHD2.', docs), 'Die Form 75RHD2x und x75RHD2.');
+    // An id nothing explains stays as written: it may just be text.
+    assert.equal(rewriteDocumentCitationMarkers('Siehe 75RHD9.', docs), 'Siehe 75RHD9.');
+    // Other inline code is still code, and fenced code is never asked.
+    assert.equal(
+        rewriteDocumentCitationMarkers('Run `npm install` and `75RHD2 --help`.', docs),
+        'Run `npm install` and `75RHD2 --help`.'
+    );
+    const block = '```\n75RHD2\n```';
+    assert.equal(rewriteDocumentCitationMarkers(block, docs), block);
+
+    // Without a run tag an id is never matched without its brackets: a bare D1 is ordinary text.
+    const legacy = [citation({document: true, title: 'Antrag.pdf', citeId: 'D1', identifier: 'doc-1'})];
+    assert.equal(rewriteDocumentCitationMarkers('Kapitel D1 und `D1`.', legacy), 'Kapitel D1 und `D1`.');
 });
 
 test('garbled long filenames degrade — no fuzzy guessing while the citeId contract is validated', () => {
@@ -299,4 +361,94 @@ test('dedupe merges the same document across searches by citeId', () => {
 
     assert.equal(tiles.length, 2, 'same citeId collapses; a different citeId is a different document');
     assert.deepEqual(tiles[0].ranges, [[0, 3], [4, 7]]);
+});
+
+test('documentCitationsOf keeps only citeId-carrying knowledge documents', () => {
+    const docs = documentCitationsOf([
+        citation({title: 'https://web.example'}),
+        citation({document: true, title: 'no-id.pdf'}),
+        citation({document: true, title: 'a.pdf', citeId: 'AB12D1'})
+    ]);
+
+    assert.deepEqual(docs.map(doc => doc.title), ['a.pdf']);
+    assert.deepEqual(documentCitationsOf(undefined), []);
+});
+
+test('carry-over restores the document an earlier answer cited under the same citeId', () => {
+    const earlier = [citation({document: true, title: 'Form.pdf', url: 'https://example.test/form.pdf', citeId: 'D1', ranges: [[0, 3]]})];
+    const markdown = 'Please provide [[D1]]:';
+
+    const carried = carryOverDocumentCitations(markdown, [], earlier, sequencedIdentifier());
+
+    assert.equal(carried.length, 1);
+    assert.equal(carried[0].title, 'Form.pdf');
+    assert.equal(carried[0].url, 'https://example.test/form.pdf');
+    assert.equal(carried[0].identifier, 'mount-1', 'a fresh identifier: the earlier answer’s tile is another element');
+    assert.deepEqual(carried[0].ranges, [], 'offsets belong to the other message');
+
+    // Which turns the stale marker back into a chip with a tile.
+    assert.equal(rewriteDocumentCitationMarkers(markdown, carried), 'Please provide [1](#citation-mount-1):');
+});
+
+test('carry-over refuses what it cannot match with certainty', () => {
+    const twoDocuments = [
+        citation({document: true, title: 'a.pdf', citeId: 'D1'}),
+        citation({document: true, title: 'b.pdf', citeId: 'D1'})
+    ];
+    const sameDocument = [
+        citation({document: true, title: 'Form.PDF', citeId: 'D1'}),
+        citation({document: true, title: ' form.pdf ', citeId: 'D1'})
+    ];
+
+    // Ids were recorded per turn: one id naming two documents links to neither.
+    assert.deepEqual(carryOverDocumentCitations('Claim [[D1]].', [], twoDocuments, sequencedIdentifier()), []);
+    // Nothing earlier, or nothing earlier under that id.
+    assert.deepEqual(carryOverDocumentCitations('Claim [[D1]].', [], [], sequencedIdentifier()), []);
+    assert.deepEqual(carryOverDocumentCitations('Claim [[Q7KMD1]].', [], sameDocument, sequencedIdentifier()), []);
+    // The answer's own citation already explains the marker.
+    const own = [citation({document: true, title: 'Form.pdf', citeId: 'D1', identifier: 'doc-1'})];
+    assert.deepEqual(carryOverDocumentCitations('Claim [[D1]].', own, sameDocument, sequencedIdentifier()), []);
+    // Only citeId markers travel between answers.
+    assert.deepEqual(carryOverDocumentCitations('Claim [[Form.pdf]].', [], sameDocument, sequencedIdentifier()), []);
+    // Code is content, not a citation.
+    assert.deepEqual(carryOverDocumentCitations('```\n[[D1]]\n```', [], sameDocument, sequencedIdentifier()), []);
+
+    // One document once, however many markers repeat it.
+    assert.equal(carryOverDocumentCitations('[[D1]] and [[D1]]', [], sameDocument, sequencedIdentifier()).length, 1);
+});
+
+test('carry-over also spots a bracket-less id', () => {
+    const earlier = [citation({document: true, title: 'Form.pdf', citeId: '75RHD2'})];
+
+    assert.equal(carryOverDocumentCitations('Dem Dokument `75RHD2` nach …', [], earlier, sequencedIdentifier()).length, 1);
+    assert.equal(carryOverDocumentCitations('Dem Dokument 75RHD2 nach …', [], earlier, sequencedIdentifier()).length, 1);
+    // Unknown ids and untagged ones without brackets name nothing.
+    assert.equal(carryOverDocumentCitations('Dem Dokument 75RHD9 nach …', [], earlier, sequencedIdentifier()).length, 0);
+    const legacy = [citation({document: true, title: 'Form.pdf', citeId: 'D1'})];
+    assert.equal(carryOverDocumentCitations('Kapitel D1', [], legacy, sequencedIdentifier()).length, 0);
+});
+
+test('plain-text form names the document where the chat shows a chip', () => {
+    const own = [citation({document: true, title: 'Form.pdf', citeId: 'AB12D1'})];
+
+    assert.equal(rewriteDocumentCitationMarkersForText('See [[AB12D1]] here.', own, []), 'See [Form.pdf] here.');
+
+    // Stale markers resolve against earlier answers the same way.
+    const earlier = [citation({document: true, title: 'Form.pdf', citeId: 'D1'})];
+    assert.equal(rewriteDocumentCitationMarkersForText('Please provide [[D1]]:', [], earlier), 'Please provide [Form.pdf]:');
+    // Without any document citation the text is no knowledge answer and stays as it is.
+    assert.equal(rewriteDocumentCitationMarkersForText('Please provide [[D1]]:', [], []), 'Please provide [[D1]]:');
+
+    // Everything else degrades exactly as in the chat.
+    const bash = 'Run `[[ -f "$x" ]] && echo ok` or:\n\n```bash\nif [[ -f "$HOME/.profile" ]]; then\n  source "$HOME/.profile"\nfi\n```';
+    assert.equal(rewriteDocumentCitationMarkersForText(bash, [], []), bash);
+    assert.equal(rewriteDocumentCitationMarkersForText('[[package]]', [], []), '[[package]]');
+    assert.equal(rewriteDocumentCitationMarkersForText('[[report.pdf]]', [], []), '[[report.pdf]]');
+    assert.equal(rewriteDocumentCitationMarkersForText('[[package]] and [[D1]]', [], []), '[[package]] and [[D1]]');
+    // A citeId nothing explains stays as written in a knowledge answer too.
+    assert.equal(rewriteDocumentCitationMarkersForText('Claim [[AB12D9]].', own, []), 'Claim [[AB12D9]].');
+    // The bracket-less forms read the same way as their markers.
+    assert.equal(rewriteDocumentCitationMarkersForText('Dem Dokument `AB12D1` nach …', own, []), 'Dem Dokument [Form.pdf] nach …');
+    assert.equal(rewriteDocumentCitationMarkersForText('Dem Dokument AB12D1 nach …', own, []), 'Dem Dokument [Form.pdf] nach …');
+    assert.equal(rewriteDocumentCitationMarkersForText('Claim [[unknown.pdf]].', own, []), 'Claim [unknown.pdf].');
 });

@@ -20,6 +20,9 @@
     import {useChatComposerContext} from '$plugins/core/modules/chat/hooks/useChatComposerContext.svelte.js';
     import {useChatLayout} from '$plugins/core/modules/chat/components/ChatLayoutContext.svelte.js';
     import {groupMessagesIntoThreads, threadIndexOf} from '$plugins/core/modules/chat/utils/messageThreads.js';
+    import {documentCitationsOf} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+    import {createStablePrefixes} from '$lib/utils/stablePrefixes.js';
+    import type {UrlCitation} from '$lib/components/ui/citations/types.js';
     import type {ChatMessage as ChatMessageType} from '$plugins/core/modules/chat/types.js';
 
     interface Props { params?: RouteParams; }
@@ -49,6 +52,16 @@
     // `W.DDD` message ids): the log renders one turn per trunk message and
     // each `ChatMessage` renders its own thread.
     const threadGroups = $derived(store.active ? groupMessagesIntoThreads(store.active.messages) : []);
+
+    const citationsBeforeGroups = createStablePrefixes<UrlCitation>();
+
+    // Document citations before each thread group, in log order (resolved in `MessageBody.svelte`).
+    const documentCitationsBeforeGroups = $derived(citationsBeforeGroups(
+        threadGroups.map(group => [
+            ...documentCitationsOf(group.message.citations),
+            ...group.replies.flatMap(reply => documentCitationsOf(reply.citations))
+        ])
+    ));
 
     // The composer lives in the layout and outlives this page, so re-land
     // the cursor whenever a conversation is opened.
@@ -211,8 +224,8 @@
         aria-relevant="additions"
         aria-label={__('chat.page.messageHistory')}
     >
-        {#each threadGroups as group (group.message.clientKey ?? group.message.message_id)}
-            <ChatMessage message={group.message} replies={group.replies} composer={chat.composer} onDelete={item => messageToDelete = item} onDeleteAttachment={removeAttachment} />
+        {#each threadGroups as group, groupIndex (group.message.clientKey ?? group.message.message_id)}
+            <ChatMessage message={group.message} replies={group.replies} earlierDocumentCitations={documentCitationsBeforeGroups[groupIndex]} composer={chat.composer} onDelete={item => messageToDelete = item} onDeleteAttachment={removeAttachment} />
         {/each}
     </div>
 {/if}

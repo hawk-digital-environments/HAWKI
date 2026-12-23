@@ -24,7 +24,7 @@ Low-level primitive components with no business logic and no dependency on app s
 | `StatusDot`                             | `ui/status-dot/`      | Colored status indicator dot                                                            |
 | `Separator`                             | `ui/separator/`       | Visual divider line                                                                     |
 | `RadioRow`, `RadioRowGroup`             | `ui/radio-row/`       | Radio group of flat menu rows with sliding highlights and a spring-animated indicator   |
-| `Citation`, `CitationList`, `CitationReference`, `CitationRoot` | `ui/citations/` | Web-search citation tiles and inline reference chips rendered below AI messages |
+| `Citation`, `CitationChip`, `CitationList`, `CitationNumber`, `CitationReference`, `CitationRoot` | `ui/citations/` | Source chips and inline reference badges below AI messages, on the anatomy of Astryx's `Citation` |
 
 ---
 
@@ -94,18 +94,25 @@ Selection is animated with a spring-driven dot indicator. The group is a single 
 
 ## Citations
 
-The citation system renders web-search sources below an AI message as a grid of tiles, and wires inline numbered chips in the message body to scroll and flash-highlight the matching tile.
+The citation family attributes an AI answer to its sources. Its anatomy and link behaviour follow the `Citation` component of Meta's [Astryx](https://github.com/meta/astryx) design system (MIT), drawn with HAWKI tokens. It has two variants, never mixed in one place:
 
-Four components work together:
+| Variant | Component | Where | Look |
+|---|---|---|---|
+| `number` | `CitationReference` | inline in the message text | compact neutral badge, centred on the line |
+| `label` | `Citation` | the "Sources" row below the message | fully rounded chip: number, source icon, title truncated with an ellipsis |
+
+Six components work together:
 
 | Component | Role |
 |---|---|
 | `CitationRoot` | Wraps the entire message + citation area; sets up the shared `CitationContext`. |
-| `CitationList` | Renders the "Sources" heading and the tile grid. Place it after the message body. |
-| `Citation` | A single source tile — displays favicon, domain, and source number; scrolls and flashes when its chip is clicked. |
-| `CitationReference` | An inline chip (used inside rendered markdown) that scrolls to the matching `Citation` tile when clicked. |
+| `CitationList` | The collapsible "Sources" section: a trigger drawn as a chip (link icon, "Sources", the source count, a chevron) that opens a wrapping row of `Citation` chips. Collapsed by default. Place it after the message body. |
+| `Citation` | One source as a label chip. An accepted URL makes it a link — web pages open in a new tab, documents download, `role="doc-noteref"`. Without one (no local file, or a rejected URL) the same chip is an inert `span role="group"`: visible, never disguised as a link. Accessible name "Source N: title", plus the new-tab or download hint; the icon is decorative. Flashes when its inline badge is clicked. |
+| `CitationReference` | The inline number badge (used inside rendered markdown). Clicking opens the source list and scrolls to the matching `Citation` chip. |
+| `CitationChip` | The one pill both are drawn with: polymorphic (`a` / `span` / `button`), a leading slot, an icon slot, a truncating label and a trailing slot. |
+| `CitationNumber` | The neutral number pill that ties a source to its inline badge; also the trigger's source count. |
 
-`injectCitationsIntoMarkdown` (in `$plugins/core/modules/chat/components/message/injectCitationsIntoMarkdown.ts`) pre-processes a markdown string and rewrites citation ranges into anchor links that `ExtendedLinkNode` turns into `CitationReference` chips.
+`injectCitationsIntoMarkdown` (in `$plugins/core/modules/chat/components/message/injectCitationsIntoMarkdown.ts`) pre-processes a markdown string and rewrites citation ranges into anchor links that `ExtendedLinkNode` turns into `CitationReference` badges. `acceptedSourceUrl.ts` is the gate from Astryx's contract: an http(s) destination becomes a link, anything else stays visible but inert.
 
 Typical assembly:
 
@@ -114,8 +121,8 @@ Typical assembly:
     <!-- Rendered message body (uses ExtendedLinkNode via Markdown component) -->
     <Markdown message={body} />
 
-    <!-- Source tiles -->
-    <CitationList>
+    <!-- Source chips -->
+    <CitationList count={citations.length}>
         {#each citations as citation, i}
             <Citation {citation} number={i + 1} />
         {/each}
@@ -123,7 +130,9 @@ Typical assembly:
 </CitationRoot>
 ```
 
-`Citation` expects an `EnrichedUrlCitation` (`{ url, title, ranges, identifier }` from `$lib/components/ui/citations/types.js`). The `identifier` field is the stable key that links a tile to its inline chips.
+`Citation` expects an `EnrichedUrlCitation` (`{ url, title, ranges, identifier }` from `$lib/components/ui/citations/types.js`). The `identifier` field is the stable key that links a source chip to its inline badge.
+
+The section starts collapsed and keeps its chips mounted while closed (clipped and `inert`): the print export prints the chat as rendered, so a print rule lays the row out open regardless. `CitationContext.focusCitation` therefore fires a `reveal` event before the chip's `focusCitation`, and `CitationList` opens on it.
 
 ---
 

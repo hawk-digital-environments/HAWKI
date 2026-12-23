@@ -30,7 +30,7 @@ class RagSearchToolResultTest extends TestCase
 
     public function testItInjectsRunStableCiteIdsIntoTheStructuredContentDocumentsList(): void
     {
-        $collector = new RagCitationCollector();
+        $collector = (new RagCitationCollector())->useCiteIdTag('AB12');
         $result = RagSearchToolResult::fromJson(json_encode([
             'structuredContent' => [
                 'documents' => [
@@ -47,8 +47,8 @@ class RagSearchToolResultTest extends TestCase
 
         $decoded = json_decode($rewritten->toJson(), true, JSON_THROW_ON_ERROR);
 
-        static::assertSame('D1', $decoded['structuredContent']['documents'][0]['citeId']);
-        static::assertSame('D2', $decoded['structuredContent']['documents'][1]['citeId']);
+        static::assertSame('AB12D1', $decoded['structuredContent']['documents'][0]['citeId']);
+        static::assertSame('AB12D2', $decoded['structuredContent']['documents'][1]['citeId']);
 
         // Second search of the run: same documents keep their cite ids, a
         // new one continues the numbering.
@@ -66,13 +66,13 @@ class RagSearchToolResultTest extends TestCase
 
         $decodedSecond = json_decode($rewrittenSecond->toJson(), true, JSON_THROW_ON_ERROR);
 
-        static::assertSame('D2', $decodedSecond['structuredContent']['documents'][0]['citeId']);
-        static::assertSame('D3', $decodedSecond['structuredContent']['documents'][1]['citeId']);
+        static::assertSame('AB12D2', $decodedSecond['structuredContent']['documents'][0]['citeId']);
+        static::assertSame('AB12D3', $decodedSecond['structuredContent']['documents'][1]['citeId']);
     }
 
     public function testItInjectsCiteIdsIntoTextContentPayloads(): void
     {
-        $collector = new RagCitationCollector();
+        $collector = (new RagCitationCollector())->useCiteIdTag('AB12');
         $result = RagSearchToolResult::fromJson(json_encode([
             'content' => [
                 ['type' => 'text', 'text' => json_encode([
@@ -89,12 +89,12 @@ class RagSearchToolResultTest extends TestCase
         $decoded = json_decode($rewritten->toJson(), true, JSON_THROW_ON_ERROR);
         $text = json_decode($decoded['content'][0]['text'], true, JSON_THROW_ON_ERROR);
 
-        static::assertSame('D1', $text['documents'][0]['citeId']);
+        static::assertSame('AB12D1', $text['documents'][0]['citeId']);
     }
 
     public function testItStaysUnrewrittenWithoutDocuments(): void
     {
-        $collector = new RagCitationCollector();
+        $collector = (new RagCitationCollector())->useCiteIdTag('AB12');
         $result = RagSearchToolResult::fromJson('{"structuredContent":{"response":{"results":[]}}}');
 
         $rewritten = $result?->withCiteIds($collector->citeIdFor(...));
@@ -106,7 +106,7 @@ class RagSearchToolResultTest extends TestCase
 
     public function testItSkipsMalformedDocumentEntries(): void
     {
-        $collector = new RagCitationCollector();
+        $collector = (new RagCitationCollector())->useCiteIdTag('AB12');
         $result = RagSearchToolResult::fromJson(json_encode([
             'structuredContent' => [
                 'documents' => [
@@ -126,7 +126,7 @@ class RagSearchToolResultTest extends TestCase
 
         static::assertNull($decoded['structuredContent']['documents'][0]['citeId'] ?? null);
         static::assertNull($decoded['structuredContent']['documents'][1]['citeId'] ?? null);
-        static::assertSame('D1', $decoded['structuredContent']['documents'][2]['citeId']);
+        static::assertSame('AB12D1', $decoded['structuredContent']['documents'][2]['citeId']);
     }
 
     public function testItDerivesReferencesFromHitMetadataWithDedupe(): void

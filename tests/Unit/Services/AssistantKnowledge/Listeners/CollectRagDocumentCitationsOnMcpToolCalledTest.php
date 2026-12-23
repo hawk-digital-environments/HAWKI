@@ -137,8 +137,8 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
         $decoded = json_decode($first->getResult(), true, JSON_THROW_ON_ERROR);
         $text = json_decode($decoded['content'][0]['text'], true, JSON_THROW_ON_ERROR);
 
-        static::assertSame('D1', $text['documents'][0]['citeId']);
-        static::assertSame('D2', $text['documents'][1]['citeId']);
+        static::assertSame('AB12D1', $text['documents'][0]['citeId']);
+        static::assertSame('AB12D2', $text['documents'][1]['citeId']);
         static::assertArrayNotHasKey('instructions', $text);
 
         // Second search of the run: same documents keep their cite ids,
@@ -154,8 +154,8 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
         $decoded = json_decode($second->getResult(), true, JSON_THROW_ON_ERROR);
         $text = json_decode($decoded['content'][0]['text'], true, JSON_THROW_ON_ERROR);
 
-        static::assertSame('D2', $text['documents'][0]['citeId']);
-        static::assertSame('D3', $text['documents'][1]['citeId']);
+        static::assertSame('AB12D2', $text['documents'][0]['citeId']);
+        static::assertSame('AB12D3', $text['documents'][1]['citeId']);
     }
 
     public function testCollectedCitationsCarryTheDocumentsListCiteId(): void
@@ -174,7 +174,7 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
         $citations = $this->collector()->drain();
 
         static::assertCount(1, $citations);
-        static::assertSame('D1', $citations[0]->citeId);
+        static::assertSame('AB12D1', $citations[0]->citeId);
     }
 
     #[DataProvider('finalCallLimitProvider')]
@@ -270,7 +270,7 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
 
         $citations = $this->collector()->drain();
         static::assertCount(1, $citations);
-        static::assertSame('D1', $citations[0]->citeId);
+        static::assertSame('AB12D1', $citations[0]->citeId);
     }
 
     protected function setUp(): void
@@ -283,6 +283,9 @@ class CollectRagDocumentCitationsOnMcpToolCalledTest extends TestCase
                 'server_label' => 'hawki-rag',
             ],
         ]]);
+
+        // A fixed run tag keeps the cite-id assertions exact.
+        $this->collector()->useCiteIdTag('AB12');
     }
 
     private function listener(?AssistantAttachment $byDocumentId = null, ?AssistantAttachment $byUuid = null): CollectRagDocumentCitationsOnMcpToolCalled
