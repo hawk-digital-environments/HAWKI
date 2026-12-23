@@ -93,6 +93,13 @@ test('messages without document citations keep [[…]] verbatim — no rewrite a
         rewriteDocumentCitationMarkers('Lost [[report.pdf]] citations.', []),
         'Lost [[report.pdf]] citations.'
     );
+
+    // A citeId-shaped token is content here too, next to other `[[…]]` or alone.
+    assert.equal(
+        rewriteDocumentCitationMarkers('TOML opens a table with [[package]]; see [[D1]].', []),
+        'TOML opens a table with [[package]]; see [[D1]].'
+    );
+    assert.equal(rewriteDocumentCitationMarkers('Schedule [[Q7KMD1]]:', []), 'Schedule [[Q7KMD1]]:');
 });
 
 test('plain-chat code with [[…]] semantics is never touched: bash and TOML', () => {
@@ -167,6 +174,8 @@ test('while streaming (citations not yet arrived) raw markers show until complet
     const live = 'Live view [[Pisa-Studie_ Die Impfung gegen Dummheit _ DIE ZEIT.pdf]] shows raw markers.';
 
     assert.equal(rewriteDocumentCitationMarkers(live, []), live);
+    // A citeId marker streams through raw the same way; it is no chip before its citation exists.
+    assert.equal(rewriteDocumentCitationMarkers('Live view [[Q7KMD1]].', []), 'Live view [[Q7KMD1]].');
 });
 
 test('strings without markers pass through byte-identical (provider messages)', () => {
@@ -263,18 +272,19 @@ test('citeId markers resolve to numbered chips', () => {
 test('tagged citeIds resolve to numbered chips', () => {
     const docs = [citation({document: true, title: 'a.pdf', citeId: 'Q7KMD1', identifier: 'doc-1'})];
 
+    // `Q7KMD2` is nothing this answer cites: it stays as written.
     assert.equal(
         rewriteDocumentCitationMarkers('Route [[Q7KMD1]] and [[Q7KMD1]][[Q7KMD2]].', docs),
-        'Route [1](#citation-doc-1) and [1](#citation-doc-1).'
+        'Route [1](#citation-doc-1) and [1](#citation-doc-1)[[Q7KMD2]].'
     );
 });
 
-test('unknown citeIds are dropped — an id the answer cannot explain is stale or invented', () => {
+test('unknown citeIds stay as written — an id the answer cannot explain is opaque', () => {
     const docs = [citation({document: true, title: 'a.pdf', citeId: 'AB12D1', identifier: 'doc-1'})];
 
     assert.equal(
         rewriteDocumentCitationMarkers('Claim [[AB12D9]] stays readable.', docs),
-        'Claim stays readable.'
+        'Claim [[AB12D9]] stays readable.'
     );
     // Name markers keep their readable degradation.
     assert.equal(
@@ -283,7 +293,7 @@ test('unknown citeIds are dropped — an id the answer cannot explain is stale o
     );
 });
 
-test('duplicate citeIds are ambiguous and are dropped', () => {
+test('duplicate citeIds are ambiguous and stay as written', () => {
     const docs = [
         citation({document: true, title: 'a.pdf', citeId: 'D1', identifier: 'doc-1'}),
         citation({document: true, title: 'b.pdf', citeId: 'D1', identifier: 'doc-2'})
@@ -291,30 +301,7 @@ test('duplicate citeIds are ambiguous and are dropped', () => {
 
     assert.equal(
         rewriteDocumentCitationMarkers('Claim [[D1]] stays unlinked.', docs),
-        'Claim stays unlinked.'
-    );
-});
-
-test('stale citeId markers in an answer without document citations are dropped', () => {
-    // A follow-up answer that made no tool call echoes an earlier answer's
-    // marker: nothing explains it here, so it must not reach the reader.
-    assert.equal(rewriteDocumentCitationMarkers('Schedule [[D1]]:', []), 'Schedule:');
-    assert.equal(rewriteDocumentCitationMarkers('Please provide [[Q7KMD1]] the details [[Q7KMD2]].', []), 'Please provide the details.');
-
-    // Hidden while streaming too; the chips appear once the citations land.
-    assert.equal(rewriteDocumentCitationMarkers('Live view [[Q7KMD1]].', []), 'Live view.');
-});
-
-test('dropping a stale citeId never touches other [[…]] in the same message', () => {
-    // The knowledge answers' guard only ever owns citeId-shaped markers: a
-    // bash conditional or a TOML header next to one stays as written.
-    assert.equal(
-        rewriteDocumentCitationMarkers('TOML opens a table with [[package]]; see [[D1]].', []),
-        'TOML opens a table with [[package]]; see.'
-    );
-    assert.equal(
-        rewriteDocumentCitationMarkers('Shell tests with [[ -f "$x" ]]; see [[D1]].', []),
-        'Shell tests with [[ -f "$x" ]]; see.'
+        'Claim [[D1]] stays unlinked.'
     );
 });
 
@@ -335,7 +322,7 @@ test('bracket-less ids count only where they cannot be ordinary text', () => {
 
     // Whole words only.
     assert.equal(rewriteDocumentCitationMarkers('Die Form 75RHD2x und x75RHD2.', docs), 'Die Form 75RHD2x und x75RHD2.');
-    // An id nothing explains stays as written: unlike a bracketed one, it may just be text.
+    // An id nothing explains stays as written: it may just be text.
     assert.equal(rewriteDocumentCitationMarkers('Siehe 75RHD9.', docs), 'Siehe 75RHD9.');
     // Other inline code is still code, and fenced code is never asked.
     assert.equal(
@@ -446,18 +433,20 @@ test('plain-text form names the document where the chat shows a chip', () => {
 
     assert.equal(rewriteDocumentCitationMarkersForText('See [[AB12D1]] here.', own, []), 'See [Form.pdf] here.');
 
-    // Stale markers resolve against earlier answers the same way, or are dropped.
+    // Stale markers resolve against earlier answers the same way.
     const earlier = [citation({document: true, title: 'Form.pdf', citeId: 'D1'})];
     assert.equal(rewriteDocumentCitationMarkersForText('Please provide [[D1]]:', [], earlier), 'Please provide [Form.pdf]:');
-    assert.equal(rewriteDocumentCitationMarkersForText('Please provide [[D1]]:', [], []), 'Please provide:');
+    // Without any document citation the text is no knowledge answer and stays as it is.
+    assert.equal(rewriteDocumentCitationMarkersForText('Please provide [[D1]]:', [], []), 'Please provide [[D1]]:');
 
     // Everything else degrades exactly as in the chat.
     const bash = 'Run `[[ -f "$x" ]] && echo ok` or:\n\n```bash\nif [[ -f "$HOME/.profile" ]]; then\n  source "$HOME/.profile"\nfi\n```';
     assert.equal(rewriteDocumentCitationMarkersForText(bash, [], []), bash);
     assert.equal(rewriteDocumentCitationMarkersForText('[[package]]', [], []), '[[package]]');
     assert.equal(rewriteDocumentCitationMarkersForText('[[report.pdf]]', [], []), '[[report.pdf]]');
-    // A dropped citeId leaves neighbouring `[[…]]` alone, here as in the chat.
-    assert.equal(rewriteDocumentCitationMarkersForText('[[package]] and [[D1]]', [], []), '[[package]] and');
+    assert.equal(rewriteDocumentCitationMarkersForText('[[package]] and [[D1]]', [], []), '[[package]] and [[D1]]');
+    // A citeId nothing explains stays as written in a knowledge answer too.
+    assert.equal(rewriteDocumentCitationMarkersForText('Claim [[AB12D9]].', own, []), 'Claim [[AB12D9]].');
     // The bracket-less forms read the same way as their markers.
     assert.equal(rewriteDocumentCitationMarkersForText('Dem Dokument `AB12D1` nach …', own, []), 'Dem Dokument [Form.pdf] nach …');
     assert.equal(rewriteDocumentCitationMarkersForText('Dem Dokument AB12D1 nach …', own, []), 'Dem Dokument [Form.pdf] nach …');

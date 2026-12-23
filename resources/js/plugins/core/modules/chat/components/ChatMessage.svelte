@@ -34,6 +34,7 @@
     import MessageReasoning from '$plugins/core/modules/chat/components/message/MessageReasoning.svelte';
     import MessageStats from '$plugins/core/modules/chat/components/message/MessageStats.svelte';
     import {documentCitationsOf} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+    import {createStablePrefixes} from '$lib/utils/stablePrefixes.js';
     import type {UrlCitation} from '$lib/components/ui/citations/types.js';
     import type {ChatMessage as ChatMessageType} from '$plugins/core/modules/chat/types.js';
     import type {ComposerContext} from '$plugins/core/modules/chat/components/composer/contexts/ComposerContext.svelte.js';
@@ -55,7 +56,7 @@
          * conversation log. They let the body resolve a citeId marker this
          * message's own citations cannot explain (see `MessageBody.svelte`).
          */
-        earlierDocumentCitations?: Array<UrlCitation>;
+        earlierDocumentCitations?: ReadonlyArray<UrlCitation>;
         /** True when this message is itself a thread reply — it gets no thread of its own. */
         isThreadReply?: boolean;
         composer?: ComposerContext | null;
@@ -103,17 +104,13 @@
     const threadHistoryCapped = $derived(replies.length + 1 >= MESSAGE_HISTORY_CAP);
     const historyCapLabel = $derived(__('chat.thread.historyCap', {count: String(MESSAGE_HISTORY_CAP)}));
 
-    /** Document citations before each reply: everything before this message, this message, and the replies above it. */
-    const citationsBeforeReplies = $derived.by(() => {
-        let earlier = [...earlierDocumentCitations, ...documentCitationsOf(message.citations)];
+    const citationsBeforeMessages = createStablePrefixes<UrlCitation>();
 
-        return replies.map(reply => {
-            const before = earlier;
-            earlier = [...earlier, ...documentCitationsOf(reply.citations)];
-
-            return before;
-        });
-    });
+    /** Document citations before the trunk message and before each reply, in log order. */
+    const documentCitationsBeforeMessages = $derived(citationsBeforeMessages(
+        [message, ...replies].map(item => documentCitationsOf(item.citations)),
+        earlierDocumentCitations
+    ));
 
     // Who already answered this thread (participant rows from the `aiAssistants` hook): the
     // latest assistant reply's author, else the trunk message's own author. Seeded once per
@@ -298,7 +295,7 @@
                 {#if threadOpen}
                     <div class="thread-panel" id={threadPanelId} transition:growTransition>
                         {#each replies as reply, replyIndex (reply.clientKey ?? reply.message_id)}
-                            <ChatMessageSelf message={reply} earlierDocumentCitations={citationsBeforeReplies[replyIndex]} {composer} isThreadReply {onDelete} {onDeleteAttachment} headingLevel={headingLevel + 1} />
+                            <ChatMessageSelf message={reply} earlierDocumentCitations={documentCitationsBeforeMessages[replyIndex + 1]} {composer} isThreadReply {onDelete} {onDeleteAttachment} headingLevel={headingLevel + 1} />
                         {/each}
 
                         {#if composingInThread}

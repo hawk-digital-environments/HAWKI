@@ -32,6 +32,7 @@
     import {useToastContext} from '$lib/components/ui/toast/ToastContext.svelte.js';
     import {citationAnchorId} from '$plugins/core/modules/chat/components/message/injectCitationsIntoMarkdown.js';
     import {useTranslator} from '$lib/app/hooks/useTranslator.svelte.js';
+    import {hostnameWithoutWww} from '$lib/utils/url.js';
 
     // svelte-ignore non_reactive_update
     let citationContext: CitationContext | null = null;
@@ -65,14 +66,7 @@
 
     // The chip only knows the identifier; the source URL arrives as the link title.
     const sourceUrl = $derived(typeof citation === 'string' ? title : citation.url);
-    const domain = $derived.by(() => {
-        if (!sourceUrl) return '';
-        try {
-            return new URL(sourceUrl).hostname.replace(/^www\./, '');
-        } catch {
-            return sourceUrl;
-        }
-    });
+    const domain = $derived(sourceUrl ? hostnameWithoutWww(sourceUrl) : '');
     const label = $derived(
         domain
             ? __('chat.message.citationReference.label', {number, domain})
@@ -96,10 +90,7 @@
 </Link>
 
 <style>
-    /* A compact badge — the number variant of the citations family. Centred
-       on the line of text it sits in, like an inline mark: raised like a
-       superscript it rode above the words and stretched the line. Neutral
-       like the text around it; the shape is the signal. */
+    /* The number variant of the citations family: a neutral pill centred on the text line. */
     :global(a.citation-reference) {
         display: inline-flex;
         align-items: center;

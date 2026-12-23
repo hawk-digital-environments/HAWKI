@@ -6,10 +6,11 @@
 
   A source with an accepted URL (`acceptedSourceUrl`) is a link: web pages
   open in a new tab, documents download; its role is `doc-noteref` and its
-  accessible name "Source N: title". A source without one — a document that
-  has no local file, or a rejected URL — renders the same chip as an inert
-  span: visible, not in the tab order, never disguised as a link. The icon is
-  decorative.
+  accessible name "Source N: title", followed by `Link`'s new-tab or download
+  hint (an `aria-label` is the link's whole name, so the hint is part of it).
+  A source without one — a document that has no local file, or a rejected
+  URL — renders the same chip as an inert span: visible, not in the tab
+  order, never disguised as a link. The icon is decorative.
 
   Must be rendered inside a `CitationRoot` — it calls `useCitationContext()`
   directly (no try/catch), so it throws if no ancestor `CitationRoot` created
@@ -49,6 +50,7 @@
     import FileAttachmentIcon from '$lib/components/ui/icons/iconset/FileAttachmentIcon.svelte';
     import Link01Icon from '$lib/components/ui/icons/iconset/Link01Icon.svelte';
     import {useReducedMotion} from '$lib/utils/transitions/reducedMotion.svelte.js';
+    import {hostnameWithoutWww} from '$lib/utils/url.js';
 
     const citationContext = useCitationContext();
     const reducedMotion = useReducedMotion();
@@ -68,16 +70,14 @@
     /** The source's accepted destination; without one the chip stays visible but inert. */
     const href = $derived(typeof citation.url === 'string' ? acceptedSourceUrl(citation.url) : undefined);
     const elementId = $derived(citationElementId(citation.identifier));
-    const text = $derived(title ?? (isDocument ? __('chat.message.document') : domain(citation.url)));
-    const accessibleName = $derived(__('chat.message.citationReference.label', {number: String(number), domain: text}));
+    const text = $derived(title ?? (isDocument ? __('chat.message.document') : hostnameWithoutWww(citation.url)));
+    // `aria-label` is the link's whole accessible name, `Link`'s own hint included — hence the hint in it.
+    const accessibleName = $derived.by(() => {
+        const name = __('chat.message.citationReference.label', {number: String(number), domain: text});
+        const hint = href === undefined ? '' : __(isDocument ? 'ui.link.download' : 'ui.link.opensInNewTab');
 
-    function domain(url: string): string {
-        try {
-            return new URL(url).hostname.replace(/^www\./, '');
-        } catch {
-            return url;
-        }
-    }
+        return hint === '' ? name : `${name} ${hint}`;
+    });
 
     onMount(() => {
         return citationContext.onFocusCitation(citation.identifier, () => {
@@ -127,16 +127,13 @@
     </CitationChip>
 {:else if isDocument}
     <Link href={href} download title={citation.title ?? ''}>
-        {#snippet child({props, hints})}
+        {#snippet child({props})}
             <CitationChip tag="a" {...props} class="citation" id={elementId} role="doc-noteref" aria-label={accessibleName} label={text}>
                 {#snippet leading()}
                     {@render numberBadge()}
                 {/snippet}
                 {#snippet icon()}
                     <FileAttachmentIcon size={12} />
-                {/snippet}
-                {#snippet trailing()}
-                    {@render hints()}
                 {/snippet}
             </CitationChip>
         {/snippet}
@@ -145,7 +142,7 @@
     <UrlPreviewTooltip url={href}>
         {#snippet children({props})}
             <Link href={href} target="_blank" title={citation.url}>
-                {#snippet child({props: linkProps, favicon, hints})}
+                {#snippet child({props: linkProps, favicon})}
                     <CitationChip
                         tag="a"
                         {...props}
@@ -162,9 +159,6 @@
                         {#snippet icon()}
                             {@render favicon()}
                         {/snippet}
-                        {#snippet trailing()}
-                            {@render hints()}
-                        {/snippet}
                     </CitationChip>
                 {/snippet}
             </Link>
@@ -173,9 +167,7 @@
 {/if}
 
 <style>
-    /* The chip root is `CitationChip`'s element, hence the global class. The
-       ring sits just inside the rounded chip: the source list clips at its
-       edges, and the next chip is only a gap away. */
+    /* Global, since the root element is `CitationChip`'s; the ring sits inside the rounded chip. */
     :global(.citation.citation-flash) {
         animation: citation-flash 3s var(--easing-default, ease);
     }

@@ -12,10 +12,9 @@ const DOCUMENT_MARKER_REGEX = /\[\[([^\[\]]+)\]\]/g;
 
 /**
  * The shape of a citeId marker: `[[D1]]` (ids recorded before run tags
- * existed) and `[[Q7KMD1]]` (a run tag of up to four characters). It is
- * never shell or TOML syntax — `[[ -f x ]]` has spaces, `[[package]]` has no
- * `D<digits>` tail — so such markers are rewritten even in a message that
- * carries no document citation at all.
+ * existed) and `[[Q7KMD1]]` (a run tag of up to six characters — the backend
+ * draws four). A marker of this shape that nothing explains is opaque and
+ * stays as written, where a document name degrades to plain brackets.
  */
 const CITE_ID_MARKER_SOURCE = '\\[\\[([0-9A-Z]{0,6}D\\d+)\\]\\]';
 const CITE_ID_MARKER_REGEX = new RegExp(CITE_ID_MARKER_SOURCE, 'gi');
@@ -43,13 +42,10 @@ const ANY_CITATION_REGEX = new RegExp(`\\[\\[|${BARE_CITE_ID_SOURCE}`, 'i');
 const CODE_SEGMENT_REGEX =
     /(```[\s\S]*?(?:```|$))|(~~~[\s\S]*?(?:~~~|$))|(``[^`]*``|`[^`\n]*`)/g;
 
-/** Returned by a marker's replacement to drop it together with the whitespace before it. */
-const STRIP: unique symbol = Symbol('strip');
-
 /** Returned by a marker's replacement to leave the marker exactly as written. */
 const KEEP: unique symbol = Symbol('keep');
 
-type MarkerReplacement = string | typeof STRIP | typeof KEEP;
+type MarkerReplacement = string | typeof KEEP;
 
 /**
  * Normalizes a document name for marker/chip matching: trims, collapses
@@ -87,13 +83,10 @@ export function documentCitationsOf(citations: ReadonlyArray<UrlCitation> | unde
  * chip).
  *
  * The rewrite only runs for knowledge answers — messages that carry at least
- * one document citation (`document === true`) — plus, in any message,
- * citeId-shaped markers: a citeId the message cannot explain is stale (copied
- * from an earlier answer) or invented, and is dropped rather than shown. Other
- * `[[…]]` tokens in plain chat or other models' code pass through
- * byte-identical; during a live stream the citations array is still empty, so
- * name markers show raw until the stream completes while citeId markers stay
- * hidden until they resolve into chips.
+ * one document citation (`document === true`). Everything else passes through
+ * byte-identical, so `[[…]]` tokens in plain chat or other models' code are
+ * never touched; during a live stream the citations array is still empty, so
+ * raw markers show until the stream completes and resolve into chips.
  *
  * Markers resolve against the message's document citations in two tiers,
  * most reliable first:
@@ -109,7 +102,7 @@ export function documentCitationsOf(citations: ReadonlyArray<UrlCitation> | unde
  * chip. Chip numbers follow the citation's index in `citations`, the same
  * array the source chips render, keeping document chips, web-source chips and
  * source chips consistent. Unmatched name markers degrade to plain `[name]`;
- * unmatched citeId markers are dropped.
+ * unmatched citeId markers are left as written.
  *
  * The two malformed forms the model produces instead of a marker are caught
  * as well, whenever the message's citations explain the id: a bare citeId in
@@ -153,7 +146,7 @@ export function rewriteDocumentCitationMarkersForText(
     return rewriteMarkers(markdown, all, citation => {
         const title = citation.title?.trim() ?? '';
 
-        return title === '' ? STRIP : `[${title}]`;
+        return title === '' ? KEEP : `[${title}]`;
     });
 }
 
@@ -250,12 +243,8 @@ function rewriteMarkers<T extends UrlCitation>(
     citations: ReadonlyArray<T>,
     renderResolved: (citation: T, index: number) => MarkerReplacement
 ): string {
-    const isKnowledgeAnswer = citations.some(citation => citation.document === true);
-
-    // Without a marker or a bare tagged id there is nothing that could be a
-    // citation. Any other `[[…]]` the text contains (other models' code,
-    // plain chat) passes through untouched either way.
-    if (!ANY_CITATION_REGEX.test(markdown)) {
+    // Knowledge answers only: without a document citation there is nothing to resolve.
+    if (!citations.some(citation => citation.document === true) || !ANY_CITATION_REGEX.test(markdown)) {
         return markdown;
     }
 
@@ -272,7 +261,7 @@ function rewriteMarkers<T extends UrlCitation>(
 
         const rendered = renderResolved(citations[index], index);
 
-        return rendered === KEEP ? undefined : rendered === STRIP ? '' : rendered;
+        return rendered === KEEP ? undefined : rendered;
     };
 
     return rewriteOutsideCode(
@@ -284,12 +273,12 @@ function rewriteMarkers<T extends UrlCitation>(
                 if (index !== undefined) {
                     return renderResolved(citations[index], index);
                 }
+                // A citeId nothing explains is opaque: it stays as written rather than degrading.
                 if (CITE_ID_SHAPE_REGEX.test(`[[${name}]]`)) {
-                    // Stale or invented: a citeId nothing explains carries no meaning.
-                    return STRIP;
+                    return KEEP;
                 }
 
-                return isKnowledgeAnswer ? `[${name}]` : KEEP;
+                return `[${name}]`;
             }),
             renderTagged
         ),
@@ -407,12 +396,7 @@ function replaceDocumentMarkers(
         result += prose.slice(lastCopied, match.index);
         const replacement = replace(String(match[1]).trim());
 
-        if (replacement === STRIP) {
-            // "schedule [[D1]]:" becomes "schedule:", not "schedule :".
-            result = result.replace(/[ \t]+$/, '');
-        } else {
-            result += replacement === KEEP ? match[0] : replacement;
-        }
+        result += replacement === KEEP ? match[0] : replacement;
         lastCopied = match.index + match[0].length;
     }
 

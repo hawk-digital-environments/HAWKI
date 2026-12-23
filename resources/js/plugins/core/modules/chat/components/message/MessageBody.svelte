@@ -47,7 +47,7 @@
          * cannot explain resolves against them, which adds the document as a
          * source of this message too.
          */
-        earlierDocumentCitations?: Array<MessageCitationType>;
+        earlierDocumentCitations?: ReadonlyArray<MessageCitationType>;
         /** When true the body is treated as a live stream: no citation injection, no citation list. */
         isStreaming?: boolean;
         /**
@@ -86,10 +86,9 @@
         // Provider-citation injection places its markers by offsets into the
         // final text, so it stays off while streaming. Document markers are
         // rewritten only once document citations exist: mid-stream the
-        // citations array is empty, so name markers show raw until the
-        // stream completes and resolve into chips (citeId markers stay
-        // hidden meanwhile, and messages without document citations keep any
-        // other `[[…]]` they contain untouched).
+        // citations array is empty, so raw `[[…]]` tokens show until the
+        // stream completes and resolve into chips (and messages without
+        // document citations keep any `[[…]]` they contain untouched).
         const injected = !isStreaming && citations.length > 0
             ? injectCitationsIntoMarkdown(givenMessage, citations)
             : givenMessage;

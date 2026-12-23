@@ -99,8 +99,8 @@ export async function exportConversation(
  * Assistant text gets the chat's document-marker treatment without its
  * chips: a citeId marker resolves against the answer's own citations and
  * those of the answers before it and reads as `[document name]`; a marker
- * nothing explains is dropped, so no `[[…]]` token reaches the file. User
- * text is exported verbatim, as the chat renders it.
+ * nothing explains is left as written, as in the chat. User text is
+ * exported verbatim, as the chat renders it.
  */
 export function toExportMessages(conversation: ChatConversation): ExportMessage[] {
     let earlierDocumentCitations: Array<UrlCitation> = [];

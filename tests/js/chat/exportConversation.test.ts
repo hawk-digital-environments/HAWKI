@@ -18,7 +18,7 @@ function message(role: 'user' | 'assistant', text: string, id: string, citations
     };
 }
 
-test('document markers export as document names, stale ones are dropped, user text stays verbatim', () => {
+test('document markers export as document names, unknown ones stay as written, user text stays verbatim', () => {
     const conversation: ChatConversation = {
         name: 'Trip',
         slug: 'trip',
@@ -43,7 +43,7 @@ test('document markers export as document names, stale ones are dropped, user te
             'What do you need?',
             'The form [Form.pdf] lists it.',
             'next step?',
-            'Route [Form.pdf]: — an unknown one.',
+            'Route [Form.pdf]: — an unknown one [[ZZ99D7]].',
             'I typed [[D1]] myself'
         ]
     );

@@ -52,7 +52,9 @@ class CollectRagDocumentCitationsOnMcpToolCalled
     private const FINAL_CALL_NOTICE
         = 'You have used the last of your %d permitted %s calls. '
         . 'No tool calls are left. '
-        . 'Answer the user now, with the evidence you have already retrieved.';    public function __construct(
+        . 'Answer the user now, with the evidence you have already retrieved.';
+
+    public function __construct(
         private readonly AssistantAttachmentRepository $attachments,
         private readonly RagCitationCollector $citations,
         private readonly RagConfig $config,

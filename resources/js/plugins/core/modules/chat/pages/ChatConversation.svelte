@@ -21,6 +21,7 @@
     import {useChatLayout} from '$plugins/core/modules/chat/components/ChatLayoutContext.svelte.js';
     import {groupMessagesIntoThreads, threadIndexOf} from '$plugins/core/modules/chat/utils/messageThreads.js';
     import {documentCitationsOf} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+    import {createStablePrefixes} from '$lib/utils/stablePrefixes.js';
     import type {UrlCitation} from '$lib/components/ui/citations/types.js';
     import type {ChatMessage as ChatMessageType} from '$plugins/core/modules/chat/types.js';
 
@@ -52,24 +53,15 @@
     // each `ChatMessage` renders its own thread.
     const threadGroups = $derived(store.active ? groupMessagesIntoThreads(store.active.messages) : []);
 
-    // Document citations before each thread group, in log order: an answer
-    // whose own citations cannot explain one of its citeId markers resolves
-    // it against the answers the model saw before it (see `MessageBody.svelte`).
-    const documentCitationsBeforeGroups = $derived.by(() => {
-        const before: Array<Array<UrlCitation>> = [];
-        let earlier: Array<UrlCitation> = [];
+    const citationsBeforeGroups = createStablePrefixes<UrlCitation>();
 
-        for (const group of threadGroups) {
-            before.push(earlier);
-            earlier = [
-                ...earlier,
-                ...documentCitationsOf(group.message.citations),
-                ...group.replies.flatMap(reply => documentCitationsOf(reply.citations))
-            ];
-        }
-
-        return before;
-    });
+    // Document citations before each thread group, in log order (resolved in `MessageBody.svelte`).
+    const documentCitationsBeforeGroups = $derived(citationsBeforeGroups(
+        threadGroups.map(group => [
+            ...documentCitationsOf(group.message.citations),
+            ...group.replies.flatMap(reply => documentCitationsOf(reply.citations))
+        ])
+    ));
 
     // The composer lives in the layout and outlives this page, so re-land
     // the cursor whenever a conversation is opened.

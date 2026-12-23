@@ -89,7 +89,7 @@ final class AiModelParameters implements CastableInstanceInterface, \JsonSeriali
      */
     public function getMaxTokens(int|null $default = null): int
     {
-        return (int)$this->get(WellKnownModelParams::MAX_TOKENS, $default ?? 10*4096);
+        return (int)$this->get(WellKnownModelParams::MAX_TOKENS, $default ?? 4096);
     }
 
     /** Sets the max-tokens limit and returns the current instance for fluent chaining. */

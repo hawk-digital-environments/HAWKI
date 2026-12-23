@@ -107,7 +107,7 @@ Six components work together:
 |---|---|
 | `CitationRoot` | Wraps the entire message + citation area; sets up the shared `CitationContext`. |
 | `CitationList` | The collapsible "Sources" section: a trigger drawn as a chip (link icon, "Sources", the source count, a chevron) that opens a wrapping row of `Citation` chips. Collapsed by default. Place it after the message body. |
-| `Citation` | One source as a label chip. An accepted URL makes it a link — web pages open in a new tab, documents download, `role="doc-noteref"`. Without one (no local file, or a rejected URL) the same chip is an inert `span role="group"`: visible, never disguised as a link. Accessible name "Source N: title"; the icon is decorative. Flashes when its inline badge is clicked. |
+| `Citation` | One source as a label chip. An accepted URL makes it a link — web pages open in a new tab, documents download, `role="doc-noteref"`. Without one (no local file, or a rejected URL) the same chip is an inert `span role="group"`: visible, never disguised as a link. Accessible name "Source N: title", plus the new-tab or download hint; the icon is decorative. Flashes when its inline badge is clicked. |
 | `CitationReference` | The inline number badge (used inside rendered markdown). Clicking opens the source list and scrolls to the matching `Citation` chip. |
 | `CitationChip` | The one pill both are drawn with: polymorphic (`a` / `span` / `button`), a leading slot, an icon slot, a truncating label and a trailing slot. |
 | `CitationNumber` | The neutral number pill that ties a source to its inline badge; also the trigger's source count. |
