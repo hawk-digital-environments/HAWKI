@@ -26,8 +26,6 @@ class ParallelSearch implements WebSearchInterface
     /** Parallel rejects a longer objective with HTTP 422; keyword queries over 200 characters it truncates itself. */
     private const MAX_OBJECTIVE_LENGTH = 5000;
 
-    private const TIMEOUT = 10;
-
     public function __construct(
         private readonly HttpFactory $http,
         #[Config('web_search.services.parallel.api_key')]
@@ -68,7 +66,6 @@ class ParallelSearch implements WebSearchInterface
         try {
             $data = $this->http->acceptJson()
                 ->withHeaders(['x-api-key' => $apiKey])
-                ->timeout(self::TIMEOUT)
                 ->post($apiUrl, [
                     'objective' => mb_substr($query, 0, self::MAX_OBJECTIVE_LENGTH),
                     'search_queries' => [$query],
