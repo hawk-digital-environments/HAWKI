@@ -34,4 +34,9 @@ readonly class ExposedModelAndProviderSyncer extends ModelAndProviderSyncer
     {
         return $this->parseMaxToolCallingRounds($config);
     }
+
+    public function exposeParseMaxTokens(array $config): int|null
+    {
+        return $this->parseMaxTokens($config);
+    }
 }

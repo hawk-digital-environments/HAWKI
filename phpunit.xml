@@ -21,10 +21,11 @@
             <directory>tests/Feature</directory>
         </testsuite>
     </testsuites>
-    <!-- Load tests against real services: run explicitly with phpunit option group, e.g. group searxng-loadtest. -->
+    <!-- Load tests against real services: run explicitly with phpunit option group, e.g. group searxng-loadtest or gwdg-live. -->
     <groups>
         <exclude>
             <group>searxng-loadtest</group>
+            <group>gwdg-live</group>
         </exclude>
     </groups>
     <source ignoreIndirectDeprecations="true" restrictNotices="true" restrictWarnings="true">

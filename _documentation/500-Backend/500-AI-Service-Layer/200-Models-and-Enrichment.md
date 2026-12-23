@@ -104,7 +104,9 @@ Adds documentation URLs for known providers based on a hardcoded mapping. This r
 
 ### `StaticGwdgEnricher`
 
-Adds GWDG-specific metadata for models hosted on GWDG Academic Cloud infrastructure.
+Adds GWDG-specific metadata for models hosted on GWDG Academic Cloud infrastructure: description, flags, default sampling parameters, token limits, native capabilities and documentation URL, from a hand-maintained table in the class.
+
+GWDG serves several of these models as reasoning models (`deepseek-v4-flash-0731`, `glm-5.3-flash`, `qwen3.5-397b-a17b`, `qwen3.6-35b-a3b`, `qwen3.8-27b`): they think before answering, and the reasoning tokens count against `max_tokens`. Their output budget therefore lives in the model list (`default_params.max_tokens` in `config/model_lists/gwdg_models.php`), which the config sync stores on the model. The `parameters` of this enricher do not reach the database. When you add or update a GWDG model, set a budget in the model list that covers reasoning plus answer and stays below the context length GWDG serves the model with — see [Set a model's output budget](../../200-Configuration/300-AI-Models-and-Tools.md#set-a-models-output-budget-max-tokens) and `GWDG_TOKEN_STALL.md` in the repository root.
 
 ## Per-Model Descriptions and Flags (JSON:API)
 

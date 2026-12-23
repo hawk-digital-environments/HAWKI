@@ -164,10 +164,20 @@ MODELS_{PROVIDER}_{MODEL_ID}_PARAMS_{PARAM}
 
 **Supported parameter keys:**
 
-| Parameter   | Variable suffix | Description                          |
-|-------------|-----------------|--------------------------------------|
-| Temperature | `_PARAMS_TEMP`  | Sampling randomness (0.0–2.0)        |
-| Top-p       | `_PARAMS_TOP_P` | Nucleus sampling threshold (0.0–1.0) |
+| Parameter   | Variable suffix      | Description                      |
+|-------------|----------------------|----------------------------------|
+| Temperature | `_PARAMS_TEMP`       | Sampling randomness (0.0–2.0)    |
+| Top-p       | `_PARAMS_TOP_P`      | Nucleus sampling threshold (0.0–1.0) |
+| Max tokens  | `_PARAMS_MAX_TOKENS` | Output token budget per response |
+
+**Examples:**
+
+| Model ID                      | Parameter  | Variable                                                          |
+|-------------------------------|------------|-------------------------------------------------------------------|
+| `qwen3-30b-a3b-instruct-2507` | top-p      | `MODELS_GWDG_QWEN3_30B_A3B_INSTRUCT_2507_PARAMS_TOP_P`            |
+| `glm-5.3-flash`               | max tokens | `MODELS_GWDG_GLM_5_3_FLASH_PARAMS_MAX_TOKENS`                     |
+
+> **Max tokens:** HAWKI sends the budget to every model flagged as supporting sampling parameters and falls back to 4,096 tokens when none is configured. A reasoning model's thinking counts against the same budget, so it needs a larger one. The GWDG reasoning models therefore ship with their own defaults — see [Set a model's output budget](300-AI-Models-and-Tools.md#set-a-models-output-budget-max-tokens).
 
 ---
 

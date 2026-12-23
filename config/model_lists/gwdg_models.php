@@ -21,6 +21,8 @@ return [
             // GWDG recommended values: temp=1.0, top_p=1.0
             'temp' => env('MODELS_GWDG_DEEPSEEK_V4_FLASH_PARAMS_TEMP', 1.0),
             'top_p' => env('MODELS_GWDG_DEEPSEEK_V4_FLASH_PARAMS_TOP_P', 1.0),
+            // Reasons before answering; reasoning tokens count against max_tokens.
+            'max_tokens' => env('MODELS_GWDG_DEEPSEEK_V4_FLASH_PARAMS_MAX_TOKENS', 65_536),
         ],
     ],
     [
@@ -44,6 +46,7 @@ return [
             // GWDG lists no specific recommendation; API defaults apply unless overridden via env
             'temp' => env('MODELS_GWDG_GEMMA_4_31B_INSTRUCT_PARAMS_TEMP'),
             'top_p' => env('MODELS_GWDG_GEMMA_4_31B_INSTRUCT_PARAMS_TOP_P'),
+            'max_tokens' => env('MODELS_GWDG_GEMMA_4_31B_INSTRUCT_PARAMS_MAX_TOKENS', 16_384),
         ],
     ],
     [
@@ -68,6 +71,8 @@ return [
             // GWDG recommended values: temp=1.0, top_p=0.95
             'temp' => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_TEMP', 1.0),
             'top_p' => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_TOP_P', 0.95),
+            // Reasons by default, in the thousands of tokens; reasoning tokens count against max_tokens.
+            'max_tokens' => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_MAX_TOKENS', 65_536),
         ],
     ],
     [
@@ -90,6 +95,7 @@ return [
             // No official sampling recommendations from Meta; API defaults temp=1.0 and top_p=1.0 used
             'temp' => env('MODELS_GWDG_META_LLAMA_3_1_8B_INSTRUCT_PARAMS_TEMP', 1.0),
             'top_p' => env('MODELS_GWDG_META_LLAMA_3_1_8B_INSTRUCT_PARAMS_TOP_P', 1.0),
+            'max_tokens' => env('MODELS_GWDG_META_LLAMA_3_1_8B_INSTRUCT_PARAMS_MAX_TOKENS', 16_384),
         ],
     ],
     [
@@ -112,6 +118,7 @@ return [
             // GWDG recommended values: temp=0.6, top_p=0.95
             'temp' => env('MODELS_GWDG_QWEN3_30B_A3B_INSTRUCT_2507_PARAMS_TEMP', 0.6),
             'top_p' => env('MODELS_GWDG_QWEN3_30B_A3B_INSTRUCT_2507_PARAMS_TOP_P', 0.95),
+            'max_tokens' => env('MODELS_GWDG_QWEN3_30B_A3B_INSTRUCT_2507_PARAMS_MAX_TOKENS', 16_384),
         ],
     ],
     [
@@ -134,6 +141,7 @@ return [
             // GWDG lists no specific recommendation; API defaults apply unless overridden via env
             'temp' => env('MODELS_GWDG_QWEN3_CODER_NEXT_FP8_PARAMS_TEMP'),
             'top_p' => env('MODELS_GWDG_QWEN3_CODER_NEXT_FP8_PARAMS_TOP_P'),
+            'max_tokens' => env('MODELS_GWDG_QWEN3_CODER_NEXT_FP8_PARAMS_MAX_TOKENS', 16_384),
         ],
     ],
     [
@@ -159,6 +167,8 @@ return [
             // GWDG lists no specific recommendation; API defaults apply unless overridden via env
             'temp' => env('MODELS_GWDG_QWEN3_OMNI_30B_A3B_INSTRUCT_PARAMS_TEMP'),
             'top_p' => env('MODELS_GWDG_QWEN3_OMNI_30B_A3B_INSTRUCT_PARAMS_TOP_P'),
+            // GWDG serves this model with a context of only ~25k tokens, so the budget stays small.
+            'max_tokens' => env('MODELS_GWDG_QWEN3_OMNI_30B_A3B_INSTRUCT_PARAMS_MAX_TOKENS', 8_192),
         ],
     ],
     [
@@ -184,6 +194,8 @@ return [
             // vLLM examples for Qwen 3 Omni use temp=0.6 and top_p=0.95
             'temp' => env('MODELS_GWDG_QWEN35_397B_A17B_PARAMS_TEMP', 0.6),
             'top_p' => env('MODELS_GWDG_QWEN35_397B_A17B_PARAMS_TOP_P', 0.95),
+            // Reasons by default; reasoning tokens count against max_tokens.
+            'max_tokens' => env('MODELS_GWDG_QWEN35_397B_A17B_PARAMS_MAX_TOKENS', 65_536),
         ],
     ],
     [
@@ -208,6 +220,8 @@ return [
             // GWDG recommended values: temp=1.0, top_p=0.95
             'temp' => env('MODELS_GWDG_QWEN38_27B_PARAMS_TEMP', 1.0),
             'top_p' => env('MODELS_GWDG_QWEN38_27B_PARAMS_TOP_P', 0.95),
+            // Reasons by default at high effort; reasoning tokens count against max_tokens.
+            'max_tokens' => env('MODELS_GWDG_QWEN38_27B_PARAMS_MAX_TOKENS', 65_536),
         ],
     ],
     [
@@ -232,6 +246,8 @@ return [
             // GWDG recommended values: temp=1.0, top_p=0.95
             'temp' => env('MODELS_GWDG_QWEN36_35B_A3B_PARAMS_TEMP', 1.0),
             'top_p' => env('MODELS_GWDG_QWEN36_35B_A3B_PARAMS_TOP_P', 0.95),
+            // Reasons by default; reasoning tokens count against max_tokens.
+            'max_tokens' => env('MODELS_GWDG_QWEN36_35B_A3B_PARAMS_MAX_TOKENS', 65_536),
         ],
     ],
 ];

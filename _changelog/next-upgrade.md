@@ -26,6 +26,16 @@ HAWKI_SPA_AUTH=true
 
 Then refresh Laravel's configuration cache.
 
+### 3. Sync the model configuration
+
+The GWDG models now carry a `max_tokens` default, and `default_params.max_tokens` is honoured in all model lists. Run the model sync once so the database picks the new budgets up:
+
+```bash
+php artisan ai:config:sync
+```
+
+GWDG reasoning models such as `qwen3.8-27b` and `glm-5.3-flash` then answer completely instead of returning an empty answer. To change a budget for your instance, set `MODELS_GWDG_<MODEL>_PARAMS_MAX_TOKENS` before syncing.
+
 ## Notes
 
 - Visitors with a still-open legacy tab during the switch may complete a
