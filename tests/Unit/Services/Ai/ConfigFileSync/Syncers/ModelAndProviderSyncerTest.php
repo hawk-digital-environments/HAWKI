@@ -9,6 +9,8 @@ use App\Services\Ai\ConfigFileSync\Syncers\ModelAndProviderSyncer;
 use App\Services\Ai\ModelInformation\ModelInfoFetcher;
 use App\Services\Ai\Models\Capabilities\Values\NativeAiModelCapabilities;
 use App\Services\Ai\Models\Capabilities\Values\WellKnownCapabilities;
+use App\Services\Ai\Models\Parameters\Values\AiModelParameters;
+use App\Services\Ai\Models\Parameters\Values\WellKnownModelParams;
 use App\Services\Ai\Models\Repositories\AiModelDescriptionRepository;
 use App\Services\Ai\Models\Repositories\AiModelRepository;
 use App\Services\Ai\Models\Repositories\AiModelUsageRuleRepository;
@@ -369,5 +371,103 @@ class ModelAndProviderSyncerTest extends TestCase
         );
 
         static::assertSame($expected, $sut->exposeParseMaxToolCallingRounds($config));
+    }
+
+    // =========================================================================
+    // sync — default_params.max_tokens
+    // =========================================================================
+
+    public function testItStoresTheConfiguredMaxTokensOnTheModel(): void
+    {
+        $capturedUpsert = null;
+        $sut = $this->makeSyncerCapturingModelUpsert(
+            ['id' => 'qwen3.6-35b-a3b', 'default_params' => ['temp' => 1.0, 'top_p' => 0.95, 'max_tokens' => 65_536]],
+            $this->createMock(ModelInfoFetcher::class),
+            $capturedUpsert
+        );
+
+        $sut->sync(new JobMetrics('test', new NullLogger()));
+
+        static::assertNotNull($capturedUpsert);
+        static::assertInstanceOf(AiModelParameters::class, $capturedUpsert[7]);
+        static::assertSame(65_536, $capturedUpsert[7]->getMaxTokens());
+        static::assertSame(1.0, $capturedUpsert[7]->getTemperature());
+        static::assertSame(0.95, $capturedUpsert[7]->getTopP());
+    }
+
+    public function testItLeavesMaxTokensUnsetWhenTheConfigOmitsIt(): void
+    {
+        $capturedUpsert = null;
+        $sut = $this->makeSyncerCapturingModelUpsert(
+            ['id' => 'qwen3.6-35b-a3b', 'default_params' => ['temp' => 1.0, 'top_p' => 0.95]],
+            $this->createMock(ModelInfoFetcher::class),
+            $capturedUpsert
+        );
+
+        $sut->sync(new JobMetrics('test', new NullLogger()));
+
+        static::assertNotNull($capturedUpsert);
+        static::assertFalse($capturedUpsert[7]->has(WellKnownModelParams::MAX_TOKENS));
+    }
+
+    public function testItLeavesMaxTokensUnsetWhenTheConfiguredValueIsNoBudget(): void
+    {
+        $capturedUpsert = null;
+        $sut = $this->makeSyncerCapturingModelUpsert(
+            ['id' => 'qwen3.6-35b-a3b', 'default_params' => ['max_tokens' => 'abc']],
+            $this->createMock(ModelInfoFetcher::class),
+            $capturedUpsert
+        );
+
+        $sut->sync(new JobMetrics('test', new NullLogger()));
+
+        static::assertNotNull($capturedUpsert);
+        static::assertFalse($capturedUpsert[7]->has(WellKnownModelParams::MAX_TOKENS));
+    }
+
+    public static function provideMaxTokensCases(): iterable
+    {
+        yield 'positive value' => [65_536, 65_536];
+        yield 'numeric string is cast' => ['16384', 16_384];
+        yield 'zero is no budget and is ignored' => [0, null];
+        yield 'negative value is ignored' => [-1, null];
+        yield 'non-numeric value is ignored' => ['abc', null];
+        yield 'missing key is ignored' => [null, null];
+    }
+
+    #[DataProvider('provideMaxTokensCases')]
+    public function testItParsesMaxTokens(mixed $configValue, int|null $expected): void
+    {
+        $config = $configValue === null
+            ? ['default_params' => ['temp' => 1.0]]
+            : ['default_params' => ['max_tokens' => $configValue]];
+
+        $sut = new ExposedModelAndProviderSyncer(
+            providers: [],
+            modelRepository: $this->createMock(AiModelRepository::class),
+            modelDescriptionRepository: $this->createMock(AiModelDescriptionRepository::class),
+            providerRepository: $this->createMock(AiProviderRepository::class),
+            providerProxyResolver: $this->createMock(AiProviderProxyResolver::class),
+            useRuleRepository: $this->createMock(AiModelUsageRuleRepository::class),
+            modelInfoFetcher: $this->createMock(ModelInfoFetcher::class),
+        );
+
+        static::assertSame($expected, $sut->exposeParseMaxTokens($config));
+    }
+
+    public function testItParsesMaxTokensWithoutADefaultParamsEntry(): void
+    {
+        $sut = new ExposedModelAndProviderSyncer(
+            providers: [],
+            modelRepository: $this->createMock(AiModelRepository::class),
+            modelDescriptionRepository: $this->createMock(AiModelDescriptionRepository::class),
+            providerRepository: $this->createMock(AiProviderRepository::class),
+            providerProxyResolver: $this->createMock(AiProviderProxyResolver::class),
+            useRuleRepository: $this->createMock(AiModelUsageRuleRepository::class),
+            modelInfoFetcher: $this->createMock(ModelInfoFetcher::class),
+        );
+
+        static::assertNull($sut->exposeParseMaxTokens([]));
+        static::assertNull($sut->exposeParseMaxTokens(['default_params' => 'broken']));
     }
 }

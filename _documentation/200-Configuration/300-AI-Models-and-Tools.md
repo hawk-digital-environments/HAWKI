@@ -88,6 +88,8 @@ php hawki clear-cache
 php hawki models sync --force
 ```
 
+> **GWDG reasoning models:** `qwen3.8-27b`, `glm-5.3-flash`, `qwen3.6-35b-a3b`, `qwen3.5-397b-a17b` and `deepseek-v4-flash-0731` think before they answer, and their thinking counts against the model's output budget. They ship with larger `max_tokens` defaults for that reason; see [Set a model's output budget](#set-a-models-output-budget-max-tokens) before you assign one as a default model or change its budget.
+
 ### Step 4 — Sync function tools (if not done automatically)
 
 If function tools were not auto-synced (e.g. the table was already populated from a previous install), sync them manually:
@@ -222,6 +224,14 @@ return [
 | `knowledge_base`   | `'native'` / `string`        | Strategy for knowledge-base retrieval                                                                                                         |
 | `<capability_key>` | `string`                     | Name of a registered tool capability the model may invoke                                                                                     |
 
+**Model parameters** (`default_params` array):
+
+| Key          | Stored as    | Meaning                                                                       |
+|--------------|--------------|-------------------------------------------------------------------------------|
+| `temp`       | `temperature` | Default sampling temperature                                                  |
+| `top_p`      | `top_p`      | Default nucleus sampling threshold                                            |
+| `max_tokens` | `max_tokens` | Output token budget HAWKI sends for the model — see [Set a model's output budget](#set-a-models-output-budget-max-tokens) |
+
 ---
 
 ### Database Registry
@@ -252,6 +262,7 @@ Sync rules:
 - Providers and models are **created or updated** (`updateOrCreate`).
 - Existing database records are **never deleted** — operators may deactivate a model in the DB independently of config.
 - The `active` flag is **always overridden from config** so that environment-variable changes take effect on the next sync.
+- The model parameters (`temp`, `top_p`, `max_tokens`) are **always written from config**, so a value changed directly in the database is replaced on the next sync.
 
 After changing `.env` model settings, always clear the config cache and re-sync:
 
@@ -334,7 +345,7 @@ ai_models
 ├── input       (json — ["text","image"])
 ├── output      (json — ["text"])
 ├── tools       (json — capability flags map)
-├── default_params (json — {temp, top_p})
+├── default_params (json — {temp, top_p, max_tokens})
 └── provider_id (FK → ai_providers.id)
 
 ai_model_statuses
@@ -399,6 +410,39 @@ MODELS_OPENAI_GPT5_5_ACTIVE=false
 php hawki clear-cache
 php hawki models sync --force
 ```
+
+### Set a model's output budget (max tokens)
+
+HAWKI sends a `max_tokens` budget with every request to a model that supports sampling parameters. Without a configured value it falls back to 4,096 tokens. That is too small for a reasoning model: its reasoning tokens count against the same budget, so the model can spend all of it on thinking and return an empty answer. The GWDG reasoning models therefore carry their own defaults in `config/model_lists/gwdg_models.php`.
+
+Every model list entry takes the budget in `default_params`:
+
+```php
+'default_params' => [
+    'temp'       => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_TEMP', 1.0),
+    'top_p'      => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_TOP_P', 0.95),
+    'max_tokens' => env('MODELS_GWDG_GLM_5_3_FLASH_PARAMS_MAX_TOKENS', 65_536),
+],
+```
+
+Change it for your instance without touching the file:
+
+```bash
+# In .env
+MODELS_GWDG_GLM_5_3_FLASH_PARAMS_MAX_TOKENS=32768
+
+# Clear cache and re-sync
+php hawki clear-cache
+php hawki models sync --force
+```
+
+Choosing a value:
+
+- **Reasoning models** need room for reasoning and answer. On GWDG they used 6,000 to 10,000 tokens for an everyday question, more for hard ones.
+- **Stay below the context length the provider serves.** GWDG rejects a budget that reaches it, and it serves `qwen3-omni-30b-a3b-instruct` with only about 25,000 tokens, which is why that model's budget is smaller.
+- **Missing, zero, negative and non-numeric values are ignored**, and the 4,096 fallback applies.
+
+The measurements behind the GWDG defaults are documented in `GWDG_TOKEN_STALL.md` in the repository root; `phpunit --group gwdg-live` repeats them against the live API.
 
 > Tool management how-tos (adding function tools, MCP servers, disabling/re-enabling tools, rotating APP_KEY) are now documented in [Backend → AI Tools & MCP](../500-Backend/500-AI-Service-Layer/300-Tools-and-MCP.md).
 

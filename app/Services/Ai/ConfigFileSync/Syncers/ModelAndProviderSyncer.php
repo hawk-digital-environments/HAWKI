@@ -174,6 +174,11 @@ readonly class ModelAndProviderSyncer implements ConfigSyncerInterface
             }
         }
 
+        $maxTokens = $this->parseMaxTokens($config);
+        if ($maxTokens !== null) {
+            $parameters->setMaxTokens($maxTokens);
+        }
+
         if (!empty($config['tools']) && is_array($config['tools'])) {
             $tools = $config['tools'];
 
@@ -234,6 +239,22 @@ readonly class ModelAndProviderSyncer implements ConfigSyncerInterface
     {
         $value = $config['max_tool_calling_rounds'] ?? null;
         if (!is_numeric($value) || (int)$value < 0) {
+            return null;
+        }
+
+        return (int)$value;
+    }
+
+    /**
+     * Reads `max_tokens` from a model config entry's `default_params`.
+     * Missing, non-numeric and non-positive values return null, so the parameter
+     * stays unset and the agent's built-in default applies.
+     */
+    protected function parseMaxTokens(array $config): int|null
+    {
+        $defaultParams = $config['default_params'] ?? null;
+        $value = is_array($defaultParams) ? ($defaultParams['max_tokens'] ?? null) : null;
+        if (!is_numeric($value) || (int)$value <= 0) {
             return null;
         }
 
