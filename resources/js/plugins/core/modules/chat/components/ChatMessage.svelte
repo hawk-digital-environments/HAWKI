@@ -33,6 +33,8 @@
     import MessageBody from '$plugins/core/modules/chat/components/message/MessageBody.svelte';
     import MessageReasoning from '$plugins/core/modules/chat/components/message/MessageReasoning.svelte';
     import MessageStats from '$plugins/core/modules/chat/components/message/MessageStats.svelte';
+    import {documentCitationsOf} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
+    import type {UrlCitation} from '$lib/components/ui/citations/types.js';
     import type {ChatMessage as ChatMessageType} from '$plugins/core/modules/chat/types.js';
     import type {ComposerContext} from '$plugins/core/modules/chat/components/composer/contexts/ComposerContext.svelte.js';
     import {messageTrunkId} from '$plugins/core/modules/chat/utils/messageThreads.js';
@@ -48,6 +50,12 @@
         message: ChatMessageType;
         /** Thread replies of this trunk message, in creation order. */
         replies?: ChatMessageType[];
+        /**
+         * Document citations of the assistant messages before this one in the
+         * conversation log. They let the body resolve a citeId marker this
+         * message's own citations cannot explain (see `MessageBody.svelte`).
+         */
+        earlierDocumentCitations?: Array<UrlCitation>;
         /** True when this message is itself a thread reply — it gets no thread of its own. */
         isThreadReply?: boolean;
         composer?: ComposerContext | null;
@@ -57,7 +65,7 @@
         headingLevel?: number;
     }
 
-    const {message, replies = [], isThreadReply = false, composer = null, onDelete, onDeleteAttachment, headingLevel = 3, class: className, ...restProps}: Props = $props();
+    const {message, replies = [], earlierDocumentCitations = [], isThreadReply = false, composer = null, onDelete, onDeleteAttachment, headingLevel = 3, class: className, ...restProps}: Props = $props();
     const {__} = useTranslator();
     const toast = useToastContext();
     const aiModelStore = useStore('ai-models');
@@ -94,6 +102,18 @@
     // Trunk message + replies have reached the send cap: older replies are dropped from AI runs.
     const threadHistoryCapped = $derived(replies.length + 1 >= MESSAGE_HISTORY_CAP);
     const historyCapLabel = $derived(__('chat.thread.historyCap', {count: String(MESSAGE_HISTORY_CAP)}));
+
+    /** Document citations before each reply: everything before this message, this message, and the replies above it. */
+    const citationsBeforeReplies = $derived.by(() => {
+        let earlier = [...earlierDocumentCitations, ...documentCitationsOf(message.citations)];
+
+        return replies.map(reply => {
+            const before = earlier;
+            earlier = [...earlier, ...documentCitationsOf(reply.citations)];
+
+            return before;
+        });
+    });
 
     // Who already answered this thread (participant rows from the `aiAssistants` hook): the
     // latest assistant reply's author, else the trunk message's own author. Seeded once per
@@ -209,7 +229,7 @@
                 <MessageReasoning parts={message.reasoning} active={Boolean(message.isStreaming && !message.content.text)} headingLevel={headingLevel + 1} />
             {/if}
             {#if isAssistant}
-                <MessageBody message={message.content.text} citations={message.citations} isStreaming={message.isStreaming} headingLevel={headingLevel + 1} />
+                <MessageBody message={message.content.text} citations={message.citations} earlierDocumentCitations={earlierDocumentCitations} isStreaming={message.isStreaming} headingLevel={headingLevel + 1} />
             {:else}
                 <p>{message.content.text}</p>
             {/if}
@@ -277,8 +297,8 @@
 
                 {#if threadOpen}
                     <div class="thread-panel" id={threadPanelId} transition:growTransition>
-                        {#each replies as reply (reply.clientKey ?? reply.message_id)}
-                            <ChatMessageSelf message={reply} {composer} isThreadReply {onDelete} {onDeleteAttachment} headingLevel={headingLevel + 1} />
+                        {#each replies as reply, replyIndex (reply.clientKey ?? reply.message_id)}
+                            <ChatMessageSelf message={reply} earlierDocumentCitations={citationsBeforeReplies[replyIndex]} {composer} isThreadReply {onDelete} {onDeleteAttachment} headingLevel={headingLevel + 1} />
                         {/each}
 
                         {#if composingInThread}

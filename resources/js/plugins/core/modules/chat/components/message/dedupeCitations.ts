@@ -4,17 +4,18 @@ import {normalizeDocumentName} from '$plugins/core/modules/chat/components/messa
 /**
  * Collapses the server-provided citation list into the render list: one
  * entry per distinct source, each with a fresh mount-local `identifier` that
- * chips and its tile share.
+ * its inline badge and its source chip share.
  *
  * Providers may report the same URL more than once (one entry per cited text
  * segment) — those merge by URL, combining their ranges so every cited
  * segment still gets its inline marker. Document citations dedupe by their
  * run-stable `citeId` when the backend supplies one (the same document
  * across several searches carries the same citeId), by normalized document
- * title otherwise, so two DIFFERENT documents never collapse into one tile.
+ * title otherwise, so two DIFFERENT documents never collapse into one chip.
  *
- * @param makeIdentifier mints the mount-local identifier chips and tiles
- *                       share (caller supplies the component-scoped source).
+ * @param makeIdentifier mints the mount-local identifier that the inline
+ *                       badge and its source chip share (caller supplies the
+ *                       component-scoped source).
  */
 export function dedupeCitations(
     citations: Array<UrlCitation>,

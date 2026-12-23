@@ -6,10 +6,10 @@
  *
  * Consumed by `injectCitationsIntoMarkdown` (which inserts inline `[N]`
  * markers into the message markdown at `ranges` end offsets) and rendered as
- * source tiles by `Citation.svelte` inside a `CitationList`.
+ * source chips by `Citation.svelte` inside a `CitationList`.
  */
 export interface UrlCitation {
-    /** The URL of the cited source, opened in a new tab from the `Citation` tile. */
+    /** The URL of the cited source, opened in a new tab from the `Citation` chip. */
     url: string;
     /** Page title of the cited source, or null if the provider didn't supply one. */
     title: string | null;
@@ -34,15 +34,17 @@ export interface UrlCitation {
      * Marks a knowledge-base document source (RAG) rather than a web page.
      * `url` then points at HAWKI's storage proxy serving the original
      * attachment — or is empty when the document has no local counterpart,
-     * in which case the tile renders by name only.
+     * in which case the chip renders by name only.
      */
     document?: boolean;
     /**
-     * Run-stable cite id (`D1`, `D2`, …) the knowledge tool assigns to each
-     * document across all searches of one run — short by design so the
-     * model can echo it instead of copying a long document name.
-     * `[[D1]]` markers resolve against this first; the document name is the
-     * fallback for citations recorded before cite ids existed.
+     * The knowledge tool's cite id for the document, scoped to one run: a
+     * random four-character tag plus the document's number, e.g. `Q7KMD1`.
+     * Short by design so the model can echo it instead of copying a long
+     * document name; the tag keeps the ids of different runs apart, since the
+     * earlier answers of a conversation still carry theirs.
+     * `[[Q7KMD1]]` markers resolve against this first; the document name is
+     * the fallback for citations recorded before cite ids existed (bare `D1`).
      */
     citeId?: string;
 }
@@ -55,13 +57,13 @@ export interface UrlCitation {
  *
  * - the inline `[N]` marker inserted into the markdown, rendered as a
  *   `CitationReference` chip with `href="#citation-<identifier>"`
- * - the matching source tile rendered by `Citation.svelte` inside a
+ * - the matching source chip rendered by `Citation.svelte` inside a
  *   `CitationList`, which carries `identifier` as its DOM id
  *
  * Clicking the chip calls `CitationContext.focusCitation(identifier)`, which
- * scrolls to and flashes the tile with the same identifier.
+ * scrolls to and flashes the chip with the same identifier.
  */
 export interface EnrichedUrlCitation extends UrlCitation {
-    /** Stable per-render id shared between the inline citation chip and its source tile. */
+    /** Stable per-render id shared between the inline citation chip and its source chip. */
     identifier: string;
 }

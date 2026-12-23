@@ -1,6 +1,8 @@
 <!--
-  @component The small inline chip a citation renders as inside the message
-  text (e.g. "[1]"). Rendered by `ExtendedLinkNode` for links whose href
+  @component The small inline badge a citation renders as inside the message
+  text (e.g. "1") — the number variant of the `citations` family, used for
+  compact references within body text while the source titles are shown as
+  `Citation` chips below. Rendered by `ExtendedLinkNode` for links whose href
   starts with the citation anchor prefix — normal consumers don't place this
   directly, it comes from `injectCitationsIntoMarkdown` markers inside the
   markdown body:
@@ -12,8 +14,9 @@
   ```
 
   Clicking the chip asks the shared `CitationContext` (provided by an
-  ancestor `CitationRoot`) to focus, scroll to and flash the matching
-  `Citation` tile in the `CitationList`, using the `identifier` both share.
+  ancestor `CitationRoot`) to open the — initially collapsed — source list
+  and to focus, scroll to and flash the matching `Citation` chip in the
+  `CitationList`, using the `identifier` both share.
   The chip's accessible name is "Source N: domain" (from `title`, the source
   URL) rather than the bare number it shows. If no
   `CitationRoot` is present in the tree — e.g. the message is rendered
@@ -93,20 +96,36 @@
 </Link>
 
 <style>
+    /* A compact badge — the number variant of the citations family. Centred
+       on the line of text it sits in, like an inline mark: raised like a
+       superscript it rode above the words and stretched the line. Neutral
+       like the text around it; the shape is the signal. */
     :global(a.citation-reference) {
-        text-decoration: none;
-        color: inherit;
-        cursor: pointer;
-        display: inline-block;
-        padding: 0 0.35rem;
-        border-radius: var(--corner-sm);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        vertical-align: middle;
+        min-width: var(--space-5);
+        height: var(--space-5);
+        margin-inline-start: var(--space-0_5);
+        padding-inline: var(--space-1);
+        border-radius: var(--corner-full);
         background-color: var(--color-surface-light);
-        margin-left: 0.2rem;
-        font-size: var(--font-size-xs);
-        font-weight: 200;
+        color: inherit;
+        font-size: var(--font-size-xxs);
+        font-weight: var(--font-weight-semibold);
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background-color var(--duration-fast) var(--easing-out);
 
         &:hover {
             background-color: var(--color-hover);
         }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(a.citation-reference) { transition: none; }
     }
 </style>

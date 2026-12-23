@@ -1,4 +1,6 @@
 import type {ChatConversation} from '$plugins/core/modules/chat/types.js';
+import type {UrlCitation} from '$lib/components/ui/citations/types.js';
+import {documentCitationsOf, rewriteDocumentCitationMarkersForText} from '$plugins/core/modules/chat/components/message/rewriteDocumentCitationMarkers.js';
 
 export type ConversationExportFormat = 'print' | 'pdf' | 'word' | 'json' | 'csv';
 
@@ -91,24 +93,46 @@ export async function exportConversation(
     await exportWord(conversation, messages, filename, labels);
 }
 
-function toExportMessages(conversation: ChatConversation): ExportMessage[] {
-    return conversation.messages.map(message => ({
-        id: message.message_id,
-        role: message.message_role,
-        // An assistant-authored message presents its identity (the browser
-        // renders the same preference, see `ChatMessage.svelte`); its raw
-        // `model` column holds whatever the assistant pinned — possibly a
-        // bare model row id — so no model annotation is shown for it.
-        author: message.assistant?.name ?? message.author.name,
-        model: message.assistant ? null : message.model,
-        message: message.content.text,
-        created_at: message.created_at,
-        attachments: (message.content.attachments ?? []).map(({fileData}) => ({
-            name: fileData.name,
-            mime: fileData.mime,
-            url: fileData.url
-        }))
-    }));
+/**
+ * The conversation as plain text rows, one per message.
+ *
+ * Assistant text gets the chat's document-marker treatment without its
+ * chips: a citeId marker resolves against the answer's own citations and
+ * those of the answers before it and reads as `[document name]`; a marker
+ * nothing explains is dropped, so no `[[…]]` token reaches the file. User
+ * text is exported verbatim, as the chat renders it.
+ */
+export function toExportMessages(conversation: ChatConversation): ExportMessage[] {
+    let earlierDocumentCitations: Array<UrlCitation> = [];
+
+    return conversation.messages.map(message => {
+        const isAssistant = message.message_role === 'assistant';
+        const messageText = isAssistant
+            ? rewriteDocumentCitationMarkersForText(message.content.text, message.citations ?? [], earlierDocumentCitations)
+            : message.content.text;
+
+        if (isAssistant) {
+            earlierDocumentCitations = [...earlierDocumentCitations, ...documentCitationsOf(message.citations)];
+        }
+
+        return {
+            id: message.message_id,
+            role: message.message_role,
+            // An assistant-authored message presents its identity (the browser
+            // renders the same preference, see `ChatMessage.svelte`); its raw
+            // `model` column holds whatever the assistant pinned — possibly a
+            // bare model row id — so no model annotation is shown for it.
+            author: message.assistant?.name ?? message.author.name,
+            model: message.assistant ? null : message.model,
+            message: messageText,
+            created_at: message.created_at,
+            attachments: (message.content.attachments ?? []).map(({fileData}) => ({
+                name: fileData.name,
+                mime: fileData.mime,
+                url: fileData.url
+            }))
+        };
+    });
 }
 
 function toCsv(messages: ExportMessage[]): string {

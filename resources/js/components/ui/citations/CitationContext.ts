@@ -2,6 +2,7 @@ import {getContext, setContext} from 'svelte';
 import {SyncPipeline} from '$lib/utils/flows/SyncPipeline.js';
 
 interface Events {
+    reveal: void;
     focusCitation: string;
 }
 
@@ -13,13 +14,14 @@ interface Events {
  * - `CitationReference` — the inline `[N]` chip injected into the message
  *   markdown (see `injectCitationsIntoMarkdown`), rendered wherever the
  *   citation's text range ends
- * - `Citation` — the source tile listed further down in a `CitationList`
+ * - `Citation` — the source chip listed further down in a `CitationList`
  *
  * Both sides only know the citation's `identifier` (see
  * {@link EnrichedUrlCitation} in `types.ts`); they never reference each other
  * directly. Clicking a `CitationReference` chip calls {@link focusCitation},
- * and every mounted `Citation` tile listens via {@link onFocusCitation} for
- * its own identifier to scroll into view and flash-highlight.
+ * which first asks the list to open ({@link onReveal}) and then has every
+ * mounted `Citation` chip listen via {@link onFocusCitation} for its own
+ * identifier to scroll into view and flash-highlight.
  *
  * `CitationRoot` creates one instance per rendered message via
  * {@link createCitationContext} and provides it through Svelte context, so
@@ -31,12 +33,23 @@ export class CitationContext {
     private flow = new SyncPipeline<Events>();
 
     /**
-     * Requests that the citation tile with the given identifier scroll into
+     * Requests that the citation chip with the given identifier scroll into
      * view and flash-highlight. Called by `CitationReference` when its chip
-     * is clicked.
+     * is clicked. The list opens first: the sources section starts
+     * collapsed, and a chip can only be scrolled to once it is shown.
      */
     public focusCitation(citationId: string): void {
+        this.flow.trigger('reveal');
         this.flow.trigger('focusCitation', citationId);
+    }
+
+    /**
+     * Registers `callback` to run whenever {@link focusCitation} is called.
+     * Called by `CitationList` in `onMount`; the returned function
+     * unregisters the listener.
+     */
+    public onReveal(callback: () => void): () => void {
+        return this.flow.on('reveal', () => callback());
     }
 
     /**

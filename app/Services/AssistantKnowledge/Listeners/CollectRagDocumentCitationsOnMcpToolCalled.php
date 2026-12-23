@@ -22,7 +22,7 @@ use Psr\Log\LoggerInterface;
  *
  * The tool result is parsed through {@see RagSearchToolResult}: the same
  * decode feeds the cite-id injection (every `documents` list entry gains a
- * run-stable `citeId` — `D1`, `D2`, … — that the model echoes per the
+ * run-stable `citeId` — `<run tag>D1`, `<run tag>D2`, … — that the model echoes per the
  * system prompt's citation rule, see {@see \App\Services\AssistantKnowledge\Values\AssistantKnowledgePromptTemplate::KNOWLEDGE_TOOL})
  * and the reference extraction (`metadata.external_document_id` for
  * direct-text ingestions — HAWKI uses the attachment uuid — and

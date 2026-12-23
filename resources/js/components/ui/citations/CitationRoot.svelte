@@ -2,7 +2,7 @@
   @component Root of the `citations` component family. Wrap the rendered
   message (markdown body + optional source list) in a `CitationRoot` so that
   inline citation chips (`CitationReference`, rendered by `ExtendedLinkNode`
-  as part of the markdown) and their matching source tiles (`Citation`,
+  as part of the markdown) and their matching source chips (`Citation`,
   listed inside `CitationList`) can find each other, even though they live
   in different, unrelated parts of the tree.
 
@@ -16,7 +16,7 @@
       <Markdown message={messageWithInlineMarkers} />
 
       {#if citations.length > 0}
-          <CitationList>
+          <CitationList count={citations.length}>
               {#each citations as citation, index (citation.identifier)}
                   <Citation citation={citation} number={index + 1} />
               {/each}
@@ -26,7 +26,7 @@
   ```
 
   Each citation needs a stable `identifier` shared between its inline marker
-  and its tile — see `EnrichedUrlCitation` in `types.ts` and
+  and its chip — see `EnrichedUrlCitation` in `types.ts` and
   `injectCitationsIntoMarkdown`, which inserts the inline `[N](#citation-…)`
   markers that `ExtendedLinkNode` turns into `CitationReference` chips.
 -->
@@ -35,7 +35,7 @@
     import type {Snippet} from 'svelte';
 
     interface Props {
-        /** The message content (markdown) and, if any citations exist, the `CitationList` of source tiles. */
+        /** The message content (markdown) and, if any citations exist, the `CitationList` of source chips. */
         children: Snippet;
     }
 

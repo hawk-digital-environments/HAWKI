@@ -30,7 +30,7 @@
     <Markdown message={reply} headingBaseLevel={4} />
 
   For citation support (numbered reference chips that scroll to source
-  tiles), pre-process the raw message with `injectCitationsIntoMarkdown`
+  chips), pre-process the raw message with `injectCitationsIntoMarkdown`
   before passing it as `message` — see `MessageBody.svelte` for the full
   pattern with `CitationRoot`/`CitationList`.
 -->

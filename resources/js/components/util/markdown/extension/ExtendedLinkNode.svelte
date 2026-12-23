@@ -5,7 +5,7 @@
 
   - Citation links (`#citation-…`, injected by `injectCitationsIntoMarkdown`)
     render as small numbered chips that smooth-scroll to the matching source
-    tile and flash-highlight it.
+    chip and flash-highlight it.
   - Other hash links (`#…`) smooth-scroll to the target element on the page.
   - External http(s) links open in a new tab, get an automatic favicon
     (via `TextLink`), and show a rich URL preview on hover (`UrlPreviewTooltip`).
